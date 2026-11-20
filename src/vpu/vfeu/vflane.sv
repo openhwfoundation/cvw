@@ -185,12 +185,12 @@ module vflane import cvw::*, fpu_pkg::*; #(parameter cvw_t P, parameter fpu_t FP
   logic                  SqrtM;                                      // square root rather than divide in the M stage
   logic                  DivStickyM;                                 // divider sticky bit
   logic [FP.NE+1:0]      UeM;                                        // divsqrt exponent
-  logic [P.DIVb:0]       UmM;                                        // divsqrt significand, TODO: change to FP.DIVb when fdivsqrt uses FP
+  logic [FP.DIVb:0]      UmM;                                        // divsqrt significand
   assign DivStartE = FDivStartE & FPUActiveE & DivOpE;
 
   fmtparams #(FP) fmtparams (.Fmt(OutFmt), .Bias(BiasE), .Nf(NfE));
 
-  fdivsqrt #(P) fdivsqrt(.clk, .reset, .FmtE(OutFmt), .XmE, .YmE, .XeE, .YeE, .SqrtE(OpCtrlE[0]), .SqrtM,
+  fdivsqrt #(FP) fdivsqrt(.clk, .reset, .FmtE(OutFmt), .XmE, .YmE, .XeE, .YeE, .SqrtE(OpCtrlE[0]), .SqrtM,
     .XInfE, .YInfE, .XZeroE, .YZeroE, .XNaNE, .YNaNE, .BiasE, .NfE, .FDivStartE(DivStartE), .IDivStartE(1'b0), .XsE,
     .ForwardedSrcAE('0), .ForwardedSrcBE('0), .Funct3E(3'b000), .Funct3M(3'b000), .IntDivE(1'b0), .W64E(1'b0),
     .StallM, .FlushE, .DivStickyM, .FDivBusyE, .IFDivStartE, .FDivDoneE, .UeM,
@@ -354,9 +354,9 @@ module vflane import cvw::*, fpu_pkg::*; #(parameter cvw_t P, parameter fpu_t FP
     .FmaASticky(FmaAStickyM), .FmaSCnt(SCntM),
 
     // Divide signals
-    .DivSticky(DivStickyM | (|(UmM << (FP.DIVb+1)))),              // TODO: drop second part of logic when fdivsqrt uses FP
+    .DivSticky(DivStickyM),
     .DivUe(UeM),
-    .DivUm(UmM[P.DIVb -: FP.DIVb+1]),                              // TODO: connect UmM directly when fdivsqrt uses FP
+    .DivUm(UmM),
 
     // Convert signals
     .CvtCs(CsM),
