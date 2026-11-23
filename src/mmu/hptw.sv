@@ -62,8 +62,8 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
   input  logic              DTLBMissOrUpdateDAM,
   input  logic              FlushW,
   input  logic [3:0]        CMOpM,
-  output logic [P.XLEN-1:0] PTE,                    // page table entry to TLBs
-  output logic [2:0]        PageType,               // page type to TLBs
+  output logic [P.XLEN-1:0] TLBPTE,                 // page table entry to TLBs
+  output logic [2:0]        TLBPageType,            // page type to TLBs
   output logic              ITLBWriteF, DTLBWriteM, // write TLB with new entry
   output logic [1:0]        PreLSURWM,
   output logic [P.XLEN+1:0] IHAdrM,
@@ -116,7 +116,12 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
   logic [2:0]               LevelPageType;          // page size implied by the level of the PTE being read
   logic [P.SVMODE_BITS-1:0] SvMode;
   logic [P.XLEN-1:0]        TranslationVAdr;
-  logic [P.XLEN-1:0]        NextPTE, NextPTE2;
+  logic [P.XLEN-1:0]        PTE, NextPTE, NextPTE2, VSLeafPTE, MergedPTE;
+  logic [2:0]               PageType;
+  logic [9:0]               S1Flags;                // VS-stage flag bits used in the merged entry
+  logic [1:0]               BarePriv;               // effective privilege, for U when vsatp is Bare
+  logic [P.PPN_BITS-1:0]    MergedPPN;              // SPA PPN with bits below the merged page size cleared
+  logic [2:0]               MergedPageType;         // smaller of the VS and G page sizes
   logic                     UpdatePTE;
   logic                     HPTWUpdateDA;
   logic [P.PA_BITS-1:0]     HPTWReadAdr;
@@ -201,7 +206,11 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
   assign AcceptReq = (WalkerState == IDLE) & (DTLBReq | ITLBReq);
 
   // Determine which address to translate
-  mux2 #(P.XLEN) vadrmux(PCSpillF, IEUAdrExtM[P.XLEN-1:0], DTLBWalk, TranslationVAdr);
+  // In IDLE, DTLBWalkPending has not been loaded yet (it is 0), so select on the incoming request instead.
+  // This matters when vsatp is Bare: IDLE goes straight to the G-stage walk and latches GPAReg from this address.
+  logic DTLBWalkSel;
+  assign DTLBWalkSel = (WalkerState == IDLE) ? DTLBReq : DTLBWalk;
+  mux2 #(P.XLEN) vadrmux(PCSpillF, IEUAdrExtM[P.XLEN-1:0], DTLBWalkSel, TranslationVAdr);
   assign CurrentPPN = PTE[P.PPN_BITS+9:10];
 
   // State flops
@@ -327,6 +336,9 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
   // HPTWRW[1] is high only in the _RD states, so each register loads only on reads at its own stage.
   flopenr #(3) PageTypeReg(clk, reset, HPTWRW[1] & ~InGWalk, LevelPageType, PageType);
   flopenr #(3) GPageTypeReg(clk, reset, HPTWRW[1] & InGWalk, LevelPageType, GPageType);
+
+  // stores
+  flopenr #(P.XLEN) VSLeafPTEReg(clk, reset, WalkerState == LEAF, PTE, VSLeafPTE);
 
   // HPTWAdr muxing
   if (P.XLEN == 32) begin // RV32
