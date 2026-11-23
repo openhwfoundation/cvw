@@ -28,6 +28,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   input  logic [6:0]               Funct7M,                              // Atomic memory operation function
   input  logic [1:0]               AtomicM,                              // Atomic memory operation
   input  logic                     HLVHSVInstrM,                         // Valid HLV/HLVX/HSV encoding in Memory stage
+  input  logic                     HLVXInstrM,                           // Valid HLVX encoding in Memory stage
   input  logic                     HLVHSVLegalM,                         // HLV/HLVX/HSV may issue its LSU access
   input  logic                     FlushDCacheM,                         // Flush D cache to next level of memory
   input  logic [3:0]               CMOpM,                                // 1: cbo.inval; 2: cbo.clean; 4: cbo.flush; 8: cbo.zero
@@ -288,7 +289,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
       .LoadMisalignedFaultM, .StoreAmoMisalignedFaultM,
       .UpdateDA(DataUpdateDAM), .CMOpM(LSUCMOpM),
       .AtomicAccessM(|LSUAtomicM), .ExecuteAccessF(1'b0),
-      .WriteAccessM, .ReadAccessM(PreLSURWM[1]),
+      .WriteAccessM, .ReadAccessM(PreLSURWM[1]), .HLVXInstrM,
       .PMPCFG_ARRAY_REGW, .PMPADDR_ARRAY_REGW);
 
     assign DTLBMissOrUpdateDAM = DTLBMissM | (P.SVADU_SUPPORTED & DataUpdateDAM);

@@ -219,7 +219,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
     .clk, .reset, .StallM, .FlushM, .StallW, .FlushW, .CommittedF,
     // CPU interface
     .MemRWE, .MemRWM, .Funct3M, .Funct7M(InstrM[31:25]), .AtomicM, .HLVHSVInstrM, .HLVHSVLegalM,
-    .CommittedM, .DCacheMiss, .DCacheAccess, .SquashSCW,
+    .CommittedM, .DCacheMiss, .DCacheAccess, .SquashSCW, .HLVXInstrM,
     .FpLoadStoreM, .FWriteDataM, .IEUAdrE, .IEUAdrM, .WriteDataM,
     .ReadDataW, .FlushDCacheM, .CMOpM, .LSUPrefetchM,
     // connected to ahb (all stay the same)
