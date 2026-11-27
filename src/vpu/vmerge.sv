@@ -22,7 +22,7 @@ module vmerge import cvw::*; #(parameter cvw_t P) (
   input  logic [P.ELEN-1:0]   A,                  // vs1 data, rs1, or simm5
   input  logic [P.ELEN-1:0]   B,                  // vs2 data
   input  logic [7:0]          M,                  // v0 mask bits of the elements, element 0 in bit 0
-  input  logic                VM,                 // vm = 1: vmv, every element takes A
+  input  logic                vm,                 // vm = 1: vmv, every element takes A
   input  logic [2:0]          SEW,
   output logic [P.ELEN-1:0]   Y
 );
@@ -34,7 +34,7 @@ module vmerge import cvw::*; #(parameter cvw_t P) (
   logic [7:0] ByteSel;  // select bit of the element each byte belongs to
 
   // Mask expander
-  assign S = M | {8{VM}};
+  assign S = M | {8{vm}};
 
   always_comb
     case (SEW)
