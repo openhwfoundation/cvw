@@ -82,6 +82,7 @@ module fpgaTop #(parameter logic RVVI_SYNTH_SUPPORTED = 0)
    input logic         tck,
    input logic         tms,
    input logic         tdi,
+   input logic         trstn,
    output logic        tdo
    );
 
@@ -264,7 +265,7 @@ module fpgaTop #(parameter logic RVVI_SYNTH_SUPPORTED = 0)
                     .HTRANS, .HMASTLOCK, .HREADY, .TIMECLK(1'b0),
                     .GPIOIN, .GPIOOUT, .GPIOEN,
                     .UARTSin, .UARTSout, .SDCIn, .SDCCmd, .SDCCS(SDCCSin), .SDCCLK, .ExternalStall(RVVIStall),
-                    .tck, .tms, .tdi, .tdo);
+                    .tck, .tms, .tdi, .trstn, .tdo);
 
 
   // ahb lite to axi bridge

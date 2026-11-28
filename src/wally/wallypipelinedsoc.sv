@@ -66,6 +66,7 @@ module wallypipelinedsoc import cvw::*; #(parameter cvw_t P)  (
   output logic                SDCCLK,           // SDC Clock       from   SPI Clock
   output logic [3:0]          PWMGPIO,          // PWM GPIO output
   input  logic                tck, tms, tdi,
+  input  logic                trstn,            // JTAG TRST, active low
   output logic                tdo
 );
   // Reset signals
@@ -144,7 +145,7 @@ module wallypipelinedsoc import cvw::*; #(parameter cvw_t P)  (
   end
 
   if (P.DEBUG_SUPPORTED) begin : debug
-    dtm #(P) dtm(.clk, .reset, .tck, .tms, .tdi, .tdo,
+    dtm #(P) dtm(.clk, .reset, .tck, .tms, .tdi, .trstn, .tdo,
       .DMIADDR, .DMIDATA, .DMIOP, .DMIREADY, .DMIVALID,
       .DMIRSPDATA, .DMIRSPOP, .DMIRSPREADY, .DMIRSPVALID);
 

@@ -43,14 +43,17 @@
 module debugger import cvw::*;  #(parameter cvw_t P)(
   input  logic clk, reset,
   output logic tck, tms, tdi,
+  output logic trstn,         // active-low TRST ("trst" lines)
   input  logic tdo,
   input string filename,
   output int unsigned DebuggerErrors
 );
-  // TCK half-period in time units. A "tck <n>" testvector line changes it
-  // until the end of that test.
-  localparam int TCKTIME = 52;
-  int tcktime = TCKTIME;
+  // TCK half-period in time units (whole ns; the testbench has no
+  // timescale). A "tck <n>" testvector line changes it until the end of
+  // that test. The smallest is 1, which makes TCK 5 times faster than
+  // clk (10 ns period). It never changes the system clock.
+  localparam int unsigned TCKTIME = 52;
+  int unsigned tcktime = TCKTIME;
 
   // Instruction currently in the DTM's IR, as far as the debugger knows.
   // Raw "ir"/"tlr" testvector lines change it; DMI lines reselect dmi.
@@ -59,6 +62,14 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
   // Run-Test/Idle cycles before each raw scan ("rti <n>" lines). 0 goes
   // from Update-xR straight to Select-DR-Scan.
   int rti_cycles = 1;
+
+  // TRST request, set by jtag_trst(). Verilator doesn't reevaluate
+  // combinational logic on a write from the debugger's tasks, and trstn
+  // only reaches combinational logic in the DUT (unlike tck, which
+  // clocks flops directly). So trstn follows the request through an
+  // edge-triggered process, which gets its own trigger.
+  logic trstnReq = 1'b1;
+  always @(posedge trstnReq, negedge trstnReq) trstn <= trstnReq;
 
   // ANSII color codes
   string red     = "\033[1;31m"; // Red text
@@ -83,7 +94,7 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
 
   // Setters for the raw-JTAG state, which the Debugger class changes
   // (Verilator can't write module variables directly from a class).
-  function void setTckTime(input int t);
+  function void setTckTime(input int unsigned t);
     tcktime = t;
   endfunction
 
@@ -186,6 +197,26 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
     logic o;
     repeat (5) jtag_cycle_rise(1'b1, 1'b0, o);
     jtag_cycle_rise(1'b0, 1'b0, o);
+  endtask
+
+  // TRST: pulse trstn low with TMS high and TCK parked high (as probes
+  // do), hold it for several clk cycles with no TCK edge (it is
+  // asynchronous), then clock TCK with TMS low while it is still low
+  // (the reset must win over TMS). Release it and keep clocking TMS low,
+  // so the TAP leaves Test-Logic-Reset into Run-Test/Idle. The hold and
+  // the clocking after the release are several TCK and clk cycles long
+  // on purpose, so that a synchronizer on trstn in either domain (the
+  // one that deasserts TapReset in dtm.sv) doesn't change what the test
+  // sees. Only clk is read here, never driven.
+  task automatic jtag_trst();
+    logic o;
+    tms = 1;
+    #(tcktime) trstnReq = 0;
+    repeat (4) @(posedge clk);
+    repeat (4) jtag_cycle_rise(1'b0, 1'b0, o);
+    trstnReq = 1;
+    repeat (4) jtag_cycle_rise(1'b0, 1'b0, o);
+    repeat (4) @(posedge clk);
   endtask
 
   // JTAG_DR Class that generalizes the task of reading and writing
@@ -329,7 +360,7 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
 
     // Raw JTAG lines, each run just before DMI testvector [vecidx]
     typedef struct {
-      string       kind;     // "ir", "dr", "tlr", "tck", "rti"
+      string       kind;     // "ir", "dr", "tlr", "trst", "tck", "rti"
       int          width;    // scan width, or the tck/rti argument
       logic [63:0] tdi, expected, mask, alt, altmask;
       int          vecidx;
@@ -359,6 +390,7 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
 
     // Confirm the DTM is working
     task initialize();
+      jtag_trst();
       this.bypass.write(32'hffffffff);
 
       write_instr(5'b00001);
@@ -506,9 +538,9 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
           split(line, " ", items);
 
           // Raw JTAG lines: "ir|dr <width> <tdi>[ -> <tdo> mask=<m>[ alt=<v>/<m>]]",
-          // "tlr", "tck <n>", "rti <n>" (hex without 0x)
+          // "tlr", "trst", "tck <n>", "rti <n>" (hex without 0x)
           if (items[0] == "ir" | items[0] == "dr" | items[0] == "tlr" |
-              items[0] == "tck" | items[0] == "rti") begin
+              items[0] == "tck" | items[0] == "rti" | items[0] == "trst") begin
             rawop_t r;
             r.kind = items[0];
             r.width = (items.size() > 1) ? items[1].atoi() : 0;
@@ -840,6 +872,10 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
           jtag_tlr();
           setCurIr(5'h01); // IDCODE
         end
+        "trst": begin
+          jtag_trst();
+          setCurIr(5'h01); // IDCODE
+        end
         default: begin
           raw_scan(r.kind == "ir", r.width, r.tdi, out);
           if (r.kind == "ir") setCurIr(5'(r.tdi >> (r.width - 5))); // last 5 bits in
@@ -901,6 +937,8 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
     tck = 1'b1;
     tms = 1'b1;
     tdi = 1'b0;
+    trstn = 1'b1;
+    trstnReq = 1'b1;
 
     fork : debugger_main
       begin

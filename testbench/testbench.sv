@@ -93,6 +93,7 @@ module testbench;
 
   // Debugger signals
   logic        tck, tms, tdi, tdo;
+  logic        trstn; // JTAG TRST, active low, from the debugger
 
   // DUT signals
   logic [P.AHBW-1:0]    HRDATAEXT;
@@ -735,8 +736,9 @@ module testbench;
   end
 
   if (P.DEBUG_SUPPORTED) begin
-    debugger #(P) debugger(.clk, .reset, .tck, .tms, .tdi, .tdo, .filename(debugger_filename), .DebuggerErrors);
+    debugger #(P) debugger(.clk, .reset, .tck, .tms, .tdi, .trstn, .tdo, .filename(debugger_filename), .DebuggerErrors);
   end else begin
+    assign trstn = 1;
     assign tck = 1;
     assign tdi = 0;
     assign tms = 0;
@@ -747,7 +749,7 @@ module testbench;
     .HCLK, .HRESETn, .HADDR, .HWDATA, .HWSTRB, .HWRITE, .HSIZE, .HBURST, .HPROT,
     .HTRANS, .HMASTLOCK, .HREADY, .TIMECLK(1'b0), .GPIOIN, .GPIOOUT, .GPIOEN,
     .UARTSin, .UARTSout, .SPIIn, .SPIOut, .SPICS, .SPICLK, .SDCIn, .SDCCmd, .SDCCS, .SDCCLK, .PWMGPIO,
-    .tck, .tms, .tdi, .tdo);
+    .tck, .tms, .tdi, .trstn, .tdo);
 
   // generate clock to sequence tests
   always begin

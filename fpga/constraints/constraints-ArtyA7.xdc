@@ -176,14 +176,17 @@ set_property -dict { PACKAGE_PIN B11   IOSTANDARD LVCMOS33 } [get_ports { tdo }]
 set_property -dict { PACKAGE_PIN A11   IOSTANDARD LVCMOS33 } [get_ports { tms }]; #IO_L4N_T0_15 Sch=ja[3]
 set_property -dict { PACKAGE_PIN D12   IOSTANDARD LVCMOS33 } [get_ports { tdi }]; #IO_L6P_T0_15 Sch=ja[4]
 
-# Left here for reference. The Debug Transport Module version of JTAG doesn't use trst.
-#set_property -dict { PACKAGE_PIN D13   IOSTANDARD LVCMOS33 } [get_ports { trst }]; #IO_L6N_T0_VREF_15 Sch=ja[7]
+# TRST is active low and optional on the probe side; the pullup keeps
+# the TAP out of reset when the probe doesn't drive it.
+set_property -dict { PACKAGE_PIN D13   IOSTANDARD LVCMOS33 PULLUP true } [get_ports { trstn }]; #IO_L6N_T0_VREF_15 Sch=ja[7]
 #set_property -dict { PACKAGE_PIN B18   IOSTANDARD LVCMOS33 } [get_ports { ja[8] }]; #IO_L10P_T1_AD11P_15 Sch=ja[8]
 #set_property -dict { PACKAGE_PIN A18   IOSTANDARD LVCMOS33 } [get_ports { ja[9] }]; #IO_L10N_T1_AD11N_15 Sch=ja[9]
 #set_property -dict { PACKAGE_PIN E15   IOSTANDARD LVCMOS33 } [get_ports { ja[10] }]; #IO_L11P_T1_SRCC_15 Sch=ja[10]
 
 set_input_delay -clock [get_clocks tck_pin] -max 5.0 [get_ports {tms tdi}]
 set_input_delay -clock [get_clocks tck_pin] -min 0.0 [get_ports {tms tdi}]
+# TRST is an asynchronous reset.
+set_false_path -from [get_ports trstn]
 
 # Issue with tck and implementation - seems to fix (jes)
 # Issue related to JTAG tck treating it as a global clock

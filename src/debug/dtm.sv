@@ -34,6 +34,7 @@ module dtm import cvw::*; #(parameter cvw_t P) (
   input logic         tck,
   input logic         tms,
   input logic         tdi,
+  input logic         trstn,  // JTAG TRST, active low, asynchronous
   output logic        tdo,
 
   // DMI REQUEST
@@ -103,10 +104,7 @@ module dtm import cvw::*; #(parameter cvw_t P) (
     WR  = 2'b10
   } DMIOPW;
 
-  // Temporarily tying tresetn to resetn. This isn't the way JTAG
-  // recommends doing it, but the debug spec and neorv32 seem to
-  // imply it's ok to do so.
-  tap_controller controller (tck, reset, tms, tdi,
+  tap_controller controller (tck, ~trstn, tms, tdi,
     resetn, enable, select,
     ShiftIR, CaptureIR, ClockIR, UpdateIR,
     ShiftDR, CaptureDR, ClockDR, UpdateDR);

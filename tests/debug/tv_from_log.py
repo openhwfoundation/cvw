@@ -32,11 +32,13 @@
 #   TV_TLR, TV_TCK <ns>, TV_RTI <n>
 #       Test-Logic-Reset; TCK half-period; Run-Test/Idle cycles before
 #       each raw scan (testbench timing only).
+#   TV_TRST
+#       Pulse the TRST pin (testbench only; see lib/dtmcdc.tcl).
 #
 # Output lines are "[x ]<request> -> <response>[ mask=<hex>]", where
 # "x " means the response is not compared and mask= limits the data
 # bits compared. Raw lines are "[x ]ir|dr <width> <tdi>[ -> <tdo>
-# mask=<hex>[ alt=<value>/<mask>]]", "tlr", "tck <ns>" and "rti <n>"
+# mask=<hex>[ alt=<value>/<mask>]]", "tlr", "trst", "tck <ns>" and "rti <n>"
 # (hex without 0x); raw scans are compared only when checked.
 #
 # Usage: tv_from_log.py <openocd.log> <out.tv>
@@ -83,8 +85,8 @@ def main(logname, tvname):
                                 "tdi": int(args[1], 0),
                                 "tdo": int(args[2], 0) if len(args) > 2 else None,
                                 "mask": None, "alt": None, "note": ""})
-            elif name == "TV_TLR":
-                vectors.append({"raw": "tlr"})
+            elif name in ("TV_TLR", "TV_TRST"):
+                vectors.append({"raw": name[3:].lower()})
             elif name in ("TV_TCK", "TV_RTI"):
                 vectors.append({"raw": f"{name[3:].lower()} {int(args[0])}"})
             elif name in ("TV_SCAN_CHECK", "TV_SCAN_ALT"):

@@ -68,7 +68,7 @@ module wallywrapper import cvw::*;(
 
   logic        ExternalStall;
 
-  logic        tck, tms, tdi, tdo;
+  logic        tck, tms, tdi, trstn, tdo;
 
   // instantiate device to be tested
   assign GPIOIN = 0;
@@ -83,11 +83,12 @@ module wallywrapper import cvw::*;(
   assign tck = 1;
   assign tms = 0;
   assign tdi = 0;
+  assign trstn = 1;
 
   wallypipelinedsoc  #(P) dut(.clk, .reset_ext, .reset, .ExternalStall, .HRDATAEXT,.HREADYEXT, .HRESPEXT,.HSELEXT,
                         .HCLK, .HRESETn, .HADDR, .HWDATA, .HWSTRB, .HWRITE, .HSIZE, .HBURST, .HPROT,
                         .HTRANS, .HMASTLOCK, .HREADY, .TIMECLK(1'b0), .GPIOIN, .GPIOOUT, .GPIOEN,
                         .UARTSin, .UARTSout, .SPIIn, .SPIOut, .SPICS, .SPICLK, .SDCIn, .SDCCmd, .SDCCS, .SDCCLK, .PWMGPIO,
-                        .tck, .tms, .tdi, .tdo);
+                        .tck, .tms, .tdi, .trstn, .tdo);
 
 endmodule
