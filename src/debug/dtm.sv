@@ -151,18 +151,8 @@ module dtm import cvw::*; #(parameter cvw_t P) (
     .DMIADDR, .DMIDATA, .DMIOP, .DMIREADY, .DMIVALID,
     .DMIRSPDATA, .DMIRSPOP, .DMIRSPREADY, .DMIRSPVALID);
 
-  // DTMCS
-  always_ff @(posedge tck) begin
-    if (reset | ~resetn | DTMHardReset) begin
-      DTMHardReset <= 0;
-      DMIReset <= 0;
-    end else if (UpdateDTMCS) begin
-      DTMHardReset <= dtmcs[17];
-      DMIReset <= dtmcs[16];
-    end else if (DMIReset) begin
-      DMIReset <= 0;
-    end
-  end
+  assign DTMHardReset = UpdateDTMCS & dtmcs[17];
+  assign DMIReset     = UpdateDTMCS & dtmcs[16];
 
   assign DTMCSNext = {11'b0, 3'd4, DTMHardReset, DMIReset, 1'b0, 3'd0, DMIStatus, P.DTM_ABITS, 4'b1};
 
