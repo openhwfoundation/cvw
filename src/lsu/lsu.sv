@@ -54,8 +54,8 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   input  logic [P.XLEN-1:0]       VEUAdrE,                              // Execution stage vector memory address
   input  logic [P.XLEN-1:0]       VEUAdrM,                              // Memory stage vector memory address
   input  logic [2:0]              VSizeM,                               // Vector memory access size: 0-6 = 1, 2, 4, 8, 16, 32, 64 bytes
-  input  logic [P.VLEN-1:0]       VWriteDataM,                          // Write data from VPU
-  output logic [P.VLEN-1:0]       VReadDataM,                           // Read data to VPU
+  input  logic [P.VPU_BLEN-1:0]   VWriteDataM,                          // Write data from VPU, one beat
+  output logic [P.VPU_BLEN-1:0]   VReadDataM,                           // Read data to VPU, one beat
   // faults
   output logic                     LoadPageFaultM, StoreAmoPageFaultM,   // Page fault exceptions
   output logic                     LoadMisalignedFaultM,                 // Load address misaligned fault
@@ -180,9 +180,9 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   mux2 #(P.XLEN) effadremux(IEUAdrE, VEUAdrE, VectorOpE, effAdrE);
   mux2 #(P.XLEN) effadrmmux(IEUAdrM, VEUAdrM, VectorOpM, effAdrM);
 
-  // *** assumes VLEN > LLEN; only the low LLEN bits are written / read for now
-  mux2 #(P.LLEN) vwritedatamux(IMAFWriteDataM, VWriteDataM[P.LLEN-1:0], VectorOpM, effWriteDataM);
-  assign VReadDataM = {{(P.VLEN-P.LLEN){1'b0}}, ReadDataM};
+  // *** only LLEN bits of the beat are written / read for now; the casts pad or truncate when VPU_BLEN != LLEN
+  mux2 #(P.LLEN) vwritedatamux(IMAFWriteDataM, P.LLEN'(VWriteDataM), VectorOpM, effWriteDataM);
+  assign VReadDataM = P.VPU_BLEN'(ReadDataM);
 
   /////////////////////////////////////////////////////////////////////////////////////////////
   // Pipeline for IEUAdr E to M

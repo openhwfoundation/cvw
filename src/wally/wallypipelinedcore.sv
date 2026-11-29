@@ -178,11 +178,11 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   logic                          VectorD;
   logic                          IllegalVPUInstrD;
   logic [P.XLEN-1:0]             VIEUFPResultFinalW;
-  logic [P.VLEN-1:0]             VWriteDataM;
+  logic [P.VPU_BLEN-1:0]         VWriteDataM;
   logic [P.XLEN-1:0]             VEUAdrE, VEUAdrM;
   logic [1:0]                    VMemRWE, VMemRWM;
   logic [2:0]                    VSizeM;
-  logic [P.VLEN-1:0]             VReadDataM;
+  logic [P.VPU_BLEN-1:0]         VReadDataM;
   logic                          VPUFrontEndBusyD;
   logic                          VPUBackEndBusyE;
   logic                          VWriteIntE;

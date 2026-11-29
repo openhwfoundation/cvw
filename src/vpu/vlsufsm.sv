@@ -1,0 +1,69 @@
+///////////////////////////////////////////
+// vlsufsm.sv
+//
+// Written: Rose Thompson rose@rosethompson.net
+// Created: 10 Sept 2026
+// Modified: 10 Sept 2026
+//
+// Purpose: Sequences beats of a vector load/store instruction (copied from vieufsm)
+//
+// Documentation: RISC-V System on Chip Design
+//
+// A component of the CORE-V-WALLY configurable RISC-V project.
+// https://github.com/openhwgroup/cvw
+//
+// Copyright (C) 2021-23 Harvey Mudd College & Oklahoma State University
+//
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+//
+// Licensed under the Solderpad Hardware License v 2.1 (the “License”); you may not use this file
+// except in compliance with the License, or, at your option, the Apache License version 2.0. You
+// may obtain a copy of the License at
+//
+// https://solderpad.org/licenses/SHL-2.1/
+//
+// Unless required by applicable law or agreed to in writing, any work distributed under the
+// License is distributed on an “AS IS” BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
+// either express or implied. See the License for the specific language governing permissions
+// and limitations under the License.
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+module vlsufsm import cvw::*;  #(parameter     cvw_t P,
+                                 parameter int BEATBITLEN)
+  (
+   input logic                   clk,
+   input logic                   reset,
+   input logic                   LocalStallE,
+   input logic                   VectorFlushE,
+   input logic                   ControllerValidD,
+   output logic                  ExecutionUnitReadyD,
+   output logic                  CaptureD,                   // EU takes the micro-op in Decode
+   output logic [BEATBITLEN-1:0] BeatE,
+   output logic                  ExecutionUnitResultValidE,
+   output logic                  BeatValidE
+   );
+
+
+  logic BeatResetD, BeatIncrD;
+
+  logic                  BeatNotValidE;
+  logic                  DoneE, ReadyE;
+
+  // every beat of the register is computed; the sVRF keeps only the bytes of active elements
+  // *** skip beats past vl
+
+  flopenr #(1) validreg(clk, CaptureD, BeatResetD, '1, BeatNotValidE); // SR flop with set priority
+  assign BeatValidE = ~BeatNotValidE;
+  flopenr #(1) readyreg(clk, CaptureD, BeatResetD, '1, ReadyE); // SR flop with reset priority
+  assign CaptureD = ControllerValidD & ExecutionUnitReadyD;
+
+  assign BeatResetD = (ExecutionUnitReadyD & ~LocalStallE) | reset;
+
+  counter #(BEATBITLEN) beatcounter(clk, BeatResetD, BeatIncrD, BeatE);
+
+  assign BeatIncrD = BeatValidE & ~LocalStallE;
+  assign DoneE = BeatE == BEATBITLEN'(P.VPU_BANKS - 1);  // one VRF bank per beat
+  assign ExecutionUnitReadyD = (DoneE & ExecutionUnitResultValidE) | ReadyE;
+  assign ExecutionUnitResultValidE = DoneE & BeatValidE;
+
+endmodule

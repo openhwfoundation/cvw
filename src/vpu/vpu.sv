@@ -54,9 +54,9 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   // TODO *** Cannot use decoded control from IEU because the there are overlapping vector instructions?
   output logic [1:0]                VMemRWE, VMemRWM,                           // Memory read/write (to LSU): [1] = read, [0] = write
   output logic [2:0]                VSizeM,
-  output logic [P.VLEN-1:0]         VWriteDataM,                                // Data to be written to memory (to LSU)
+  output logic [P.VPU_BLEN-1:0]     VWriteDataM,                                // Data to be written to memory (to LSU), one beat
   output logic [P.XLEN-1:0]         VEUAdrE, VEUAdrM,                           // Address to be written to memory (to LSU)
-  input logic [P.VLEN-1:0]          VReadDataM,                                // Read data (from LSU)
+  input logic [P.VPU_BLEN-1:0]      VReadDataM,                                // Read data (from LSU), one beat
   output logic [P.XLEN-1:0]         VIntResM,                                   // vl for rd (to IEU)
   output logic                      IllegalVPUInstrD,                           // Is the instruction an illegal fpu instruction (to IFU)
   // Writeback stage
@@ -231,7 +231,7 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
                        .BeatValidW(VIEUBeatValidW[i+P.VPU_INT_EU]), .LastBeatW(ExecutionUnitResultValidW[i+P.VPU_INT_EU]),
                        .BeatW(VIEUBeatW[i+P.VPU_INT_EU]), .VResultW(VIEUResultW[i+P.VPU_INT_EU]),
                        .VdW(VIEUVdFinalW[i+P.VPU_INT_EU]), .VRegWriteW(VIEUVRegWriteW[i+P.VPU_INT_EU]),
-                       .VMemRWD, .Vs3D(P.VLEN'(VRD3D[0])), .VMemRWE, .VMemRWM, .VWriteDataM, .VEUAdrE, .VEUAdrM, .VSizeM, .VReadDataM);
+                       .VMemRWD, .VRD3D, .VMemRWE, .VMemRWM, .VWriteDataM, .VEUAdrE, .VEUAdrM, .VSizeM, .VReadDataM);
 
     //assign VIEUResultToScalarW[i+P.VPU_INT_EU] = '0;
     assign VIEURegWriteW[i+P.VPU_INT_EU] = '0;
