@@ -36,20 +36,26 @@ module vlsufsm import cvw::*;  #(parameter     cvw_t P,
    input logic                   LocalStallE,
    input logic                   VectorFlushE,
    input logic                   ControllerValidD,
+   input logic                   ElementModeE,               // beat is partly active: access one element per cycle
+   input logic [2:0]             EEWE,                       // log2(element bytes)
    output logic                  ExecutionUnitReadyD,
    output logic                  CaptureD,                   // EU takes the micro-op in Decode
    output logic [BEATBITLEN-1:0] BeatE,
+   output logic [$clog2(P.VPU_BLEN/8)-1:0] BeatCountE,       // element within the beat, 0 outside element mode
+   output logic                  BeatIncrD,                  // Execute moves to the next beat
    output logic                  ExecutionUnitResultValidE,
    output logic                  BeatValidE
    );
 
+  localparam OFFSETBITS = $clog2(P.VPU_BLEN/8);
 
-  logic BeatResetD, BeatIncrD;
+  logic BeatResetD, ElementResetD, ElementIncrD;
 
   logic                  BeatNotValidE;
   logic                  DoneE, ReadyE;
+  logic                  LastElementE, BeatDoneE;
 
-  // every beat of the register is computed; the sVRF keeps only the bytes of active elements
+  // full and empty beats take one cycle; a partly active beat takes one cycle per element
   // *** skip beats past vl
 
   flopenr #(1) validreg(clk, CaptureD, BeatResetD, '1, BeatNotValidE); // SR flop with set priority
@@ -61,8 +67,15 @@ module vlsufsm import cvw::*;  #(parameter     cvw_t P,
 
   counter #(BEATBITLEN) beatcounter(clk, BeatResetD, BeatIncrD, BeatE);
 
-  assign BeatIncrD = BeatValidE & ~LocalStallE;
-  assign DoneE = BeatE == BEATBITLEN'(P.VPU_BANKS - 1);  // one VRF bank per beat
+  // element counter restarts at every beat, so it is 0 for full and empty beats (no data shift)
+  assign LastElementE  = BeatCountE == OFFSETBITS'((P.VPU_BLEN/8 >> EEWE) - 1);
+  assign BeatDoneE     = ~ElementModeE | LastElementE;
+  assign ElementResetD = BeatResetD | BeatIncrD;
+  assign ElementIncrD  = BeatValidE & ~LocalStallE & ElementModeE & ~LastElementE;
+  counter #(OFFSETBITS) elementcounter(clk, ElementResetD, ElementIncrD, BeatCountE);
+
+  assign BeatIncrD = BeatValidE & ~LocalStallE & BeatDoneE;
+  assign DoneE = (BeatE == BEATBITLEN'(P.VPU_BANKS - 1)) & BeatDoneE;  // one VRF bank per beat
   assign ExecutionUnitReadyD = (DoneE & ExecutionUnitResultValidE) | ReadyE;
   assign ExecutionUnitResultValidE = DoneE & BeatValidE;
 

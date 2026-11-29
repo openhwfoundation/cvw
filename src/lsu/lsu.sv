@@ -174,8 +174,9 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   mux2 #(2) effmemrwemux(MemRWE, VMemRWE, VectorOpE, effMemRWE);
   mux2 #(2) effmemrwmmux(MemRWM, VMemRWM, VectorOpM, effMemRWM);
 
-  // vector element sizes map to unsigned scalar loads (lbu/lhu/lwu/ld) so no sign extension
-  assign effFunct3M = ~VectorOpM ? Funct3M : (VSizeM >= 3'd3) ? 3'b011 : {1'b1, VSizeM[1:0]};
+  // vector element sizes map to unsigned scalar loads (lbu/lhu/lwu/ld) so no sign extension,
+  // and to scalar stores (sb/sh/sw/sd): swbytemask uses all of Size, so a store must keep bit 2 clear
+  assign effFunct3M = ~VectorOpM ? Funct3M : (VSizeM >= 3'd3) ? 3'b011 : {VMemRWM[1], VSizeM[1:0]};
 
   mux2 #(P.XLEN) effadremux(IEUAdrE, VEUAdrE, VectorOpE, effAdrE);
   mux2 #(P.XLEN) effadrmmux(IEUAdrM, VEUAdrM, VectorOpM, effAdrM);
