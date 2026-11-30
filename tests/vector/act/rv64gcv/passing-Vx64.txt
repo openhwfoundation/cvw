@@ -6,6 +6,8 @@ vadd.vx
 vand.vi
 vand.vv
 vand.vx
+vmax.vv
+vmax.vx
 vmul.vv
 vmul.vx
 vmv.s.x
