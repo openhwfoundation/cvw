@@ -277,7 +277,7 @@ module csr import cvw::*; #(parameter cvw_t P) (
   if (P.H_SUPPORTED) begin: csradr_h
     csrhvirt #(P) csrhvirt(.CSRAdrM_In, .CSRReadM, .CSRWriteM,
       .VirtModeW, .PrivilegeModeW, .MCOUNTEREN_REGW, .HCOUNTEREN_REGW, .HENVCFG_REGW,
-      .VirtualCSRCAccessM, .MENVCFG_STCE(MENVCFG_REGW[63]), .CSRAdrM, .VirtualCSRAccessM);
+      .VirtualCSRCAccessM, .MENVCFG_STCE(MENVCFG_REGW[63]), .HSTATUS_VTVM, .CSRAdrM, .VirtualCSRAccessM);
   end else begin: csradr_noh
     assign CSRAdrM = CSRAdrM_In;
     assign VirtualCSRAccessM = 1'b0;
@@ -426,7 +426,7 @@ module csr import cvw::*; #(parameter cvw_t P) (
 
   // Effective status bits for VS-mode
   if (P.H_SUPPORTED) begin: status_vs
-    assign STATUS_MXR = VirtModeW ? VSSTATUS_MXR : STATUS_MXR_INT;
+    assign STATUS_MXR = STATUS_MXR_INT | (VirtModeW & VSSTATUS_MXR);
     assign STATUS_SUM = VirtModeW ? VSSTATUS_SUM : STATUS_SUM_INT;
     assign STATUS_FS  = VirtModeW ? ((STATUS_FS_INT == 2'b00) ? 2'b00 : VSSTATUS_FS) : STATUS_FS_INT;
   end else begin: status_noh
