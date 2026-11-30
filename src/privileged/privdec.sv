@@ -24,7 +24,7 @@ module privdec import cvw::*; #(parameter cvw_t P) (
   input  logic         IllegalIEUFPUInstrM,                 // Not a legal IEU instruction
   input  logic         IllegalCSRAccessM,                   // Not a legal CSR access
   input  logic         VirtualCSRAccessM,                   // CSR access that should trap as virtual instruction
-  input  logic         VirtualCMOInstrM,                    // CBO instruction that should trap as virtual instruction
+  input  logic         VirtualCMOInstrM,                    // cbo.* at V=1 that menvcfg allows; virtual instruction if also illegal
   input  logic         HLVHSVInstrM,                        // Valid HLV/HLVX/HSV system-instruction encoding
   input  logic [1:0]   PrivilegeModeW,                      // current privilege level
   input  logic         VirtModeW,                           // current V
@@ -165,18 +165,16 @@ module privdec import cvw::*; #(parameter cvw_t P) (
   // V=1: what HS can execute (mstatus.TSR/TVM=0) but this mode can't is virtual (norm:H_cause_virtual_instruction).
   if (P.H_SUPPORTED) begin: virtinstr
     logic VirtualPrivM, VirtualWfiM, CMOFault;
-    logic SatpCSRM;
     // sret and VM fences illegal at V=1: all in VU; sret if VTSR, sfence/sinval.vma if VTVM, and hfence/hinval in VS.
+    // VS satp accesses under VTVM are virtual instructions too; csrhvirt raises them (VirtualCSRAccessM).
     assign VirtualPrivM = PrivilegedM & (sretInstrM | P.VIRTMEM_SUPPORTED & (vmaM | fenceinvalM | hvvmaM | hgvmaM)) &
                           ~(sretM | sfencevmaM);
     // wfi time limit at V=1 from hstatus.VTW (VS) or from S-mode being implemented (VU) rather than mstatus.TW
     assign VirtualWfiM  = TWTimeoutM & ~STATUS_TW;
-    // In VS-mode, satp is virtualized when hstatus.VTVM=1.
-    assign SatpCSRM = (PrivilegeModeW == P.S_MODE) & (InstrM[31:20] == 12'h180) & (|InstrM[13:12]);
     // CBO/envcfg cases are classified in csrenv, which owns the envcfg state.
     assign CMOFault = IllegalIEUFPUInstrM & VirtualCMOInstrM;
     // norm:hlsv_virtinst: HLV/HLVX/HSV at V=1.  The controller decodes the other illegal HLV/HSV cases (HLVHSVEnW).
-    assign VirtualInstrFaultM = VirtModeW & (VirtualPrivM | VirtualWfiM | HLVHSVInstrM | HSTATUS_VTVM & SatpCSRM) |
+    assign VirtualInstrFaultM = VirtModeW & (VirtualPrivM | VirtualWfiM | HLVHSVInstrM) |
                                 VirtualCSRAccessM | CMOFault;
   end else begin: novirtinstr
     assign VirtualInstrFaultM = 1'b0;
