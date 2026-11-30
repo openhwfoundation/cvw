@@ -24,7 +24,7 @@ module privdec import cvw::*; #(parameter cvw_t P) (
   input  logic         IllegalIEUFPUInstrM,                 // Not a legal IEU instruction
   input  logic         IllegalCSRAccessM,                   // Not a legal CSR access
   input  logic         VirtualCSRAccessM,                   // CSR access that should trap as virtual instruction
-  input  logic         VirtualCMOInstrM,                    // CBO instruction that should trap as virtual instruction
+  input  logic         VirtualCMOInstrM,                    // cbo.* at V=1 that menvcfg allows; virtual instruction if also illegal
   input  logic         HLVHSVInstrM,                        // Valid HLV/HLVX/HSV system-instruction encoding
   input  logic [1:0]   PrivilegeModeW,                      // current privilege level
   input  logic         VirtModeW,                           // current V
@@ -165,7 +165,6 @@ module privdec import cvw::*; #(parameter cvw_t P) (
     logic is_sret, WFIShouldTrapVirtM;
     logic VSTSRFault, VTVMFault, HVFenceFault, HLVHSVFault, CMOFault;
     logic VUWfiFault, VSWfiFault, VUSupFault;
-    logic SatpCSRM;
 
     assign is_sret = (InstrM[31:20] == 12'b000100000010) & rs1zeroM;
 
@@ -179,9 +178,9 @@ module privdec import cvw::*; #(parameter cvw_t P) (
     assign VUSupFault = PrivilegedM & VirtModeW & (PrivilegeModeW == P.U_MODE) &
                         (is_sret | vmaM | fenceinvalM);
 
-    assign SatpCSRM = (PrivilegeModeW == P.S_MODE) & (InstrM[31:20] == 12'h180) & (|InstrM[13:12]);
-    // In VS-mode, satp and SFENCE/SINVAL are virtualized when hstatus.VTVM=1.
-    assign VTVMFault = VirtModeW & HSTATUS_VTVM & (SatpCSRM | (PrivilegedM & vmaM));
+    // In VS-mode, SFENCE.VMA/SINVAL.VMA are virtualized when hstatus.VTVM=1.
+    // VS satp accesses under VTVM are handled in csrhvirt.
+    assign VTVMFault = VirtModeW & HSTATUS_VTVM & PrivilegedM & vmaM;
     // CBO/envcfg cases are classified in csr.sv, which owns the envcfg state.
     assign CMOFault = IllegalIEUFPUInstrM & VirtualCMOInstrM;
 
