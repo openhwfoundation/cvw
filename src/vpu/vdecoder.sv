@@ -555,7 +555,7 @@ module vdecoder import cvw::*;  #(parameter cvw_t P) (
   assign {VRegWriteD, VWriteIntD, VWriteFPD, VsetD, VALUResultSrcD, VALUSrcBD, IllegalVEncodingD} = VControlsD;
   assign IllegalVPUInstrD = IllegalVEncodingD | IllegalVOperandD;
   assign VALUOpD = (OPIVVD | OPIVXD | OPIVID);
-  assign VSubD  = (Funct6D == 6'b000010) & VALUOpD;
+  assign VSubD  = ((Funct6D == 6'b000010) | (Funct6D == 6'b000111)) & VALUOpD;
   assign VRSubD = (Funct6D == 6'b000011) & VALUOpD;
   // VALU decoder
   always_comb begin

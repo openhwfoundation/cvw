@@ -39,6 +39,7 @@ module valu import cvw::*; #(parameter cvw_t P)
 
   logic [P.ELEN-1:0] AddResult, AndResult, OrResult, XorResult, MaxResult;
   logic [P.ELEN-1:0] CondInvA, CondInvB;
+  logic              N, V, lt;
 
   assign CondInvA = VSub ? ~A : A;
   assign CondInvB = VRSub ? ~B : B;
@@ -46,7 +47,10 @@ module valu import cvw::*; #(parameter cvw_t P)
   assign AndResult = A & B;
   assign OrResult = A | B;
   assign XorResult = A ^ B;
-  assign MaxResult = ($signed(B) > $signed(A)) ? B : A;
+  assign N = AddResult[P.ELEN-1];
+  assign V = (A[P.ELEN-1] ^ B[P.ELEN-1]) & (N ^ B[P.ELEN-1]);
+  assign lt = N ^ V;
+  assign MaxResult = lt ? A : B;
 
   always_comb
     case (VALUSelect)
