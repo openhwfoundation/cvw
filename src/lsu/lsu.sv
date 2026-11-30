@@ -106,6 +106,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   logic [3:0]            LSUCMOpM;                               // CMOpM gated by HPTW
 
   logic                  GatedStallW;                            // Hazard unit StallW gated when SelHPTW = 1
+  logic                  LSUHLVXInstrM;                          // HLVX instruction signal gated by HPTW
 
   logic                  LSUBusStallM;                           // Bus interface busy with multicycle operation masked by HPTWFlushW
   logic                  HPTWStall;                              // HPTW busy with multicycle operation
@@ -213,7 +214,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
       .IHAdrM, .CMOpM, .LSUCMOpM, .FpLoadStoreM, .LSUFpLoadStoreM, .HPTWStall, .SelHPTW,
       .HPTWFlushW, .LSULoadAccessFaultM, .LSUStoreAmoAccessFaultM,
       .LoadAccessFaultM, .StoreAmoAccessFaultM, .HPTWInstrAccessFaultF,
-      .LoadPageFaultM, .StoreAmoPageFaultM, .LSULoadPageFaultM, .LSUStoreAmoPageFaultM, .HPTWInstrPageFaultF);
+      .LoadPageFaultM, .StoreAmoPageFaultM, .LSULoadPageFaultM, .LSUStoreAmoPageFaultM, .HPTWInstrPageFaultF, .HLVXInstrM, .LSUHLVXInstrM);
 
     // Memory-access state for walker arbitration (issues #1538, #1766).
     // An M-stage access the D$/bus has started (fetch, writeback, or bus data phase) or has performed and is
@@ -234,6 +235,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
     assign LSUFunct7M = Funct7M;
     assign LSUAtomicM = AtomicM;
     assign LSUCMOpM = CMOpM;
+    assign LSUHLVXInstrM = HLVXInstrM;
     assign LSUFpLoadStoreM = FpLoadStoreM;
     assign IHWriteDataM = WriteDataZM;
     assign LoadAccessFaultM = LSULoadAccessFaultM;
@@ -290,7 +292,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
       .LoadMisalignedFaultM, .StoreAmoMisalignedFaultM,
       .UpdateDA(DataUpdateDAM), .CMOpM(LSUCMOpM),
       .AtomicAccessM(|LSUAtomicM), .ExecuteAccessF(1'b0),
-      .WriteAccessM, .ReadAccessM(PreLSURWM[1]), .HLVXInstrM,
+      .WriteAccessM, .ReadAccessM(PreLSURWM[1]), .HLVXInstrM(LSUHLVXInstrM),
       .PMPCFG_ARRAY_REGW, .PMPADDR_ARRAY_REGW);
 
     assign DTLBMissOrUpdateDAM = DTLBMissM | (P.SVADU_SUPPORTED & DataUpdateDAM);
