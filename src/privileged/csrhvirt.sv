@@ -34,6 +34,7 @@ module csrhvirt import cvw::*;  #(parameter cvw_t P) (
   input  logic [63:0]       HENVCFG_REGW,
   input  logic              VirtualCSRCAccessM,
   input  logic              MENVCFG_STCE,
+  input  logic              HSTATUS_VTVM,
   output logic [11:0]       CSRAdrM,
   output logic              VirtualCSRAccessM
 );
@@ -81,7 +82,7 @@ module csrhvirt import cvw::*;  #(parameter cvw_t P) (
   localparam VSTIMECMPH = 12'h25D;
 
   logic HasVSCSR, HSQualifiedSCSRAccessM, HSQualifiedHCSRAccessM, HSQualifiedVSCSRAccessM;
-  logic VirtualSCSRAccessM, VirtualHCSRAccessM, VirtualVSCSRAccessM, VirtualVSTimecmpAccessM;
+  logic VirtualSCSRAccessM, VirtualHCSRAccessM, VirtualVSCSRAccessM, VirtualVSTimecmpAccessM, VirtualSatpAccessM;
   logic MapVSCSR;
 
   // H spec norm:H_vscsrs_sub substitutes only S CSRs with matching VS CSRs.
@@ -160,7 +161,11 @@ module csrhvirt import cvw::*;  #(parameter cvw_t P) (
                                    ((CSRAdrM_In == STIMECMP) | ((P.XLEN == 32) & (CSRAdrM_In == STIMECMPH))) & // accessing vstimecmp
                                    ~(HCOUNTEREN_REGW[1] & HENVCFG_REGW[63]) &
                                    (MCOUNTEREN_REGW[1] & MENVCFG_STCE); // not illegal instruction fault
+  // VS access to satp raises a virtual-instruction exception when hstatus.VTVM=1. Uses CSRAdrM_In, the
+  // address in the instruction, because satp is remapped to vsatp. SFENCE/SINVAL.VMA are checked in privdec.
+  assign VirtualSatpAccessM = VirtModeW & (PrivilegeModeW == P.S_MODE) & HSTATUS_VTVM &
+                              P.VIRTMEM_SUPPORTED & (CSRAdrM_In == SATP);
   assign VirtualCSRAccessM = CSRReadM & (VirtualSCSRAccessM | VirtualHCSRAccessM | VirtualVSCSRAccessM |
-                                         VirtualVSTimecmpAccessM | VirtualCSRCAccessM);
+                                         VirtualVSTimecmpAccessM | VirtualCSRCAccessM | VirtualSatpAccessM);
 
 endmodule

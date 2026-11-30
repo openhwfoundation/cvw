@@ -92,7 +92,7 @@ module csr import cvw::*; #(parameter cvw_t P) (
   output logic [P.XLEN-1:0]        CSRReadValW,               // value read from CSR
   output logic                     IllegalCSRAccessM,         // Illegal CSR access: CSR doesn't exist or is inaccessible at this privilege level
   output logic                     VirtualCSRAccessM,         // CSR access that raises a virtual-instruction exception
-  output logic                     VirtualCMOInstrM,          // CBO instruction that raises a virtual-instruction exception
+  output logic                     VirtualCMOInstrM,          // cbo.* at V=1 that menvcfg allows; virtual instruction if also illegal
   output logic                     HLVHSVEnW,                 // HLV/HLVX/HSV are legal in the current mode
   output logic                     BigEndianM                 // memory access is big-endian based on privilege mode and STATUS register endian fields
 );
@@ -119,7 +119,7 @@ module csr import cvw::*; #(parameter cvw_t P) (
   logic                    UngatedCSRMWriteM;
   logic                    WriteFRMM, SetOrWriteFFLAGSM;
   logic [P.XLEN-1:0]       UnalignedNextEPCM, NextEPCM, NextXtvalM;
-  logic [P.XLEN-1:0]       NextHtvalM; // Value for htval on trap
+  logic [P.XLEN-1:0]       NextFaultHtvalM; // Value for htval on trap
   logic [5:0]              NextCauseM;
   logic [11:0]             CSRAdrM_In, CSRAdrM;
   logic                    IllegalCSRCAccessM, IllegalCSRMAccessM, IllegalCSRSAccessM, IllegalCSRUAccessM;
@@ -275,7 +275,7 @@ module csr import cvw::*; #(parameter cvw_t P) (
   if (P.H_SUPPORTED) begin: csradr_h
     csrhvirt #(P) csrhvirt(.CSRAdrM_In, .CSRReadM, .CSRWriteM,
       .VirtModeW, .PrivilegeModeW, .MCOUNTEREN_REGW, .HCOUNTEREN_REGW, .HENVCFG_REGW,
-      .VirtualCSRCAccessM, .MENVCFG_STCE(MENVCFG_REGW[63]), .CSRAdrM, .VirtualCSRAccessM);
+      .VirtualCSRCAccessM, .MENVCFG_STCE(MENVCFG_REGW[63]), .HSTATUS_VTVM, .CSRAdrM, .VirtualCSRAccessM);
   end else begin: csradr_noh
     assign CSRAdrM = CSRAdrM_In;
     assign VirtualCSRAccessM = 1'b0;
@@ -360,7 +360,7 @@ module csr import cvw::*; #(parameter cvw_t P) (
       // update the H trap CSRs, hstatus and vsstatus only when the trap or sret is taken, like mstatus
       .TrapToM(TrapToM & ~StallW), .TrapToHSM(TrapToHSM & ~StallW), .TrapToVSM(TrapToVSM & ~StallW),
       .sretM(sretM & ~StallW & ~TrapM), .InstrM, .InstrOrigM,
-      .NextEPCM, .NextCauseM, .NextTvalM(NextXtvalM), .NextHtvalM, .HIE_REGW,
+      .NextEPCM, .NextCauseM, .NextTvalM(NextXtvalM), .NextFaultHtvalM, .HIE_REGW,
       .CSRHReadValM, .IllegalCSRHAccessM,
       .HSTATUS_SPV, .HSTATUS_VTSR, .HSTATUS_VTW, .HSTATUS_VTVM,
       .HSTATUS_SPVP, .HSTATUS_HU,
@@ -408,7 +408,7 @@ module csr import cvw::*; #(parameter cvw_t P) (
   end
 
   // Until two-stage translation is integrated, htval trap writes stay zero.
-  assign NextHtvalM = '0;
+  assign NextFaultHtvalM = '0;
 
   // HLV/HLVX/HSV are legal at V=0 in M, HS, and U with hstatus.HU=1 (norm:hlsv_mode) and, for now, Bare vsatp/hgatp.
   // Legality changes only on flushing events (trap, xRET, CSR write), so it is decided in Decode.
@@ -427,7 +427,7 @@ module csr import cvw::*; #(parameter cvw_t P) (
 
   // Effective status bits for VS-mode
   if (P.H_SUPPORTED) begin: status_vs
-    assign STATUS_MXR = VirtModeW ? VSSTATUS_MXR : STATUS_MXR_INT;
+    assign STATUS_MXR = STATUS_MXR_INT | (VirtModeW & VSSTATUS_MXR);
     assign STATUS_SUM = VirtModeW ? VSSTATUS_SUM : STATUS_SUM_INT;
     assign STATUS_FS  = VirtModeW ? ((STATUS_FS_INT == 2'b00) ? 2'b00 : VSSTATUS_FS) : STATUS_FS_INT;
   end else begin: status_noh

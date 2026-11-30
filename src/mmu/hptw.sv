@@ -51,6 +51,7 @@ module hptw import cvw::*; #(parameter cvw_t P) (
   input  logic              FlushW,
   input  logic              CommittedF,             // IFU fetch in flight: a potential trap is deferred, so hold a faulting walk until it ends
   input  logic [3:0]        CMOpM,
+  input  logic              HLVXInstrM,
   output logic [P.XLEN-1:0] PTE,                    // page table entry to TLBs
   output logic [2:0]        PageType,               // page type to TLBs
   output logic              ITLBWriteF, DTLBWriteM, // write TLB with new entry
@@ -68,7 +69,8 @@ module hptw import cvw::*; #(parameter cvw_t P) (
   input  logic              LSULoadAccessFaultM, LSUStoreAmoAccessFaultM,
   input  logic              LSULoadPageFaultM, LSUStoreAmoPageFaultM,
   output logic              LoadAccessFaultM, StoreAmoAccessFaultM, HPTWInstrAccessFaultF,
-  output logic              LoadPageFaultM, StoreAmoPageFaultM, HPTWInstrPageFaultF
+  output logic              LoadPageFaultM, StoreAmoPageFaultM, HPTWInstrPageFaultF,
+  output logic              LSUHLVXInstrM
 );
 
   typedef enum logic [3:0] {L0_ADR, L0_RD,
@@ -405,6 +407,7 @@ module hptw import cvw::*; #(parameter cvw_t P) (
   mux2 #(7) funct7mux(Funct7M, 7'b0, SelHPTW, LSUFunct7M);
   mux2 #(2) atomicmux(AtomicM, 2'b00, SelHPTW, LSUAtomicM);
   mux2 #(4) cmomux(CMOpM, 4'b0, SelHPTW, LSUCMOpM);
+  mux2 #(1) hlvxmux(HLVXInstrM, 1'b0, SelHPTW, LSUHLVXInstrM);
   mux2 #(1) fpmux(FpLoadStoreM, 1'b0, SelHPTW, LSUFpLoadStoreM);
   mux2 #(P.XLEN+2) lsupadrmux(IEUAdrExtM, HPTWAdrExt, SelHPTWAdr, IHAdrM);
   if (P.SVADU_SUPPORTED)
