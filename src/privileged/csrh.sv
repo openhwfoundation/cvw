@@ -58,7 +58,7 @@ module csrh import cvw::*;  #(parameter cvw_t P) (
   input  logic [P.XLEN-1:0] NextHtvalM,       // Value for htval on trap
   input  logic [31:0]       InstrOrigM,       // Original compressed or uncompressed instruction for mtinst/htinst
   input  logic [4:0]        TinstAddrOffsetM, // Faulting address minus the access's address (nonzero only for the second part of a misaligned access)
-  input  logic              HPTWAccessFaultM, // The access fault is on a page-table access, not the instruction's own access
+  input  logic              HPTWDataAccessFaultM, // The access fault is on a page-table access, not the instruction's own access
   input  logic [15:0]       HIE_REGW,         // hie alias view of the H bits stored in mie
 
   output logic [P.XLEN-1:0] CSRHReadValM,
@@ -175,8 +175,8 @@ module csrh import cvw::*;  #(parameter cvw_t P) (
   logic WriteVSTIMECMPM, WriteVSTIMECMPHM;
   logic AllowVSTimecmpAccessM;
   logic SretV0M, SretV1M;
-  logic [31:0]       NextMtinstM, MTINST_INT;
-  logic [31:0]       NextHtinstM, HTINST_INT;
+  logic [31:0]       NextMtinstM, MTINST_REGW_INT;
+  logic [31:0]       NextHtinstM, HTINST_REGW_INT;
   logic [P.XLEN-1:0] NextMtval2M;
 
   // Next Value Muxes
@@ -265,7 +265,7 @@ module csrh import cvw::*;  #(parameter cvw_t P) (
     if (TinstStoreM) {TransformedInstrM[31:25], TransformedInstrM[11:7]} = '0;
     TransformedInstrM[1] = (InstrOrigM[1:0] == 2'b11);
   end
-  assign TinstM = (TinstCauseM & (TinstLoadM | TinstStoreM | TinstCBOM | TinstOtherM) & ~HPTWAccessFaultM) ? TransformedInstrM : '0;
+  assign TinstM = (TinstCauseM & (TinstLoadM | TinstStoreM | TinstCBOM | TinstOtherM) & ~HPTWDataAccessFaultM) ? TransformedInstrM : '0;
 
   assign NextMtinstM = TrapToM   ? TinstM : CSRWriteValM[31:0];
   assign NextHtinstM = TrapToHSM ? TinstM : CSRWriteValM[31:0];
@@ -327,8 +327,8 @@ module csrh import cvw::*;  #(parameter cvw_t P) (
 
 
   // MTINST
-  flopenr #(32) MTINSTreg(clk, reset, (WriteMTINSTM | TrapToM), NextMtinstM, MTINST_INT);
-  assign MTINST_REGW = {{(P.XLEN-32){1'b0}}, MTINST_INT};
+  flopenr #(32) MTINSTreg(clk, reset, (WriteMTINSTM | TrapToM), NextMtinstM, MTINST_REGW_INT);
+  assign MTINST_REGW = {{(P.XLEN-32){1'b0}}, MTINST_REGW_INT};
 
   // MTVAL2
   // On traps to M, mtval2 is written with trap information; writing zero is always compliant.
@@ -516,8 +516,8 @@ module csrh import cvw::*;  #(parameter cvw_t P) (
   flopenr #(P.XLEN) HTVALreg(clk, reset, (WriteHTVALM | TrapToHSM), NextHTVALM, HTVAL_REGW);
 
   // HTINST: Written by CSR instructions and by hardware on traps
-  flopenr #(32) HTINSTreg(clk, reset, (WriteHTINSTM | TrapToHSM), NextHtinstM, HTINST_INT);
-  assign HTINST_REGW = {{(P.XLEN-32){1'b0}}, HTINST_INT};
+  flopenr #(32) HTINSTreg(clk, reset, (WriteHTINSTM | TrapToHSM), NextHtinstM, HTINST_REGW_INT);
+  assign HTINST_REGW = {{(P.XLEN-32){1'b0}}, HTINST_REGW_INT};
 
   // VS CSRs: Guest-visible S-mode state
   // Match stvec/mtvec legalization: vectored mode requires the tighter BASE alignment.
