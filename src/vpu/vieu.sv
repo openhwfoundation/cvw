@@ -58,6 +58,7 @@ module vieu import cvw::*;  #(parameter cvw_t P)
   input logic [2:0]                   VALUSelectD,
   input logic                         VSubD,
   input logic                         VRSubD,
+  input logic                         VMaxD,
   input logic [2:0]                   VLaneSelectD,                   // vlane result: 00 valu, 01 vmul, 10 move, 11 shift
   input logic [1:0]                   VShiftSelectD,                  // vlane shift: 00 sll, 10 srl, 11 sra
   input logic [1:0]                   VMulSelectD,                    // vmul result: 00 vmul, 01 vmulh, 10 vwmul
@@ -99,6 +100,7 @@ module vieu import cvw::*;  #(parameter cvw_t P)
   logic [2:0] VALUSelectE;
   logic       VSubE;
   logic       VRSubE;
+  logic       VMaxE;
   logic [2:0] VLaneSelectE;
   logic [1:0] VShiftSelectE;
   logic [1:0] VMulSelectE;
@@ -188,12 +190,12 @@ module vieu import cvw::*;  #(parameter cvw_t P)
   // unlike the integer controller and datapath, the controller must be pipelined inside the vieu, because the
   // controll is routed to different EUs.
 
-  flopenrc #(37+P.VPU_QUEUEDEPTH) contrlregE
+  flopenrc #(38+P.VPU_QUEUEDEPTH) contrlregE
     (clk, reset, VectorFlushE, ~VectorStallE & CaptureD,
      {VMD, ExecutionUnitOrderD, VdFinalD, Funct6D, Funct3D, RegWriteD, VRegWriteD, VALUSrcAD, VALUResultSrcD,
-      VSEWD, VALUSelectD, VSubD, VRSubD, VLaneSelectD, VShiftSelectD, VMulSelectD, VMulSignD},
+      VSEWD, VALUSelectD, VSubD, VRSubD, VMaxD, VLaneSelectD, VShiftSelectD, VMulSelectD, VMulSignD},
      {VME, ExecutionUnitOrderE, VdFinalE, Funct6E, Funct3E, RegWriteE, VRegWriteE, VALUSrcAE, VALUResultSrcE,
-      VSEWE, VALUSelectE, VSubE, VRSubE, VLaneSelectE, VShiftSelectE, VMulSelectE, VMulSignE});
+      VSEWE, VALUSelectE, VSubE, VRSubE, VMaxE, VLaneSelectE, VShiftSelectE, VMulSelectE, VMulSignE});
 
   flopenrc #(P.XLEN) pcereg(clk, reset, VectorFlushE, ~VectorStallE & CaptureD, PCD, PCE);
   flopenrc #(32) instrereg(clk, reset, VectorFlushE, ~VectorStallE & CaptureD, InstrD, InstrE);
@@ -214,7 +216,7 @@ module vieu import cvw::*;  #(parameter cvw_t P)
   assign VSrcBE = VRD2E;
   assign VSrcCE = VRD3E; // *** to the lanes for vmacc
 
-  vlane #(P) vlane[P.VPU_INT_LANES-1:0] (.clk, .reset, .StallM, .FlushM(VectorFlushM), .SrcA(VSrcAE), .SrcB(VSrcBE), .V0E(LaneV0E), .VME, .VSEWE, .VALUSelectE, .VSubE, .VRSubE,
+  vlane #(P) vlane[P.VPU_INT_LANES-1:0] (.clk, .reset, .StallM, .FlushM(VectorFlushM), .SrcA(VSrcAE), .SrcB(VSrcBE), .V0E(LaneV0E), .VME, .VSEWE, .VALUSelectE, .VSubE, .VRSubE, .VMaxE,
                                          .VLaneSelectE(VLaneSelectE[1:0]), .VShiftSelectE, .VMulSelectE, .VMulSignE, .LaneResultE(VALUResultE), .ProductM(VProductM));
   vslide #(P) vslide(.clk, .reset, .NextBeat(BeatValidE & ~VectorStallE), .VSrcB(VSrcBE), .SrcA(R1E), .Imm(InstrE[19:15]), .Funct3(Funct3E), .Down(Funct6E[0]),
                                           .SEW(VSEWE[1:0]), .Vl(VLE), .Beat(BeatE), .VSlideResult(VSlideResultE), .VSlideBeat(VSlideBeatE), .VSlideByteMask(VSlideByteMaskE));
