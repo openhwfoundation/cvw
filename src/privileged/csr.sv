@@ -95,7 +95,7 @@ module csr import cvw::*; #(parameter cvw_t P) (
   output logic [P.XLEN-1:0]        CSRReadValW,               // value read from CSR
   output logic                     IllegalCSRAccessM,         // Illegal CSR access: CSR doesn't exist or is inaccessible at this privilege level
   output logic                     VirtualCSRAccessM,         // CSR access that raises a virtual-instruction exception
-  output logic                     VirtualCMOInstrM,          // CBO instruction that raises a virtual-instruction exception
+  output logic                     VirtualCMOInstrM,          // cbo.* at V=1 that menvcfg allows; virtual instruction if also illegal
   output logic                     HLVHSVBareM,               // VS-stage and G-stage translation are both Bare for HLV/HSV
   output logic                     BigEndianM                 // memory access is big-endian based on privilege mode and STATUS register endian fields
 );
@@ -122,7 +122,7 @@ module csr import cvw::*; #(parameter cvw_t P) (
   logic                    UngatedCSRMWriteM;
   logic                    WriteFRMM, SetOrWriteFFLAGSM;
   logic [P.XLEN-1:0]       UnalignedNextEPCM, NextEPCM, NextXtvalM;
-  logic [P.XLEN-1:0]       NextHtvalM; // Value for htval on trap
+  logic [P.XLEN-1:0]       NextFaultHtvalM; // Value for htval on trap
   logic [5:0]              NextCauseM;
   logic [11:0]             CSRAdrM_In, CSRAdrM;
   logic                    IllegalCSRCAccessM, IllegalCSRMAccessM, IllegalCSRSAccessM, IllegalCSRUAccessM;
@@ -143,18 +143,17 @@ module csr import cvw::*; #(parameter cvw_t P) (
   logic [P.XLEN-1:0]       SENVCFG_REGW;
   logic [P.XLEN-1:0]       SATP_REGW_INT, VSATP_REGW, HGATP_REGW; // Internal SATP and Hypervisor ATPs
   logic                    TrapGVAM;
-  logic                    TrapWritesVAToTvalM;
   logic                    VSSTATUS_SUM, VSSTATUS_MXR, VSSTATUS_UBE;
   logic [1:0]              VSSTATUS_FS;
   logic                    HSTATUS_VSBE;
   logic [31:0]             HCOUNTEREN_REGW;
   logic [11:0]             HVIP_REGW;
   logic [15:0]             HIP_MIP_REGW;
-  logic [63:0]             HTIMEDELTA_REGW;
+  logic [63:0]             TimeVirt, TimeM;   // mtime + htimedelta from csrh; time CSR value for the current V
   logic [P.XLEN-1:0]       CSRHReadValM;
   logic                    IllegalCSRHAccessM;
   logic                    WriteHIEM, WriteVSIEM;
-  logic                    TrapLoadStoreM;
+  logic                    DataVirtM; // current Load/store is to guest address
 
   // only valid unflushed instructions can access CSRs
   assign InstrValidNotFlushedM = InstrValidM & ~StallW & ~FlushW;
@@ -173,28 +172,20 @@ module csr import cvw::*; #(parameter cvw_t P) (
       default:                NextFaultXtvalM = '0; // Ecall, interrupts
     endcase
 
-  if (P.H_SUPPORTED) begin: trapwritesva
-    // Identify traps that write a virtual address to tval.
-    // Cause 3 (breakpoint) is included because this implementation writes PC
-    // for [C.]EBREAK (also permitted by spec) and address breakpoints write VA.
-    // Guest-page-fault causes are included for future two-stage support.
-    always_comb begin
-      case (CauseM)
-        5'd0, 5'd1, 5'd3, 5'd4, 5'd5, 5'd6, 5'd7, 5'd12, 5'd13, 5'd15, 5'd20, 5'd21, 5'd23:
-          TrapWritesVAToTvalM = 1'b1;
-        default:
-          TrapWritesVAToTvalM = 1'b0;
+  if (P.H_SUPPORTED) begin: gva
+    // Explicit loads/stores are guest accesses when V=1, for HLV/HSV, and in M-mode with MPRV=1 and MPV=1
+    assign DataVirtM = VirtModeW | HLVHSVLegalM | (STATUS_MPRV & MSTATUS_MPV & (STATUS_MPP != P.M_MODE));
+    // GVA (mstatus/hstatus): the trap writes a guest virtual address to tval
+    always_comb
+      if (InterruptM) TrapGVAM = 1'b0; // interrupts write no address to tval
+      else case (CauseM)
+        5'd0, 5'd1, 5'd3, 5'd12, 5'd20:                    TrapGVAM = VirtModeW; // fetch address or PC (guest address if V = 1)
+        5'd4, 5'd5, 5'd6, 5'd7, 5'd13, 5'd15, 5'd21, 5'd23: TrapGVAM = DataVirtM; // load/store address
+        default:                                            TrapGVAM = 1'b0;
       endcase
-      case (CauseM)
-        5'd4, 5'd5, 5'd6, 5'd7, 5'd13, 5'd15, 5'd21, 5'd23:
-          TrapLoadStoreM = 1'b1;
-        default:
-          TrapLoadStoreM = 1'b0;
-      endcase
-    end
-  end else begin: no_trapwritesva
-    assign TrapWritesVAToTvalM = 1'b0;
-    assign TrapLoadStoreM = 1'b0;
+  end else begin: gva
+    assign DataVirtM = 1'b0;
+    assign TrapGVAM  = 1'b0;
   end
 
   if (P.H_SUPPORTED) begin: trapcause_h
@@ -284,13 +275,12 @@ module csr import cvw::*; #(parameter cvw_t P) (
 
   assign CSRAdrM_In = InstrM[31:20];
   if (P.H_SUPPORTED) begin: csradr_h
-    csrhvirt #(P) csrhvirt(.CSRAdrM_In, .CSRReadM, .CSRWriteM, .TrapM, .ExceptionM,
+    csrhvirt #(P) csrhvirt(.CSRAdrM_In, .CSRReadM, .CSRWriteM,
       .VirtModeW, .PrivilegeModeW, .MCOUNTEREN_REGW, .HCOUNTEREN_REGW, .HENVCFG_REGW,
-      .VirtualCSRCAccessM, .TrapWritesVAToTvalM, .HLVHSVLegalM, .MENVCFG_STCE(MENVCFG_REGW[63]), .CSRAdrM, .VirtualCSRAccessM, .TrapGVAM, .TrapLoadStoreM, .STATUS_MPRV, .MSTATUS_MPV, .STATUS_MPP);
+      .VirtualCSRCAccessM, .MENVCFG_STCE(MENVCFG_REGW[63]), .CSRAdrM, .VirtualCSRAccessM);
   end else begin: csradr_noh
     assign CSRAdrM = CSRAdrM_In;
     assign VirtualCSRAccessM = 1'b0;
-    assign TrapGVAM = 1'b0;
   end
   assign UnalignedNextEPCM = TrapM ? PCM : CSRWriteValM;
   assign NextEPCM = P.ZCA_SUPPORTED ? {UnalignedNextEPCM[P.XLEN-1:1], 1'b0} : {UnalignedNextEPCM[P.XLEN-1:2], 2'b00}; // 3.1.15 alignment
@@ -371,13 +361,13 @@ module csr import cvw::*; #(parameter cvw_t P) (
       .MENVCFG_STCE(MENVCFG_REGW[63]), .MENVCFG_PBMTE(MENVCFG_REGW[62]), .MENVCFG_ADUE(MENVCFG_REGW[61]),
       // update the H trap CSRs, hstatus and vsstatus only when the trap or sret is taken, like mstatus
       .TrapToM(TrapToM & ~StallW), .TrapToHSM(TrapToHSM & ~StallW), .TrapToVSM(TrapToVSM & ~StallW),
-      .sretM(sretM & ~StallW), .InstrM, .InstrOrigM,
-      .NextEPCM, .NextCauseM, .NextTvalM(NextXtvalM), .NextHtvalM, .HIE_REGW,
+      .sretM(sretM & ~StallW & ~TrapM), .InstrM, .InstrOrigM,
+      .NextEPCM, .NextCauseM, .NextTvalM(NextXtvalM), .NextFaultHtvalM, .HIE_REGW,
       .CSRHReadValM, .IllegalCSRHAccessM,
       .HSTATUS_SPV, .HSTATUS_VTSR, .HSTATUS_VTW, .HSTATUS_VTVM,
       .HSTATUS_SPVP, .HSTATUS_HU,
       .HSTATUS_VSBE, .VSSTATUS_SPP, .VSSTATUS_SIE, .VSSTATUS_SUM, .VSSTATUS_MXR, .VSSTATUS_UBE, .VSSTATUS_FS,
-      .HEDELEG_REGW, .HIDELEG_REGW, .WriteHIEM, .WriteVSIEM, .HGEIE_REGW, .HCOUNTEREN_REGW, .HVIP_REGW, .HIP_MIP_REGW, .HTIMEDELTA_REGW, .HENVCFG_REGW,
+      .HEDELEG_REGW, .HIDELEG_REGW, .WriteHIEM, .WriteVSIEM, .HGEIE_REGW, .HCOUNTEREN_REGW, .HVIP_REGW, .HIP_MIP_REGW, .TimeVirt, .HENVCFG_REGW,
       .VSTVEC_REGW, .VSEPC_REGW, .VSATP_REGW, .HGATP_REGW);
   end else begin: no_csrh
     assign CSRHReadValM = '0;
@@ -403,13 +393,16 @@ module csr import cvw::*; #(parameter cvw_t P) (
     assign HCOUNTEREN_REGW = '0;
     assign HVIP_REGW = '0;
     assign HIP_MIP_REGW = '0;
-    assign HTIMEDELTA_REGW = '0;
+    assign TimeVirt = '0;
     assign HENVCFG_REGW = '0;
     assign VSTVEC_REGW = '0;
     assign VSEPC_REGW = '0;
     assign VSATP_REGW = '0;
     assign HGATP_REGW = '0;
   end
+
+  // time CSR: VS/VU read mtime + htimedelta (one adder, shared with the vstimecmp compare in csrh)
+  assign TimeM = (P.H_SUPPORTED & VirtModeW) ? TimeVirt : MTIME_CLINT;
 
   // SATP Mux
   if (P.H_SUPPORTED) begin: satp_mux
@@ -419,7 +412,7 @@ module csr import cvw::*; #(parameter cvw_t P) (
   end
 
   // Until two-stage translation is integrated, htval trap writes stay zero.
-  assign NextHtvalM = '0;
+  assign NextFaultHtvalM = '0;
 
   if (P.H_SUPPORTED & P.VIRTMEM_SUPPORTED) begin: hlsv_bare
     if (P.XLEN == 64) begin: hlsv_bare64
@@ -478,7 +471,7 @@ module csr import cvw::*; #(parameter cvw_t P) (
     .InterruptM, .TrapM, .InvalidateICacheM, .ICacheStallF, .DCacheStallM, .DivBusyE, .FDivBusyE,
     .CSRAdrM, .PrivilegeModeW, .VirtModeW, .CSRWriteValM,
     .MCOUNTINHIBIT_REGW, .MCOUNTEREN_REGW, .SCOUNTEREN_REGW, .HCOUNTEREN_REGW,
-    .MTIME_CLINT, .HTIMEDELTA_REGW, .CSRCReadValM, .IllegalCSRCAccessM, .VirtualCSRCAccessM);
+    .TimeM, .CSRCReadValM, .IllegalCSRCAccessM, .VirtualCSRCAccessM);
 
   csrenv #(P) csrenv(.InstrM, .PrivilegeModeW, .VirtModeW, .MENVCFG_REGW, .HENVCFG_REGW,
     .SENVCFG_REGW, .ENVCFG_CBE, .ENVCFG_PBMTE, .ENVCFG_ADUE, .VirtualCMOInstrM);
