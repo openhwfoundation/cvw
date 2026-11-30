@@ -77,7 +77,7 @@ module vregfile import cvw::*; #(parameter cvw_t P) (
   assign Request[0] = {Vs1D, Vs2D, VdD, OldVdD, OrderD};
 
   // every dispatched micro-op fills old vd so OldVdValid can also act as request valid
-  assign BanksDrainedD = ~|(OldVdValid >> 1);
+  assign BanksDrainedD = ~|(OldVdValid[P.VPU_BANKS-1:1]);
 
   for (bank = 0; bank < P.VPU_BANKS; bank++) begin : banks
     logic [P.VPU_BLEN-1:0]      Regs [31:0];
