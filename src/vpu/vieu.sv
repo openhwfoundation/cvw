@@ -50,6 +50,7 @@ module vieu import cvw::*;  #(parameter cvw_t P)
   input logic [5:0]                   Funct6D,
   input logic [2:0]                   Funct3D,
   input logic [4:0]                   VdFinalD,
+  input logic [4:0]                   Vs1FinalD, Vs2FinalD,
   input logic                         RegWriteD,
   input logic                         VRegWriteD,
   input logic [1:0]                   VALUSrcAD,
@@ -80,7 +81,9 @@ module vieu import cvw::*;  #(parameter cvw_t P)
   output logic                        VIEUBeatValidW,                 // result beat is valid
   output logic [P.VPU_INT_BLEN/8-1:0] VIEUByteMaskW,
   output logic [$clog2((P.VLEN/P.ELEN) + 1)-1:0] VIEUBeatW,           // beat number of result
-  output logic [4:0]                  VIEUVdFinalW
+  output logic [4:0]                  VIEUVdFinalW,
+  output logic [4:0]                  DirectVs1E, DirectVs2E,
+  output logic [$clog2(P.VPU_BANKS)-1:0] DirectVs1BankE, DirectVs2BankE
 );
   // might have to bring back notconsummedW and the localStall back when later making svrf entries less than EU number
 
@@ -106,10 +109,11 @@ module vieu import cvw::*;  #(parameter cvw_t P)
   logic [1:0] VMulSelectE;
   logic [1:0] VMulSignE;
   logic [$clog2(P.VLEN):0] VLE;
-  logic [P.VPU_INT_BLEN-1:0] VSlideResultE, VEUResultE;
-  logic [BEATBITLEN-1:0] VSlideBeatE, VdBeatE;  // vd beat the result goes to
-  logic [P.VPU_INT_BLEN/8-1:0] VSlideByteMaskE, ByteMaskE, ByteMaskM;
-
+  logic [P.VPU_INT_BLEN-1:0] VSerialResultE, VEUResultE;
+  logic [BEATBITLEN-1:0] VSerialBeatE, VdBeatE;  // vd beat the result goes to
+  logic [P.VPU_INT_BLEN/8-1:0] VSerialByteMaskE, ByteMaskE, ByteMaskM;
+  logic [4:0] Vs1E, Vs2E;
+  logic       VSerialExtraBeatE, VSerialHoldE;
 
   logic       RegWriteM;
   logic       VRegWriteM;
@@ -156,9 +160,10 @@ module vieu import cvw::*;  #(parameter cvw_t P)
   assign VImmE = {P.VPU_INT_LANES{{(P.ELEN-5){InstrE[19] & ~VUImmE}}, InstrE[19:15]}};
 
   vieufsm #(P, BEATBITLEN) vieufsm(.clk, .reset, .VectorFlushE, .LocalStallE(VectorStallE),
-                       .ControllerValidD, .ExecutionUnitReadyD, .CaptureD, .ExtraBeatE(VLaneSelectE[2] & Funct6E[0]), .BeatE, .ExecutionUnitResultValidE, .BeatValidE);
+                       .ControllerValidD, .ExecutionUnitReadyD, .CaptureD, .ExtraBeatE(VSerialExtraBeatE), .HoldBeatE(VSerialHoldE), .BeatE, .ExecutionUnitResultValidE, .BeatValidE);
 
-  flopenrc #(P.XLEN) R1EReg  (clk, reset, VectorFlushE, ~VectorStallE & CaptureD, R1D,   R1E);
+  flopenrc #(P.XLEN) R1EReg(clk, reset, VectorFlushE, ~VectorStallE & CaptureD, R1D,   R1E);
+  flopenrc #(10) Vs2EReg(clk, reset, VectorFlushE, ~VectorStallE & CaptureD, {Vs1FinalD, Vs2FinalD},   {Vs1E, Vs2E});
   flopenrc #($clog2(P.VLEN)+1) VEReg(clk, reset, VectorFlushE, ~VectorStallE & CaptureD, VLD, VLE);
 
   // v0 is vector register 0, which holds the mask, with bit i being the mask bit of element i, one bit per element at any
@@ -216,11 +221,13 @@ module vieu import cvw::*;  #(parameter cvw_t P)
 
   vlane #(P) vlane[P.VPU_INT_LANES-1:0] (.clk, .reset, .StallM, .FlushM(VectorFlushM), .SrcA(VSrcAE), .SrcB(VSrcBE), .V0E(LaneV0E), .VME, .VSEWE, .VALUSelectE, .VSubE, .VRSubE, .VMaxE, .VUnsignedE,
                                          .VLaneSelectE(VLaneSelectE[1:0]), .VShiftSelectE, .VMulSelectE, .VMulSignE, .LaneResultE(VALUResultE), .ProductM(VProductM));
-  vslide #(P) vslide(.clk, .reset, .NextBeat(BeatValidE & ~VectorStallE), .VSrcB(VSrcBE), .SrcA(R1E), .Imm(InstrE[19:15]), .Funct3(Funct3E), .Down(Funct6E[0]),
-                                          .SEW(VSEWE[1:0]), .Vl(VLE), .Beat(BeatE), .VSlideResult(VSlideResultE), .VSlideBeat(VSlideBeatE), .VSlideByteMask(VSlideByteMaskE));
-  mux2 #(P.VPU_INT_BLEN) veuresultumux(VALUResultE, VSlideResultE, VLaneSelectE[2], VEUResultE);
-  mux2 #(BEATBITLEN) vdbeatmux(BeatE, VSlideBeatE, VLaneSelectE[2], VdBeatE);
-  mux2 #(P.VPU_INT_BLEN/8) bytemaskmux('1, VSlideByteMaskE, VLaneSelectE[2], ByteMaskE);
+  vserial #(P) vserial(.clk, .reset, .StallE(VectorStallE), .FlushE(VectorFlushE), .BeatValidE, .VSerialE(VLaneSelectE[2]), .VSerialSelectE(VLaneSelectE[1:0]), .BeatE,
+                                         .SEWE(VSEWE[1:0]), .Funct6E, .Funct3E, .ImmE(InstrE[19:15]), .R1E, .VlE(VLE), .Vs1E, .Vs2E, .VSrcAE(VRD1E), .VSrcBE,
+                                         .ExtraBeatE(VSerialExtraBeatE), .HoldBeatE(VSerialHoldE), .DirectVs1E, .DirectVs2E, .DirectVs1BankE, .DirectVs2BankE,
+                                         .VSerialResultE, .VSerialBeatE, .VSerialByteMaskE);
+  mux2 #(P.VPU_INT_BLEN) veuresultumux(VALUResultE, VSerialResultE, VLaneSelectE[2], VEUResultE);
+  mux2 #(BEATBITLEN) vdbeatmux(BeatE, VSerialBeatE, VLaneSelectE[2], VdBeatE);
+  mux2 #(P.VPU_INT_BLEN/8) bytemaskmux('1, VSerialByteMaskE, VLaneSelectE[2], ByteMaskE);
 
   flopenrc #(P.VPU_INT_BLEN) VALUResultMReg(clk, reset, VectorFlushM, ~StallM, VEUResultE, VLaneResultM); // *** may need an enable
   flopenrc #(P.VPU_INT_BLEN/8) ByteMaskMReg(clk, reset, VectorFlushM, ~StallM, ByteMaskE, ByteMaskM);
