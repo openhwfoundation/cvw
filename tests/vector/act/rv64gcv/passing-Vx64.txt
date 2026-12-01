@@ -6,6 +6,9 @@ vadd.vx
 vand.vi
 vand.vv
 vand.vx
+vmerge.vim
+vmerge.vvm
+vmerge.vxm
 vmul.vv
 vmul.vx
 vmv.s.x
