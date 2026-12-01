@@ -737,39 +737,6 @@ module testbench;
           $fatal(1, "decode1check: R2 mismatch at PC %h (x%0d): slot 1 %h, slot 0 %h", dut.core.ifu.PCD, Slot1Rs2Prev, Slot1R2Prev, dut.core.ieu.dp.R2D);
       end
 
-    // FP decode: slot 1's fctrl outputs and FP register-file reads must match slot 0's the next cycle
-    if (P.F_SUPPORTED) begin : fpcheck
-      logic [4:0]        Slot1FAdr1Prev, Slot1FAdr2Prev, Slot1FAdr3Prev;
-      logic              XEn1Prev, YEn1Prev, ZEn1Prev, FIllegal1Prev;
-      logic [P.FLEN-1:0] Slot1FRD1Prev, Slot1FRD2Prev, Slot1FRD3Prev;
-      logic              Slot1FWritten, F2Written, F3Written;
-      always_ff @(posedge clk)
-        if (AdvanceD) begin
-          {Slot1FAdr1Prev, Slot1FAdr2Prev, Slot1FAdr3Prev} <= {dut.core.fpu.fpu.Adr1_1D, dut.core.fpu.fpu.Adr2_1D, dut.core.fpu.fpu.Adr3_1D};
-          {XEn1Prev, YEn1Prev, ZEn1Prev}          <= {dut.core.fpu.fpu.XEn1D, dut.core.fpu.fpu.YEn1D, dut.core.fpu.fpu.ZEn1D};
-          FIllegal1Prev                           <= dut.core.fpu.fpu.IllegalFPUInstr1D;
-          {Slot1FRD1Prev, Slot1FRD2Prev, Slot1FRD3Prev}    <= {dut.core.fpu.fpu.FRD1_1D, dut.core.fpu.fpu.FRD2_1D, dut.core.fpu.fpu.FRD3_1D};
-        end
-      // an FP writeback in between the two reads changes the register file, so skip that operand
-      assign Slot1FWritten = dut.core.fpu.fpu.FRegWriteW & (dut.core.fpu.fpu.RdW == Slot1FAdr1Prev);
-      assign F2Written = dut.core.fpu.fpu.FRegWriteW & (dut.core.fpu.fpu.RdW == Slot1FAdr2Prev);
-      assign F3Written = dut.core.fpu.fpu.FRegWriteW & (dut.core.fpu.fpu.RdW == Slot1FAdr3Prev);
-      always_ff @(posedge clk)
-        if (CheckPending & Instr1ValidPrev & (dut.core.ifu.PCD == Instr1PCPrev)) begin
-          if ({Slot1FAdr1Prev, Slot1FAdr2Prev, Slot1FAdr3Prev} != {dut.core.fpu.fpu.Adr1D, dut.core.fpu.fpu.Adr2D, dut.core.fpu.fpu.Adr3D})
-            $fatal(1, "decode1check: FP Adr mismatch at PC %h: slot 1 f%0d/f%0d/f%0d, slot 0 f%0d/f%0d/f%0d", dut.core.ifu.PCD,
-                   Slot1FAdr1Prev, Slot1FAdr2Prev, Slot1FAdr3Prev, dut.core.fpu.fpu.Adr1D, dut.core.fpu.fpu.Adr2D, dut.core.fpu.fpu.Adr3D);
-          if ({XEn1Prev, YEn1Prev, ZEn1Prev, FIllegal1Prev} != {dut.core.fpu.fpu.XEnD, dut.core.fpu.fpu.YEnD, dut.core.fpu.fpu.ZEnD, dut.core.fpu.fpu.IllegalFPUInstrD})
-            $fatal(1, "decode1check: FP XYZEn/illegal mismatch at PC %h: slot 1 %b, slot 0 %b", dut.core.ifu.PCD,
-                   {XEn1Prev, YEn1Prev, ZEn1Prev, FIllegal1Prev}, {dut.core.fpu.fpu.XEnD, dut.core.fpu.fpu.YEnD, dut.core.fpu.fpu.ZEnD, dut.core.fpu.fpu.IllegalFPUInstrD});
-          if (~Slot1FWritten & (Slot1FRD1Prev != dut.core.fpu.fpu.FRD1D))
-            $fatal(1, "decode1check: FRD1 mismatch at PC %h (f%0d): slot 1 %h, slot 0 %h", dut.core.ifu.PCD, Slot1FAdr1Prev, Slot1FRD1Prev, dut.core.fpu.fpu.FRD1D);
-          if (~F2Written & (Slot1FRD2Prev != dut.core.fpu.fpu.FRD2D))
-            $fatal(1, "decode1check: FRD2 mismatch at PC %h (f%0d): slot 1 %h, slot 0 %h", dut.core.ifu.PCD, Slot1FAdr2Prev, Slot1FRD2Prev, dut.core.fpu.fpu.FRD2D);
-          if (~F3Written & (Slot1FRD3Prev != dut.core.fpu.fpu.FRD3D))
-            $fatal(1, "decode1check: FRD3 mismatch at PC %h (f%0d): slot 1 %h, slot 0 %h", dut.core.ifu.PCD, Slot1FAdr3Prev, Slot1FRD3Prev, dut.core.fpu.fpu.FRD3D);
-        end
-    end
     final $display("decode1check: %0d slot-1 decodes verified against slot 0", ChecksDone);
   end
 

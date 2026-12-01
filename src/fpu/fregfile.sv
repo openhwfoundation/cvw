@@ -16,14 +16,12 @@
 // SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-module fregfile #(parameter FLEN, SUPERSCALAR = 1) (
+module fregfile #(parameter FLEN) (
   input  logic            clk, reset,
   input  logic            we4,            // write enable
   input  logic [4:0]      a1, a2, a3, a4, // addresses
-  input  logic [4:0]      a5, a6, a7,     // read addresses for slot 1 (superscalar)
   input  logic [FLEN-1:0] wd4,            // write data
-  output logic [FLEN-1:0] rd1, rd2, rd3,  // read data
-  output logic [FLEN-1:0] rd5, rd6, rd7   // read data for slot 1
+  output logic [FLEN-1:0] rd1, rd2, rd3   // read data
 );
 
   logic [FLEN-1:0] rf[31:0];
@@ -40,16 +38,5 @@ module fregfile #(parameter FLEN, SUPERSCALAR = 1) (
   assign rd1 = rf[a1];
   assign rd2 = rf[a2];
   assign rd3 = rf[a3];
-
-  // Slot 1 read ports, built only for a superscalar core
-  if (SUPERSCALAR) begin : slot1ports
-    assign rd5 = rf[a5];
-    assign rd6 = rf[a6];
-    assign rd7 = rf[a7];
-  end else begin : noslot1ports
-    assign rd5 = '0;
-    assign rd6 = '0;
-    assign rd7 = '0;
-  end
 
 endmodule // fregfile

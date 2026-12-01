@@ -384,7 +384,6 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
       .clk, .reset,
       .FRM_REGW,                           // Rounding mode from CSR
       .InstrD(Slot0InstrD),                             // instruction from IFU
-      .Instr1D(Slot1InstrD),                            // superscalar slot 1 instruction (decoded, not issued)
       .ReadDataW(ReadDataW[P.FLEN-1:0]),   // Read data from memory
       .ForwardedSrcAE(Slot0ForwardedSrcAE),                     // Integer input being processed (from IEU)
       .StallE, .StallM, .StallW,           // stall signals from HZU

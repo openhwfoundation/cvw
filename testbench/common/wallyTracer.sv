@@ -80,7 +80,7 @@ module wallyTracer import cvw::*; #(parameter cvw_t P) (rvviTrace rvvi);
 
   assign clk = testbench.dut.clk;
   //  assign InstrValidF = testbench.dut.core.ieu.InstrValidF;  // not needed yet
-  assign Slot0InstrValidD    = testbench.dut.core.ieu.c.Slot0InstrValidD;
+  assign Slot0InstrValidD    = testbench.dut.core.ieu.c.InstrValidD;
   assign InstrValidE    = testbench.dut.core.ieu.c.InstrValidE;
   assign InstrValidM    = testbench.dut.core.ieu.InstrValidM;
   assign InstrRawD      = testbench.dut.core.ifu.InstrRawD;
