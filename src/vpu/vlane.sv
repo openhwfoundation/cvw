@@ -48,7 +48,7 @@ module vlane import cvw::*;  #(parameter cvw_t P) (
   vshifter #(P) vshift(.A(SrcB), .B(SrcA), .SEW(VSEWE), .Right(VShiftSelectE[1]), .SubArith(VShiftSelectE[0]), .Y(ShiftE));
 
   // vmerge, vmv.v: each element of SrcA (vs1, rs1 or simm5) where selected by v0 or vm, otherwise SrcB (vs2)
-  vmerge #(P) vmerge(.A(SrcA), .B(SrcB), .M(V0E), .vm(VME), .SEW(VSEWE), .Y(MergeE));
+  vmerge #(P) vmerge(.A(SrcA), .B(SrcB), .M(V0E), .vm(VME), .SEW(VSEWE), .Ymerge(MergeE));
 
   always_comb
     case (VLaneSelectE)
