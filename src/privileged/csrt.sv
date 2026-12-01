@@ -110,7 +110,6 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   logic                      TDATA3MhselectLegalM, TDATA3SselectLegalM;
 
   // tinfo
-  logic [5:0]                TSELECTIndex;          // per-trigger *_SUPPORTED_TRIGGERS masks are 64 bits
   logic [15:0]               TINFO_INFO;
   logic [P.XLEN-1:0]         TINFOval;              // read-only
 
@@ -135,6 +134,7 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   // tselect
   ///////////////////////////////////////////
 
+  // Register
   flopenr #(P.XLEN) TSELECTreg(clk, reset, WriteTSELECTM, CSRWriteValM, TSELECT_REGW);
   assign TSelM = TSELECT_REGW[TSELECT_LEN-1:0]; // writes above NUM_TRIGGERS-1 are ignored
 
@@ -142,7 +142,8 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   // tdata1
   ///////////////////////////////////////////
 
-  // mcontrol6 chain bits, used to limit chain length
+  // Chain bits
+  // Used to limit mcontrol6 chain length
   always_comb
     for (int i = 0; i < P.NUM_TRIGGERS; i++)
       ChainedM[i] = (TDATA1_REGW[i][P.XLEN-1:P.XLEN-4] == MCONTROL6_TYPE) & TDATA1_REGW[i][11];
@@ -154,17 +155,18 @@ module csrt import cvw::*; #(parameter cvw_t P) (
     logic              TDATA1MatchLegalM, TDATA1SizeLegalM, TDATA1ChainLegalM;
     logic              PrevChainedM, NextChainedM;
 
-    // Legalize chain writes: chains are at most 2 triggers, so t can't chain
-    // if t-1 already chains into it or t+1 already chains onward
+    // Legalize chain
+    // Chains are at most 2 triggers
     if (t > 0)                assign PrevChainedM = ChainedM[t-1];
     else                      assign PrevChainedM = 1'b0;
     if (t < P.NUM_TRIGGERS-1) assign NextChainedM = ChainedM[t+1];
     else                      assign NextChainedM = 1'b0;
     assign TDATA1ChainLegalM = ~PrevChainedM & ~NextChainedM;
 
-    // write legalization
+    // Legalize write
     always_comb begin
-      // Legalize Type: unsupported types become disabled
+      // Legalize type
+      // Unsupported types become disabled
       TDATA1WriteTypeM = CSRWriteValM[P.XLEN-1:P.XLEN-4];
       case (TDATA1WriteTypeM)
         MCONTROL6_TYPE: TDATA1WriteLegalizedTypeM = P.MCONTROL6_SUPPORTED_TRIGGERS[t] ? MCONTROL6_TYPE : DISABLED_TYPE;
@@ -173,10 +175,12 @@ module csrt import cvw::*; #(parameter cvw_t P) (
         ETRIGGER_TYPE:  TDATA1WriteLegalizedTypeM = P.ETRIGGER_SUPPORTED_TRIGGERS[t]  ? ETRIGGER_TYPE  : DISABLED_TYPE;
         default:        TDATA1WriteLegalizedTypeM = DISABLED_TYPE;
       endcase
-      // dmode is 0: debug mode not supported
+      // Hardwire dmode
+      // Debug mode not supported
       TDATA1WriteLegalizedDmodeM = 1'b0;
 
-      // Legalize mcontrol6 WARL fields: an unsupported value masks its field to 0
+      // Legalize WARL fields
+      // Mask unsupported mcontrol6 values to 0
       case (CSRWriteValM[10:7]) // match: 6, 7, 10, 11, 14, 15 are reserved
         4'd0, 4'd1, 4'd2, 4'd3, 4'd4, 4'd5, 4'd8, 4'd9, 4'd12, 4'd13: TDATA1MatchLegalM = 1'b1;
         default: TDATA1MatchLegalM = 1'b0;
@@ -193,7 +197,7 @@ module csrt import cvw::*; #(parameter cvw_t P) (
       if (t == P.NUM_TRIGGERS-1) TDATA1MControl6MaskM[11] = 1'b0; // last trigger has nothing to chain to
       if (~TDATA1ChainLegalM) TDATA1MControl6MaskM[11] = 1'b0;    // chain would be too long
 
-      // Mask data based on type
+      // Mask by type
       case (TDATA1WriteLegalizedTypeM)
         MCONTROL6_TYPE: TDATA1WriteMaskM = TDATA1MControl6MaskM;
         ICOUNT_TYPE:    TDATA1WriteMaskM = ICOUNT_MASK;
@@ -202,7 +206,8 @@ module csrt import cvw::*; #(parameter cvw_t P) (
         default:        TDATA1WriteMaskM = DISABLED_MASK;
       endcase
 
-      // Some fields can be hardwired to 1 (e.g. count)
+      // Hardwired ones
+      // e.g. icount count
       case (TDATA1WriteLegalizedTypeM)
         ICOUNT_TYPE:    TDATA1WriteOnesM = {{(P.XLEN-32){1'b0}}, ICOUNT_ONES};
         default:        TDATA1WriteOnesM = '0;
@@ -211,7 +216,7 @@ module csrt import cvw::*; #(parameter cvw_t P) (
       TDATA1WriteValLegalizedM[t] = {TDATA1WriteLegalizedTypeM, TDATA1WriteLegalizedDmodeM, TDATA1WriteLegalizedDataM};
     end
 
-    // register with hardware updates
+    // Register with hardware updates
     always_ff @(posedge clk) begin
       if (reset) TDATA1_REGW[t] <= {4'b1111, {(P.XLEN-4){1'b0}}}; // reset to disabled state
       else if (WriteTDATA1M & (TSELECT_REGW == t)) TDATA1_REGW[t] <= TDATA1WriteValLegalizedM[t]; // tdata1 write
@@ -221,11 +226,12 @@ module csrt import cvw::*; #(parameter cvw_t P) (
             if (MatchM[t]) TDATA1_REGW[t][22] <= 1; // hit0; {hit1,hit0}=01 fired before instruction // TODO Have hit bit match timing
           end
           ICOUNT_TYPE: begin
-            // decrement count unless already at 0 or hardwired to 1
+            // Decrement count
             if (~P.ICOUNT_COUNT_HARDWIRED_1 & MatchM[t] & TDATA1_REGW[t][23:10] != 0) begin
               TDATA1_REGW[t][23:10] <= TDATA1_REGW[t][23:10]-1;
             end
-            // fire: clear pending and set hit; a hardwired count also clears m, s, u
+            // Fire
+            // Clear pending, set hit, hardwired count clears m, s, u
             if (FireM[t] & ~StallW) begin
               TDATA1_REGW[t][8]  <= 1'b0; // pending
               TDATA1_REGW[t][24] <= 1'b1; // hit
@@ -252,12 +258,15 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   // tdata2
   ///////////////////////////////////////////
 
+  // Legalize NAPOT
+  // mcontrol6 match=napot: writing maskmax6-1:0 all ones clears bit maskmax6-1
   always_comb begin
     TDATA2WriteValM = CSRWriteValM; // default: write full value
-    // for mcontrol6 when match=napot, tdata2 is WARL, if bits maskmax6-1:0 are written with 1s then bit masmax6-1 will be set to 0.
     if ((TDATA1_REGW[TSelM][P.XLEN-1:P.XLEN-4] == MCONTROL6_TYPE) & (TDATA1_REGW[TSelM][10:7] == 4'b0001) & (CSRWriteValM[P.MCONTROL6_MASKMAX6-1:0] == '1))
         TDATA2WriteValM[P.MCONTROL6_MASKMAX6-1] = 1'b0; // clear the bit at the top of the mask
   end
+
+  // Register
   for (t=0; t < P.NUM_TRIGGERS; t++) begin
     flopenr #(P.XLEN) TDATA2reg(clk, reset, WriteTDATA2M & (TSELECT_REGW == t), TDATA2WriteValM, TDATA2_REGW[t]);
   end
@@ -266,7 +275,8 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   // tdata3
   ///////////////////////////////////////////
 
-  // Legalize WARL fields: an unsupported value masks its field to 0
+  // Legalize WARL fields
+  // Mask unsupported values to 0
   always_comb begin
     case (CSRWriteValM[MHSELECT_LSB +: 3]) // mhselect: without H only 0 (ignore) and 4 (mcontext) are legal
       3'd0, 3'd4: TDATA3MhselectLegalM = 1'b1;
@@ -282,6 +292,8 @@ module csrt import cvw::*; #(parameter cvw_t P) (
     if (~TDATA3SselectLegalM)  TDATA3WriteMaskM[1:0] = '0;
   end
   assign TDATA3WriteValLegalizedM = CSRWriteValM & TDATA3WriteMaskM;
+
+  // Register
   for (t=0; t < P.NUM_TRIGGERS; t++) begin
     flopenr #(P.XLEN) TDATA3reg(clk, reset, WriteTDATA3M & (TSELECT_REGW == t), TDATA3WriteValLegalizedM, TDATA3_REGW[t]);
   end
@@ -290,9 +302,11 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   // tcontrol
   ///////////////////////////////////////////
 
-  // mte gates M-mode triggers; a trap into M saves it to mpte, mret restores it // TODO gate behind reentrancy option
-  // only mpte (bit 7) and mte (bit 3) are writable
+  // Trap into M
   assign MTrapM = TrapM & ~StallW & (NextPrivilegeModeM == P.M_MODE);
+
+  // Register
+  // mte gates M-mode triggers: a trap into M saves it to mpte, mret restores it // TODO gate behind reentrancy option
   always_ff @(posedge clk)
     if (reset)                    TCONTROL_REGW <= '0;
     else if (WriteTCONTROLM)      TCONTROL_REGW <= CSRWriteValM & TCONTROL_MASK;
@@ -305,6 +319,8 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   // scontext, mcontext
   ///////////////////////////////////////////
 
+  // Registers
+  // scontext needs S mode
   if (P.S_SUPPORTED) begin
     flopenr #(P.XLEN) SCONTEXTreg(clk, reset, WriteSCONTEXTM, CSRWriteValM & SCONTEXT_MASK, SCONTEXT_REGW);
   end else assign SCONTEXT_REGW = '0;
@@ -314,12 +330,13 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   // Read
   ///////////////////////////////////////////
 
-  // tinfo: tselect always holds an existing trigger, so tinfo never reads the nonexistent value 1
-  assign TSELECTIndex = 6'(TSELECT_REGW);
-  assign TINFO_INFO = {9'b00000000, P.MCONTROL6_SUPPORTED_TRIGGERS[TSELECTIndex], P.ETRIGGER_SUPPORTED_TRIGGERS[TSELECTIndex],
-                       P.ITRIGGER_SUPPORTED_TRIGGERS[TSELECTIndex], P.ICOUNT_SUPPORTED_TRIGGERS[TSELECTIndex], 3'b000};
+  // tinfo
+  assign TINFO_INFO = {9'b00000000,
+    P.MCONTROL6_SUPPORTED_TRIGGERS[TSELECT_REGW[5:0]], P.ETRIGGER_SUPPORTED_TRIGGERS[TSELECT_REGW[5:0]],
+    P.ITRIGGER_SUPPORTED_TRIGGERS[TSELECT_REGW[5:0]], P.ICOUNT_SUPPORTED_TRIGGERS[TSELECT_REGW[5:0]], 3'b000};
   assign TINFOval = {{(P.XLEN-32){1'b0}}, 8'd1, 8'b0, TINFO_INFO}; // version 1: Sdtrig 1.0
 
+  // Read mux
   always_comb begin
     CSRTReadValM = '0;
     IllegalCSRTAccessM = 1'b0;
