@@ -595,8 +595,15 @@ module vdecoder import cvw::*;  #(parameter cvw_t P) (
                         VMulOpD & (Funct6D[5:2] == 4'b1001) & (Funct6D[1:0] != 2'b01)};      // vmulh, vmulhu, vmulhsu
 
   // signedness of vs1 (or rs1) and vs2
-  // vmulhu 00, vmul 01, vmulhsu 10, vmulh 11, others flavors are unsigned. This does not handle widening multiplies yet
-  assign VMulSignD = (VMulOpD & (Funct6D[5:2] == 4'b1001)) ? {Funct6D[1] & Funct6D[0], Funct6D[1]} : 2'b00;
+  // vmulhu/vwmulu 00, vmulhsu/vwmulsu 10, vmulh/vwmul 11 (funct6[1:0]); low-half products ignore signedness
+  // vwmaccu 00, vwmacc 01, vwmaccus 10, vwmaccsu 11 (funct6[1:0]) give {00, 11, 01, 10}
+  always_comb
+    if (VMulOpD & ((Funct6D[5:2] == 4'b1001) | (Funct6D[5:2] == 4'b1110)))
+      VMulSignD = {Funct6D[1] & Funct6D[0], Funct6D[1]};
+    else if (VMulOpD & (Funct6D[5:2] == 4'b1111))
+      VMulSignD = {Funct6D[0], Funct6D[1] ^ Funct6D[0]};
+    else
+      VMulSignD = 2'b00;
 
   // Reserved operands: element width, group size and alignment, and overlap
   logic VdEnD;                                     // a vector register is used as an operand

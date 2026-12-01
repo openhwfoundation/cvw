@@ -135,6 +135,8 @@ module vieu import cvw::*;  #(parameter cvw_t P)
   logic [P.VPU_INT_BLEN-1:0] VALUResultE, VALUResultM;
   logic [P.VPU_INT_BLEN-1:0] VLaneResultM, VProductM;   // registered lane result and vmul result
   logic                      VMulE, VMulM;              // the result comes from vmul
+  logic                      VMulAccE, VMulNegE, VMaddE; // multiply-accumulate controls
+  logic [P.VPU_INT_BLEN-1:0] VMulSrcBE;                 // lane SrcB: vs2, or vd for vmadd/vnmsub
 
   logic [4:0]                VdFinalE, VdFinalM;
 
@@ -212,10 +214,18 @@ module vieu import cvw::*;  #(parameter cvw_t P)
   end
 
   assign VSrcBE = VRD2E;
-  assign VSrcCE = VRD3E; // *** to the lanes for vmacc
 
-  vlane #(P) vlane[P.VPU_INT_LANES-1:0] (.clk, .reset, .StallM, .FlushM(VectorFlushM), .SrcA(VSrcAE), .SrcB(VSrcBE), .V0E(LaneV0E), .VME, .VSEWE, .VALUSelectE, .VSubE, .VRSubE,
-                                         .VLaneSelectE(VLaneSelectE[1:0]), .VShiftSelectE, .VMulSelectE, .VMulSignE, .LaneResultE(VALUResultE), .ProductM(VProductM));
+  // multiply-accumulate (VLaneSelectE = 001 only for OPM multiplies)
+  // funct6 101xxx: [0] = 1, [2] = 1 vmacc/vnmsac (vd + vs1*vs2), [2] = 0 vmadd/vnmsub (vs2 + vs1*vd), [1] = negate
+  // funct6 1111xx: vwmacc*, vd + vs1*vs2 at 2*SEW
+  assign VMulAccE  = (VLaneSelectE == 3'b001) & ((Funct6E[5:3] == 3'b101) & Funct6E[0] | (Funct6E[5:2] == 4'b1111));
+  assign VMulNegE  = (VLaneSelectE == 3'b001) & (Funct6E[5:3] == 3'b101) & Funct6E[1];
+  assign VMaddE    = (VLaneSelectE == 3'b001) & (Funct6E[5:3] == 3'b101) & ~Funct6E[2];
+  assign VMulSrcBE = VMaddE ? VRD3E : VRD2E;
+  assign VSrcCE    = VMaddE ? VRD2E : VRD3E;
+
+  vlane #(P) vlane[P.VPU_INT_LANES-1:0] (.clk, .reset, .StallM, .FlushM(VectorFlushM), .SrcA(VSrcAE), .SrcB(VMulSrcBE), .SrcC(VSrcCE), .V0E(LaneV0E), .VME, .VSEWE, .VALUSelectE, .VSubE, .VRSubE,
+                                         .VLaneSelectE(VLaneSelectE[1:0]), .VShiftSelectE, .VMulSelectE, .VMulSignE, .VMulAccE, .VMulNegE, .LaneResultE(VALUResultE), .ProductM(VProductM));
   vslide #(P) vslide(.clk, .reset, .NextBeat(BeatValidE & ~VectorStallE), .VSrcB(VSrcBE), .SrcA(R1E), .Imm(InstrE[19:15]), .Funct3(Funct3E), .Down(Funct6E[0]),
                                           .SEW(VSEWE[1:0]), .Vl(VLE), .Beat(BeatE), .VSlideResult(VSlideResultE), .VSlideBeat(VSlideBeatE), .VSlideByteMask(VSlideByteMaskE));
   mux2 #(P.VPU_INT_BLEN) veuresultumux(VALUResultE, VSlideResultE, VLaneSelectE[2], VEUResultE);
