@@ -24,7 +24,7 @@ module vmerge import cvw::*; #(parameter cvw_t P) (
   input  logic [P.ELEN/8-1:0] M,                  // v0 mask bits of the elements, element 0 in bit 0
   input  logic                vm,                 // vm = 1: vmv, every element takes A
   input  logic [2:0]          SEW,
-  output logic [P.ELEN-1:0]   Y
+  output logic [P.ELEN-1:0]   Ymerge
 );
 
   // vmerge writes each element of vd from vs1 where the element's mask bit in v0 is 1, and from vs2 where it is 0.
@@ -34,8 +34,9 @@ module vmerge import cvw::*; #(parameter cvw_t P) (
   // The unit handles one ELEN-wide lane of SEW = 8, 16, 32 or 64 elements in two steps:
   // 1. The mask expander ORs each element's mask bit with vm, then gives every byte the select bit of the element it
   // belongs to.
-  // 2. Each byte of Y takes the byte of A where its select bit is 1 and the byte of B where it is 0.
+  // 2. Each byte of output Ymerge takes the byte of A where its select bit is 1 and the byte of B where it is 0.
 
+  // *** Add to shared config file ELEN_BYTES = P.ELEN/8
   localparam BYTES = P.ELEN/8;
 
   logic [BYTES-1:0] S;        // select bit of each element
@@ -53,7 +54,7 @@ module vmerge import cvw::*; #(parameter cvw_t P) (
         3'b010:  ByteSel[i] = S[i/4];   // SEW 32: 4 bytes per element
         default: ByteSel[i] = S[i/8];   // SEW 64: 8 bytes per element (1xx is reserved)
       endcase
-    mux2 #(8) mergemux(B[8*i +: 8], A[8*i +: 8], ByteSel[i], Y[8*i +: 8]);
+    mux2 #(8) mergemux(B[8*i +: 8], A[8*i +: 8], ByteSel[i], Ymerge[8*i +: 8]);
   end
 
 endmodule
