@@ -11,6 +11,8 @@ vmax.vx
 vmerge.vim
 vmerge.vvm
 vmerge.vxm
+vmin.vv
+vmin.vx
 vmul.vv
 vmul.vx
 vmv.s.x

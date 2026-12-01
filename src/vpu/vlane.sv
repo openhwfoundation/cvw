@@ -28,6 +28,7 @@ module vlane import cvw::*;  #(parameter cvw_t P) (
   input  logic [2:0]        VALUSelectE,
   input  logic              VSubE,
   input  logic              VRSubE,
+  input  logic              VMaxE,
   input  logic [1:0]        VLaneSelectE,    // 00 = valu, 01 = vmul, 10 = move, 11 = shift
   input  logic [1:0]        VShiftSelectE,   // 00 = sll, 10 = srl, 11 = sra
   input  logic [1:0]        VMulSelectE,     // 00 = vmul, 01 = vmulh, 10 = vwmul
@@ -38,7 +39,7 @@ module vlane import cvw::*;  #(parameter cvw_t P) (
 
   logic [P.ELEN-1:0] SumE, ShiftE, MergeE;
 
-  valu #(P) valu(.A(SrcA), .B(SrcB), .VALUSelect(VALUSelectE), .VSub(VSubE), .VRSub(VRSubE), .VALUResult(SumE));
+  valu #(P) valu(.A(SrcA), .B(SrcB), .VALUSelect(VALUSelectE), .VSub(VSubE), .VRSub(VRSubE), .VMax(VMaxE), .VALUResult(SumE));
 
   // vmul, vmulh, vmulhu, vmulhsu. Currently widening multiplies return only the lower half of the elements
   // The product is ready in Memory stage and is selected in vieu after the M register
