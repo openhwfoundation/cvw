@@ -99,6 +99,7 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   logic [TSELECT_LEN-1:0]    TSelM;                 // index of the selected trigger
 
   // tdata1
+  logic [3:0]                TypeM[P.NUM_TRIGGERS]; // tdata1 type field
   logic [P.NUM_TRIGGERS-1:0] ChainedM;              // trigger i is mcontrol6 with chain = 1
   logic [P.XLEN-1:0]         TDATA1WriteValLegalizedM[P.NUM_TRIGGERS];
 
@@ -142,11 +143,17 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   // tdata1
   ///////////////////////////////////////////
 
+  // Type
+  // Top 4 bits of tdata1
+  always_comb
+    for (int i = 0; i < P.NUM_TRIGGERS; i++)
+      TypeM[i] = TDATA1_REGW[i][P.XLEN-1:P.XLEN-4];
+
   // Chain bits
   // Used to limit mcontrol6 chain length
   always_comb
     for (int i = 0; i < P.NUM_TRIGGERS; i++)
-      ChainedM[i] = (TDATA1_REGW[i][P.XLEN-1:P.XLEN-4] == MCONTROL6_TYPE) & TDATA1_REGW[i][11];
+      ChainedM[i] = (TypeM[i] == MCONTROL6_TYPE) & TDATA1_REGW[i][11];
 
   for (t=0; t < P.NUM_TRIGGERS; t++) begin
     logic [3:0]        TDATA1WriteTypeM, TDATA1WriteLegalizedTypeM;
@@ -221,7 +228,7 @@ module csrt import cvw::*; #(parameter cvw_t P) (
       if (reset) TDATA1_REGW[t] <= {4'b1111, {(P.XLEN-4){1'b0}}}; // reset to disabled state
       else if (WriteTDATA1M & (TSELECT_REGW == t)) TDATA1_REGW[t] <= TDATA1WriteValLegalizedM[t]; // tdata1 write
       else begin
-        case (TDATA1_REGW[t][P.XLEN-1:P.XLEN-4]) // type is in top 4 bits of tdata1
+        case (TypeM[t])
           MCONTROL6_TYPE: begin
             if (MatchM[t]) TDATA1_REGW[t][22] <= 1; // hit0; {hit1,hit0}=01 fired before instruction // TODO Have hit bit match timing
           end
@@ -262,7 +269,7 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   // mcontrol6 match=napot: writing maskmax6-1:0 all ones clears bit maskmax6-1
   always_comb begin
     TDATA2WriteValM = CSRWriteValM; // default: write full value
-    if ((TDATA1_REGW[TSelM][P.XLEN-1:P.XLEN-4] == MCONTROL6_TYPE) & (TDATA1_REGW[TSelM][10:7] == 4'b0001) & (CSRWriteValM[P.MCONTROL6_MASKMAX6-1:0] == '1))
+    if ((TypeM[TSelM] == MCONTROL6_TYPE) & (TDATA1_REGW[TSelM][10:7] == 4'b0001) & (CSRWriteValM[P.MCONTROL6_MASKMAX6-1:0] == '1))
         TDATA2WriteValM[P.MCONTROL6_MASKMAX6-1] = 1'b0; // clear the bit at the top of the mask
   end
 
