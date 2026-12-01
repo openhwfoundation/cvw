@@ -160,6 +160,10 @@ module vieu import cvw::*;  #(parameter cvw_t P)
   flopenrc #(P.XLEN) R1EReg  (clk, reset, VectorFlushE, ~VectorStallE & CaptureD, R1D,   R1E);
   flopenrc #($clog2(P.VLEN)+1) VEReg(clk, reset, VectorFlushE, ~VectorStallE & CaptureD, VLD, VLE);
 
+  // v0 is vector register 0, which holds the mask, with bit i being the mask bit of element i, one bit per element at any
+  // SEW.  Most instructions use it only to decide which elements to write.
+  // vmerge (and vadc, vmadc, vsbc, vmsbc) instead use it as an operand that changes the result of every element.
+  // vmerge picks vs1 or vs2, so the lanes need the mask bits of their own elements here in Execute.
   // v0 is loaded with the micro-op and shifts right by one beat of elements (BLEN/SEW bits) after each beat,
   // so the mask bit of the current beat's first element is always v0E[0] (vmerge, vadc, vmadc, vsbc, vmsbc)
   // *** currently supports LMUL = 1 only
@@ -196,7 +200,6 @@ module vieu import cvw::*;  #(parameter cvw_t P)
 
   mux3 #(P.VPU_INT_BLEN) vscramux(VRD1E, VImmE, {XLENTOINTLANES{R1E}}, VALUSrcAE, VSrcAE);
 
-  // v0 bits of each lane's elements in this beat, lane l takes the next ELEN/SEW bits and gets zero-padded to 8
   genvar l;
   for (l = 0; l < P.VPU_INT_LANES; l++) begin : lanev0
     always_comb
