@@ -28,9 +28,9 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   input  logic [P.NUM_TRIGGERS-1:0] MatchM, SetPendingM, FireM,   // from trigger match logic
   output logic [P.XLEN-1:0]         CSRTReadValM,                 // Sdtrig CSR read value
   output logic                      IllegalCSRTAccessM,           // not an Sdtrig CSR
-  output var logic [P.XLEN-1:0]     TDATA1_REGW[P.NUM_TRIGGERS],  // trigger type and config
-  output var logic [P.XLEN-1:0]     TDATA2_REGW[P.NUM_TRIGGERS],  // match value
-  output var logic [P.XLEN-1:0]     TDATA3_REGW[P.NUM_TRIGGERS],  // textra
+  output logic [P.XLEN-1:0]         TDATA1_REGW[P.NUM_TRIGGERS],  // trigger type and config
+  output logic [P.XLEN-1:0]         TDATA2_REGW[P.NUM_TRIGGERS],  // match value
+  output logic [P.XLEN-1:0]         TDATA3_REGW[P.NUM_TRIGGERS],  // textra
   output logic [P.XLEN-1:0]         TCONTROL_REGW, SCONTEXT_REGW, MCONTEXT_REGW
 );
 
@@ -45,10 +45,10 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   localparam TDATA3    = 12'h7A3;
   localparam TINFO     = 12'h7A4;
   localparam TCONTROL  = 12'h7A5;
-  // localparam HCONTEXT  = 12'h6A8; // requires the H extension, which Wally lacks; accesses are illegal
+  // localparam HCONTEXT  = 12'h6A8; // TODO implement with H extension
   localparam SCONTEXT  = 12'h5A8;
   localparam MCONTEXT  = 12'h7A8;
-  // localparam MSCONTEXT = 12'h7AA; // is deprecated and not supported; accesses are illegal
+  // localparam MSCONTEXT = 12'h7AA; // deprecated and not supported
 
   // tselect
   localparam NUM_TRIGGERS_XLEN = {{(P.XLEN-32){1'b0}}, P.NUM_TRIGGERS}; // tselect writes at or above this are ignored
@@ -75,9 +75,9 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   localparam DISABLED_MASK  = {(P.XLEN-5){1'b0}};
 
   // tdata3: textra32 bits 22:20 and textra64 bits 47:40 and 35:34 are 0
-  localparam logic [31:0] TEXTRA32_MASK = {{6{1'b1}},  3'b111, 3'b000, 2'b11,           {16{1'b1}}, 2'b11};
-  localparam logic [63:0] TEXTRA64_MASK = {{13{1'b1}}, 3'b111, 8'b0,   4'b1111, 2'b00,  {32{1'b1}}, 2'b11};
-  localparam logic [P.XLEN-1:0] TDATA3_MASK = (P.XLEN == 32) ? {{(P.XLEN-32){1'b0}}, TEXTRA32_MASK} : TEXTRA64_MASK[P.XLEN-1:0];
+  localparam TEXTRA32_MASK = {{6{1'b1}},  3'b111, 3'b000, 2'b11,           {16{1'b1}}, 2'b11};
+  localparam TEXTRA64_MASK = {{13{1'b1}}, 3'b111, 8'b0,   4'b1111, 2'b00,  {32{1'b1}}, 2'b11};
+  localparam TDATA3_MASK = (P.XLEN == 32) ? {{(P.XLEN-32){1'b0}}, TEXTRA32_MASK} : TEXTRA64_MASK[P.XLEN-1:0];
   localparam MHSELECT_LSB = (P.XLEN == 32) ? 23 : 48;
 
   // tcontrol: mpte and mte
