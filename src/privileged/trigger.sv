@@ -28,11 +28,15 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   input  logic [31:0]               InstrM, InstrOrigM,           // decompressed and original instruction
   input  logic [P.LLEN-1:0]         ReadDataW,                    // load data
   input  logic [2:0]                Funct3M,                      // load/store size
+  input  logic [1:0]                MemRWM,                       // load (10), store (01) or AMO (11)
   input  var logic [P.XLEN-1:0]     TDATA1_REGW[P.NUM_TRIGGERS],  // trigger type and config
   input  var logic [P.XLEN-1:0]     TDATA2_REGW[P.NUM_TRIGGERS],  // match value
   input  var logic [P.XLEN-1:0]     TDATA3_REGW[P.NUM_TRIGGERS],  // textra
   input  logic [P.XLEN-1:0]         TCONTROL_REGW, SCONTEXT_REGW, MCONTEXT_REGW,
-  output logic [P.NUM_TRIGGERS-1:0] MatchM, SetPendingM, FireM    // per-trigger match, icount pending, fire
+  output logic [P.NUM_TRIGGERS-1:0] MatchM, SetPendingM, FireM,   // per-trigger match, icount pending, fire
+  output logic                      InstrTriggerM,                // instruction breakpoint: mcontrol6 execute or icount
+  output logic                      DataTriggerM,                 // load/store breakpoint, and no instruction breakpoint
+  output logic                      TriggerM                      // either breakpoint: squash the access
 );
 
   ///////////////////////////////////////////
@@ -48,6 +52,9 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   ///////////////////////////////////////////
   // Signals
   ///////////////////////////////////////////
+
+  // type
+  logic [3:0]                TypeM[P.NUM_TRIGGERS];  // tdata1 type field
 
   // privilege
   logic [P.NUM_TRIGGERS-1:0] MEnM, SEnM, UEnM;      // trigger enabled in M, S, U mode
@@ -70,15 +77,21 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   logic [P.NUM_TRIGGERS-1:0] TypeMatchM;
   logic [P.NUM_TRIGGERS-1:0] RetireM;               // icount: instruction retires or traps
   logic [31:0]               CauseOneHotM;          // CauseM is 5 bits, so it selects only tdata2[31:0]
+  logic [P.NUM_TRIGGERS-1:0] MControl6FireM, ICountFireM;
 
   ///////////////////////////////////////////
   // Privilege
   ///////////////////////////////////////////
 
+  // Type
+  always_comb
+    for (int i = 0; i < P.NUM_TRIGGERS; i++)
+      TypeM[i] = TDATA1_REGW[i][P.XLEN-1:P.XLEN-4];
+
   always_comb
     for (int i = 0; i < P.NUM_TRIGGERS; i++) begin
       // Enable bits
-      case (TDATA1_REGW[i][P.XLEN-1:P.XLEN-4])
+      case (TypeM[i])
         MCONTROL6_TYPE: begin
           MEnM[i]  = TDATA1_REGW[i][6];
           SEnM[i]  = TDATA1_REGW[i][4];
@@ -162,11 +175,10 @@ module trigger import cvw::*; #(parameter cvw_t P) (
       execute[i] = TDATA1_REGW[i][2];
       store[i] = TDATA1_REGW[i][1];
       load[i] = TDATA1_REGW[i][0];
-      chain[i] = (TDATA1_REGW[i][P.XLEN-1:P.XLEN-4] == MCONTROL6_TYPE) & TDATA1_REGW[i][11]; // bit 11 is part of count in icount
+      chain[i] = (TypeM[i] == MCONTROL6_TYPE) & TDATA1_REGW[i][11];
 
       // Match enable
-      // Only one of execute, store, load matches per trigger, for hardware efficiency
-      matchen[i] = execute[i] | store[i] | load[i];
+      matchen[i] = InstrValidM & (execute[i] | (store[i] & MemRWM[0]) | (load[i] & MemRWM[1]));
 
       // Match value
       casez ({select[i], execute[i], store[i], load[i]})
@@ -232,7 +244,11 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   end
   // Chain
   // Chains are at most 2 long, so trigger i is gated only by trigger i-1
-  assign mcontrol6match = rawmatch & (~(chain << 1) | (rawmatch << 1));
+  always_comb begin
+    mcontrol6match[0] = rawmatch[0];
+    for (int i = 1; i < P.NUM_TRIGGERS; i++)
+      mcontrol6match[i] = rawmatch[i] & (~chain[i-1] | rawmatch[i-1]);
+  end
 
   ///////////////////////////////////////////
   // Trigger match
@@ -247,7 +263,7 @@ module trigger import cvw::*; #(parameter cvw_t P) (
       RetireM[i] = 0;
       SetPendingM[i] = 0;
       // Type match
-      case (TDATA1_REGW[i][P.XLEN-1:P.XLEN-4])
+      case (TypeM[i])
         MCONTROL6_TYPE: begin
           TypeMatchM[i] = mcontrol6match[i];
         end
@@ -266,13 +282,23 @@ module trigger import cvw::*; #(parameter cvw_t P) (
       // Match
       MatchM[i] = (TypeMatchM[i] | RetireM[i]) & PrivEnabledM[i] & ContextMatchM[i];
       // Set pending
-      SetPendingM[i] = MatchM[i] & (TDATA1_REGW[i][23:10] == 14'b00000000000001) & (TDATA1_REGW[i][P.XLEN-1:P.XLEN-4] == ICOUNT_TYPE);
+      SetPendingM[i] = MatchM[i] & (TDATA1_REGW[i][23:10] == 14'b00000000000001) & (TypeM[i] == ICOUNT_TYPE);
       // Fire
-      case (TDATA1_REGW[i][P.XLEN-1:P.XLEN-4])
-        MCONTROL6_TYPE: FireM[i] = TypeMatchM[i] & PrivEnabledM[i] & ContextMatchM[i] & ~chain[i]; // a chain fires through its last trigger
-        ICOUNT_TYPE:    FireM[i] = TDATA1_REGW[i][8] & PrivEnabledM[i] & InstrValidM; // pending: fire before the next instruction in an enabled mode
-        default:        FireM[i] = TypeMatchM[i] & PrivEnabledM[i] & ContextMatchM[i];
+      // A chain fires through its last trigger; a pending icount fires before the next instruction in an enabled mode
+      MControl6FireM[i] = (TypeM[i] == MCONTROL6_TYPE) & mcontrol6match[i] & PrivEnabledM[i] & ContextMatchM[i] & ~chain[i];
+      ICountFireM[i]    = (TypeM[i] == ICOUNT_TYPE) & TDATA1_REGW[i][8] & PrivEnabledM[i] & InstrValidM;
+      case (TypeM[i])
+        MCONTROL6_TYPE: FireM[i] = MControl6FireM[i];
+        ICOUNT_TYPE:    FireM[i] = ICountFireM[i];
+        ITRIGGER_TYPE:  FireM[i] = TypeMatchM[i] & PrivEnabledM[i] & ContextMatchM[i];
+        ETRIGGER_TYPE:  FireM[i] = TypeMatchM[i] & PrivEnabledM[i] & ContextMatchM[i];
+        default:        FireM[i] = 1'b0; // disabled
       endcase
     end
+
+  // Breakpoint
+  assign InstrTriggerM = |(MControl6FireM & execute | ICountFireM);
+  assign DataTriggerM  = |(MControl6FireM & ~execute) & ~InstrTriggerM;
+  assign TriggerM      = InstrTriggerM | DataTriggerM;
 
 endmodule

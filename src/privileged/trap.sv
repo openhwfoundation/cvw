@@ -29,7 +29,8 @@ module trap import cvw::*; #(parameter cvw_t P) (
   input  logic                 STATUS_MIE, STATUS_SIE,                          // machine/supervisor interrupt enables
   input  logic                 InstrValidM,                                     // current instruction is valid, not flushed
   input  logic                 CommittedM, CommittedF,                          // LSU/IFU has committed to a bus operation that can't be interrupted
-  input  logic                 TriggerFireM,                                    // Trigger Fired
+  input  logic                 InstrTriggerM, DataTriggerM,                     // instruction and load/store trigger breakpoints
+  input  logic                 TriggerM,                                        // either trigger breakpoint
   output logic                 TrapM,                                           // Trap is occurring
   output logic                 InterruptM,                                      // Interrupt is occurring
   output logic                 ExceptionM,                                      // exception is occurring
@@ -87,7 +88,7 @@ module trap import cvw::*; #(parameter cvw_t P) (
   // before the fetch commits and traps then.  The wait is safe: CommittedF implies IFUStallF, so the instruction stays in M;
   // its own access is squashed (lsu.sv SelfFaultM), a misaligned access does not start its spill (align.sv
   // DataFaultM), and the walker holds its fault (hptw.sv FAULT) until the trap is taken.
-  assign TrapM = (ExceptionM & ~CommittedF) | InterruptM | TriggerFireM; // exclusion-tag: trap-trapm
+  assign TrapM = ((ExceptionM | TriggerM) & ~CommittedF) | InterruptM; // exclusion-tag: trap-trapm
 
   ///////////////////////////////////////////
   // Cause priority defined in privileged spec
@@ -105,6 +106,7 @@ module trap import cvw::*; #(parameter cvw_t P) (
     else if (ValidIntsM[9])                                   CauseM = 5'd9;  // delegated Supervisor External Int
     else if (ValidIntsM[1])                                   CauseM = 5'd1;  // delegated Supervisor Sw Int
     else if (ValidIntsM[5])                                   CauseM = 5'd5;  // delegated Supervisor Timer Int // exclusion-tag: trap-sint-end
+    else if (InstrTriggerM)                                   CauseM = 5'd3;  // Instruction address breakpoint (Sdtrig)
     else if (BothInstrPageFaultM)                             CauseM = 5'd12; // Instruction page fault // exclusion-tag: trap-instr-page-fault
     else if (BothInstrAccessFaultM)                           CauseM = 5'd1;  // Instruction access fault
     else if (IllegalInstrFaultM)                              CauseM = 5'd2;  // Illegal instruction
@@ -114,6 +116,7 @@ module trap import cvw::*; #(parameter cvw_t P) (
     // coverage on
     else if (BreakpointFaultM)                                CauseM = 5'd3;  // Breakpoint
     else if (EcallFaultM)                                     CauseM = {3'b010, PrivilegeModeW}; // Ecall: 8 from U, 9 from S, 11 from M
+    else if (DataTriggerM)                                    CauseM = 5'd3;  // Load/store address breakpoint (Sdtrig)
     else if (StoreAmoMisalignedFaultM & ~P.ZICCLSM_SUPPORTED) CauseM = 5'd6;  // misaligned faults are higher priority if they always are taken
     else if (LoadMisalignedFaultM & ~P.ZICCLSM_SUPPORTED)     CauseM = 5'd4;  // Load address misaligned
     else if (StoreAmoPageFaultM)                              CauseM = 5'd15; // Store/AMO page fault // exclusion-tag: trap-store-page-fault

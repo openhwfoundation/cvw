@@ -42,6 +42,7 @@ module privileged import cvw::*; #(parameter cvw_t P) (
   input  logic [P.XLEN-1:0] IEUAdrM, WriteDataM,                            // load/store address and store data for trigger matches
   input  logic [P.LLEN-1:0] ReadDataW,                                      // load data for trigger matches
   input  logic [2:0]        Funct3M,                                        // load/store size for trigger matches
+  input  logic [1:0]        MemRWM,                                         // load or store, for trigger matches
   // control signals
   input  logic              InstrValidM,                                    // Current instruction is valid (not flushed)
   input  logic              CommittedM, CommittedF,                         // current instruction is using bus; don't interrupt
@@ -100,7 +101,8 @@ module privileged import cvw::*; #(parameter cvw_t P) (
   input  logic              InvalidateICacheM,                              // fence.i instruction
   output logic              BigEndianM,                                     // Use big endian in current privilege mode
   // Fault outputs
-  output logic              WaitM                                           // wfi is waiting for an interrupt: stall the pipeline
+  output logic              WaitM,                                          // wfi is waiting for an interrupt: stall the pipeline
+  output logic              TriggerM                                        // trigger breakpoint: squash the access
 );
 
   logic [4:0]               CauseM;                                         // trap cause
@@ -131,7 +133,7 @@ module privileged import cvw::*; #(parameter cvw_t P) (
   logic                     InstrValidNotFlushedM;                          // instruction retires or traps
   logic [P.XLEN-1:0]        CSRTReadValM;                                   // Sdtrig CSR read value
   logic                     IllegalCSRTAccessM;                             // not an Sdtrig CSR
-  logic                     TriggerFireM;                                   // a trigger fires;
+  logic                     InstrTriggerM, DataTriggerM;                    // trigger breakpoints
 
   // track the current privilege level
   privmode #(P) privmode(.clk, .reset, .StallW, .TrapM, .mretM, .sretM, .DelegateM,
@@ -160,19 +162,19 @@ module privileged import cvw::*; #(parameter cvw_t P) (
     .SetFflagsM, .FRM_REGW, .ENVCFG_CBE, .ENVCFG_PBMTE, .ENVCFG_ADUE,
     .EPCM, .TrapVectorM,
     .CSRReadValW, .IllegalCSRAccessM, .BigEndianM,
-    .CSRMWriteM, .CSRSWriteM, .CSRAdrM, .CSRWriteValM, .InstrValidNotFlushedM, .CSRTReadValM, .IllegalCSRTAccessM);
+    .CSRMWriteM, .CSRSWriteM, .CSRAdrM, .CSRWriteValM, .InstrValidNotFlushedM, .CSRTReadValM, .IllegalCSRTAccessM, .DataTriggerM);
 
   // Sdtrig debug triggers
   if (P.SDTRIG_SUPPORTED) begin : sdtrig
     sdtrig #(P) sdtrig(.clk, .reset, .CSRSWriteM, .CSRMWriteM, .CSRAdrM, .CSRWriteValM,
       .PrivilegeModeW, .SATP_REGW, .InstrValidM, .InstrValidNotFlushedM,
       .TrapM, .InterruptM, .ExceptionM, .StallW, .mretM, .NextPrivilegeModeM, .CauseM, .CommittedF,
-      .PCM, .IEUAdrM, .WriteDataM, .InstrM, .InstrOrigM, .ReadDataW, .Funct3M,
-      .CSRTReadValM, .IllegalCSRTAccessM, .TriggerFireM);
+      .PCM, .IEUAdrM, .WriteDataM, .InstrM, .InstrOrigM, .ReadDataW, .Funct3M, .MemRWM,
+      .CSRTReadValM, .IllegalCSRTAccessM, .InstrTriggerM, .DataTriggerM, .TriggerM);
   end else begin
     assign CSRTReadValM = '0;
     assign IllegalCSRTAccessM = 1'b1;
-    assign TriggerFireM = 1'b0;
+    assign {InstrTriggerM, DataTriggerM, TriggerM} = '0;
   end
 
   // pipeline early-arriving trap sources
@@ -188,6 +190,6 @@ module privileged import cvw::*; #(parameter cvw_t P) (
     .LoadPageFaultM, .StoreAmoPageFaultM, .PrivilegeModeW,
     .MIP_REGW, .MIE_REGW, .MIDELEG_REGW, .MEDELEG_REGW, .STATUS_MIE, .STATUS_SIE,
     .InstrValidM, .CommittedM, .CommittedF,
-    .TriggerFireM,
+    .InstrTriggerM, .DataTriggerM, .TriggerM,
     .TrapM, .WaitedM, .InterruptM, .ExceptionM, .IntPendingM, .DelegateM, .CauseM);
 endmodule

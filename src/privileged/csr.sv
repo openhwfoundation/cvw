@@ -86,7 +86,8 @@ module csr import cvw::*; #(parameter cvw_t P) (
   output logic [P.XLEN-1:0]        CSRWriteValM,              // CSR write value
   output logic                     InstrValidNotFlushedM,     // instruction retires or traps
   input  logic [P.XLEN-1:0]        CSRTReadValM,              // Sdtrig CSR read value
-  input  logic                     IllegalCSRTAccessM         // not an Sdtrig CSR
+  input  logic                     IllegalCSRTAccessM,        // not an Sdtrig CSR
+  input  logic                     DataTriggerM               // load/store trigger breakpoint
 );
 
   localparam MIP = 12'h344;
@@ -132,7 +133,7 @@ module csr import cvw::*; #(parameter cvw_t P) (
     if (InterruptM)           NextFaultXtvalM = '0;
     else case (CauseM)
       12, 1:                  NextFaultXtvalM = PCSpillM;  // Instruction page/access faults report the faulting half of a spilled fetch // exclusion-tag: xtval-instr-fault
-      3:                      NextFaultXtvalM = PCM;       // Breakpoint reports the address of the ebreak itself, not the second half of a spilled fetch
+      3:                      NextFaultXtvalM = DataTriggerM ? IEUAdrxTvalM : PCM; // Load/store trigger reports the data address; ebreak and instruction triggers the instruction address, not the second half of a spilled fetch
       2:                      NextFaultXtvalM = {{(P.XLEN-32){1'b0}}, InstrOrigM}; // Illegal instruction fault
       0, 4, 6, 13, 15, 5, 7:  NextFaultXtvalM = IEUAdrxTvalM; // Instruction misaligned, Load/Store Misaligned/page/access faults // exclusion-tag: xtval-data-fault
       default:                NextFaultXtvalM = '0; // Ecall, interrupts
