@@ -555,13 +555,14 @@ module vdecoder import cvw::*;  #(parameter cvw_t P) (
   assign {VRegWriteD, VWriteIntD, VWriteFPD, VsetD, VALUResultSrcD, VALUSrcBD, IllegalVEncodingD} = VControlsD;
   assign IllegalVPUInstrD = IllegalVEncodingD | IllegalVOperandD;
   assign VALUOpD = (OPIVVD | OPIVXD | OPIVID);
-  assign VSubD  = (Funct6D == 6'b000010) & VALUOpD;
+  assign VSubD  = ((Funct6D == 6'b000010) | (Funct6D == 6'b000111)) & VALUOpD;
   assign VRSubD = (Funct6D == 6'b000011) & VALUOpD;
   // VALU decoder
   always_comb begin
     VALUSelectD = 3'b000;
     if (VALUOpD)
       case (Funct6D)
+        6'b000111: VALUSelectD = 3'b010; // vmax
         6'b001001: VALUSelectD = 3'b101; // vand
         6'b001010: VALUSelectD = 3'b011; // vor
         6'b001011: VALUSelectD = 3'b100; // vxor
