@@ -18,23 +18,21 @@
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 module trigger import cvw::*; #(parameter cvw_t P) (
-  input  logic [1:0]                     PrivilegeModeW,               // priv mode
-  input  logic [P.XLEN-1:0]              SATP_REGW,                    // asid
-  input  logic                           InstrValidM, InstrValidNotFlushedM,
-  input  logic                           TrapM, InterruptM, ExceptionM,
-  input  logic [4:0]                     CauseM,
-  input  logic                           CommittedF,
-  input  logic [P.XLEN-1:0]              PCM, IEUAdrM, WriteDataM,     // mcontrol6 match values
-  input  logic [31:0]                    InstrM, InstrOrigM,
-  input  logic [P.LLEN-1:0]              ReadDataW,
-  input  logic [2:0]                     Funct3M,                      // load/store size
-  input  var logic [P.XLEN-1:0]          TDATA1_REGW[P.NUM_TRIGGERS],
-  input  var logic [P.XLEN-1:0]          TDATA2_REGW[P.NUM_TRIGGERS],
-  input  var logic [P.XLEN-1:0]          TDATA3_REGW[P.NUM_TRIGGERS],
-  input  logic [P.XLEN-1:0]              TCONTROL_REGW,
-  input  logic [P.XLEN-1:0]              SCONTEXT_REGW,
-  input  logic [P.XLEN-1:0]              MCONTEXT_REGW,
-  output logic [P.NUM_TRIGGERS-1:0]      MatchM, SetPendingM, FireM
+  input  logic [1:0]                PrivilegeModeW,               // current privilege mode
+  input  logic [P.XLEN-1:0]         SATP_REGW,                    // ASID for textra
+  input  logic                      InstrValidM, InstrValidNotFlushedM,
+  input  logic                      TrapM, InterruptM, ExceptionM,
+  input  logic [4:0]                CauseM,                       // trap cause for itrigger/etrigger
+  input  logic                      CommittedF,                   // fetch on bus; no etrigger
+  input  logic [P.XLEN-1:0]         PCM, IEUAdrM, WriteDataM,     // mcontrol6 match values
+  input  logic [31:0]               InstrM, InstrOrigM,           // decompressed and original instruction
+  input  logic [P.LLEN-1:0]         ReadDataW,                    // load data
+  input  logic [2:0]                Funct3M,                      // load/store size
+  input  var logic [P.XLEN-1:0]     TDATA1_REGW[P.NUM_TRIGGERS],  // trigger type and config
+  input  var logic [P.XLEN-1:0]     TDATA2_REGW[P.NUM_TRIGGERS],  // match value
+  input  var logic [P.XLEN-1:0]     TDATA3_REGW[P.NUM_TRIGGERS],  // textra
+  input  logic [P.XLEN-1:0]         TCONTROL_REGW, SCONTEXT_REGW, MCONTEXT_REGW,
+  output logic [P.NUM_TRIGGERS-1:0] MatchM, SetPendingM, FireM    // per-trigger match, icount pending, fire
 );
 
   ///////////////////////////////////////////

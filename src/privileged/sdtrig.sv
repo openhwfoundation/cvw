@@ -20,24 +20,24 @@
 
 module sdtrig  import cvw::*;  #(parameter cvw_t P) (
   input  logic              clk, reset,
-  input  logic              CSRSWriteM, CSRMWriteM,       // CSR write
-  input  logic [11:0]       CSRAdrM,                      // CSR address
-  input  logic [P.XLEN-1:0] CSRWriteValM,                 // CSR data val
-  input  logic [1:0]        PrivilegeModeW,               // priv mode
-  input  logic [P.XLEN-1:0] SATP_REGW,                    // asid
+  input  logic              CSRSWriteM, CSRMWriteM,    // CSR write from S or M mode
+  input  logic [11:0]       CSRAdrM,                   // CSR address
+  input  logic [P.XLEN-1:0] CSRWriteValM,              // CSR write value
+  input  logic [1:0]        PrivilegeModeW,            // current privilege mode
+  input  logic [P.XLEN-1:0] SATP_REGW,                 // ASID for textra
   input  logic              InstrValidM, InstrValidNotFlushedM,
   input  logic              TrapM, InterruptM, ExceptionM,
   input  logic              StallW, mretM,
-  input  logic [1:0]        NextPrivilegeModeM,
-  input  logic [4:0]        CauseM,
-  input  logic              CommittedF,
+  input  logic [1:0]        NextPrivilegeModeM,        // privilege mode after trap
+  input  logic [4:0]        CauseM,                    // trap cause for itrigger/etrigger
+  input  logic              CommittedF,                // fetch on bus; no etrigger
   input  logic [P.XLEN-1:0] PCM, IEUAdrM, WriteDataM,  // mcontrol6 match values
-  input  logic [31:0]       InstrM, InstrOrigM,
-  input  logic [P.LLEN-1:0] ReadDataW,
+  input  logic [31:0]       InstrM, InstrOrigM,        // decompressed and original instruction
+  input  logic [P.LLEN-1:0] ReadDataW,                 // load data
   input  logic [2:0]        Funct3M,                   // load/store size
-  output logic [P.XLEN-1:0] CSRTReadValM,
-  output logic              IllegalCSRTAccessM,
-  output logic              TriggerFireM                 // a trigger fires: take a breakpoint trap
+  output logic [P.XLEN-1:0] CSRTReadValM,              // Sdtrig CSR read value
+  output logic              IllegalCSRTAccessM,        // not an Sdtrig CSR
+  output logic              TriggerFireM               // trigger fires: breakpoint trap
 );
 
   ///////////////////////////////////////////

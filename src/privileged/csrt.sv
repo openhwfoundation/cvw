@@ -19,21 +19,19 @@
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 module csrt import cvw::*; #(parameter cvw_t P) (
-  input  logic                           clk, reset,
-  input  logic                           CSRSWriteM, CSRMWriteM,       // CSR write
-  input  logic [11:0]                    CSRAdrM,                      // CSR address
-  input  logic [P.XLEN-1:0]              CSRWriteValM,                 // CSR data val
-  input  logic                           TrapM, StallW, mretM,
-  input  logic [1:0]                     NextPrivilegeModeM,
-  input  logic [P.NUM_TRIGGERS-1:0]      MatchM, SetPendingM, FireM,  // from trigger match logic
-  output logic [P.XLEN-1:0]              CSRTReadValM,
-  output logic                           IllegalCSRTAccessM,
-  output var logic [P.XLEN-1:0]          TDATA1_REGW[P.NUM_TRIGGERS],
-  output var logic [P.XLEN-1:0]          TDATA2_REGW[P.NUM_TRIGGERS],
-  output var logic [P.XLEN-1:0]          TDATA3_REGW[P.NUM_TRIGGERS],
-  output logic [P.XLEN-1:0]              TCONTROL_REGW,
-  output logic [P.XLEN-1:0]              SCONTEXT_REGW,
-  output logic [P.XLEN-1:0]              MCONTEXT_REGW
+  input  logic                      clk, reset,
+  input  logic                      CSRSWriteM, CSRMWriteM,       // CSR write from S or M mode
+  input  logic [11:0]               CSRAdrM,                      // CSR address
+  input  logic [P.XLEN-1:0]         CSRWriteValM,                 // CSR write value
+  input  logic                      TrapM, StallW, mretM,
+  input  logic [1:0]                NextPrivilegeModeM,           // privilege mode after trap
+  input  logic [P.NUM_TRIGGERS-1:0] MatchM, SetPendingM, FireM,   // from trigger match logic
+  output logic [P.XLEN-1:0]         CSRTReadValM,                 // Sdtrig CSR read value
+  output logic                      IllegalCSRTAccessM,           // not an Sdtrig CSR
+  output var logic [P.XLEN-1:0]     TDATA1_REGW[P.NUM_TRIGGERS],  // trigger type and config
+  output var logic [P.XLEN-1:0]     TDATA2_REGW[P.NUM_TRIGGERS],  // match value
+  output var logic [P.XLEN-1:0]     TDATA3_REGW[P.NUM_TRIGGERS],  // textra
+  output logic [P.XLEN-1:0]         TCONTROL_REGW, SCONTEXT_REGW, MCONTEXT_REGW
 );
 
   ///////////////////////////////////////////
