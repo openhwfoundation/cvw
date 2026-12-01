@@ -20,6 +20,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   input  logic                     clk, reset,
   input  logic                     StallM, FlushM, StallW, FlushW,
   input  logic                     CommittedF,                           // IFU fetch in flight: the walker holds a fault until the trap
+  input  logic                     TriggerM,                             // trigger breakpoint: squash the access
   output logic                     LSUStallM,                            // LSU stalls pipeline during a multicycle operation
   // connected to cpu (controls)
   input  logic [1:0]               MemRWE,                               // Read/Write control
@@ -295,7 +296,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   // Discard memory request on pipeline flush or when the access itself faults: TrapM waits for a committed
   // IFU fetch (~CommittedF, #412), so FlushW alone would let the faulting access proceed.  The walker's accesses are exempt.
   assign SelfFaultM = ~SelHPTW & (LSULoadPageFaultM | LSUStoreAmoPageFaultM | LSULoadAccessFaultM |
-                                 LSUStoreAmoAccessFaultM | LoadMisalignedFaultM | StoreAmoMisalignedFaultM);
+                                 LSUStoreAmoAccessFaultM | LoadMisalignedFaultM | StoreAmoMisalignedFaultM | TriggerM);
   assign LSUFlushW = HPTWFlushW | FlushW | SelfFaultM;
 
   if (P.DTIM_SUPPORTED) begin : dtim

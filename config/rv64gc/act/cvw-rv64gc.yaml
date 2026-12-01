@@ -70,6 +70,7 @@ implemented_extensions:
   - { name: Svpbmt, version: "= 1.0.0" }
   - { name: Svvptc, version: "= 1.0.0" }
   - { name: Sm, version: "= 1.12.0" }
+  - { name: Sdtrig, version: "= 1.0.0" }
 
 params:
   NON_STANDARD_EXTENSION_IMPLEMENTED: false
@@ -360,7 +361,7 @@ params:
       false,
       true,
       true,
-      true,
+      false, # breakpoint: hardwired to 0 with tcontrol
       true,
       true,
       true,
@@ -489,3 +490,42 @@ params:
       false,
       false,
     ]
+  # Sdtrig params; match SDTRIG section of config.vh
+  DBG_SCONTEXT_WIDTH: 32
+  DBG_HCONTEXT_WIDTH: 13
+  # UDB requires the dcsr params; Wally has no debug mode
+  DCSR_MPRVEN_TYPE: read-only-0
+  DCSR_STEPIE_TYPE: read-only-0
+  DCSR_STOPCOUNT_TYPE: read-only-0
+  DCSR_STOPTIME_TYPE: read-only-0
+  MCONTEXT_IMPLEMENTED: true
+  SCONTEXT_IMPLEMENTED: true
+  TCONTROL_IMPLEMENTED: true
+  TDATA2_IMPLEMENTED: true
+  TDATA3_IMPLEMENTED: true
+  SDTRIG_NUM_TRIGGERS: 4
+  SDTRIG_BREAKPOINT_REENTRANCY: Use_tcontrol
+  SDTRIG_M_WRITABLE: true
+  SDTRIG_S_WRITABLE: true
+  SDTRIG_U_WRITABLE: true
+  SDTRIG_MCONTROL6_SUPPORTED_TRIGGERS: [true, true, true, true]
+  SDTRIG_ICOUNT_SUPPORTED_TRIGGERS: [true, true, true, true]
+  SDTRIG_ITRIGGER_SUPPORTED_TRIGGERS: [true, true, true, true]
+  SDTRIG_ETRIGGER_SUPPORTED_TRIGGERS: [true, true, true, true]
+  SDTRIG_MCONTROL6_MASKMAX6: 63
+  SDTRIG_MAX_CHAIN_LENGTH: 2
+  SDTRIG_MCONTROL6_MATCH_LEGAL_VALUES: [0, 1, 2, 3, 4, 5, 8, 9, 12, 13]
+  SDTRIG_MCONTROL6_SIZE_LEGAL_VALUES: [0, 1, 2, 3, 5]
+  SDTRIG_MCONTROL6_SELECT_WRITABLE: true
+  SDTRIG_MCONTROL6_EXECUTE_WRITABLE: true
+  SDTRIG_MCONTROL6_LOAD_WRITABLE: true
+  SDTRIG_MCONTROL6_STORE_WRITABLE: true
+  SDTRIG_ICOUNT_COUNT_HARDWIRED_1: false
+  SDTRIG_ICOUNT_SELF_WRITE_SETS_PENDING: false
+  SDTRIG_ITRIGGER_SUPPORTED_INTERRUPTS: [1, 3, 5, 7, 9, 11]
+  SDTRIG_ETRIGGER_SUPPORTED_EXCEPTIONS: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 15]
+  SDTRIG_TEXTRA_MHVALUE_LEN: 13
+  SDTRIG_TEXTRA_SVALUE_LEN: 32
+  SDTRIG_TEXTRA_MHSELECT_MCONTEXT_MATCH: true
+  SDTRIG_TEXTRA_SSELECT_SCONTEXT_MATCH: true
+  SDTRIG_TEXTRA_SSELECT_ASID_MATCH: true
