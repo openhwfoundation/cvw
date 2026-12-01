@@ -77,7 +77,7 @@ module trigger import cvw::*; #(parameter cvw_t P) (
 
   always_comb
     for (int i = 0; i < P.NUM_TRIGGERS; i++) begin
-      // match field location depends on trigger type
+      // Enable bits
       case (TDATA1_REGW[i][P.XLEN-1:P.XLEN-4])
         MCONTROL6_TYPE: begin
           MEnM[i]  = TDATA1_REGW[i][6];
@@ -93,6 +93,7 @@ module trigger import cvw::*; #(parameter cvw_t P) (
           MEnM[i] = 0; SEnM[i] = 0; UEnM[i] = 0;
         end
       endcase
+      // Privilege match
       PrivEnabledM[i] = (PrivilegeModeW == P.M_MODE  & MEnM[i] & TCONTROL_REGW[3]) |
                         (PrivilegeModeW == P.S_MODE  & SEnM[i])   |
                         (PrivilegeModeW == P.U_MODE  & UEnM[i]);
@@ -102,9 +103,10 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   // Context (tdata3)
   ///////////////////////////////////////////
 
-  // mhselect legal values without H extension are 0 and 4
-  // sselect and svalue are tied to 0 when S-mode is not supported
+  // ASID
   assign SATP_ASID = SATP_REGW[P.ASID_BASE+P.ASID_BITS-1:P.ASID_BASE];
+  // Context match
+  // mhselect is only 0 or 4 without H; sselect is ignored without S
   if (P.XLEN == 32) begin
     always_comb
       for (int i = 0; i < P.NUM_TRIGGERS; i++) begin
@@ -153,7 +155,7 @@ module trigger import cvw::*; #(parameter cvw_t P) (
 
   always_comb begin
     for (int i = 0; i < P.NUM_TRIGGERS; i++) begin
-      // extract mcontrol6 fields
+      // Fields
       size[i] = TDATA1_REGW[i][18:16];
       match[i] = TDATA1_REGW[i][10:7];
       select[i] = TDATA1_REGW[i][21];
@@ -162,11 +164,11 @@ module trigger import cvw::*; #(parameter cvw_t P) (
       load[i] = TDATA1_REGW[i][0];
       chain[i] = (TDATA1_REGW[i][P.XLEN-1:P.XLEN-4] == MCONTROL6_TYPE) & TDATA1_REGW[i][11]; // bit 11 is part of count in icount
 
+      // Match enable
+      // Only one of execute, store, load matches per trigger, for hardware efficiency
       matchen[i] = execute[i] | store[i] | load[i];
-      // Although the spec appears to allow multiple {execute,store,load} to be set
-      // and match against any of them, this implementation only matches one per
-      // trigger for the sake of hardware efficiency.
 
+      // Match value
       casez ({select[i], execute[i], store[i], load[i]})
         4'b01??: matchval[i] = PCM;        // Execute Address
         4'b001?: matchval[i] = IEUAdrM;    // Store address
@@ -177,6 +179,7 @@ module trigger import cvw::*; #(parameter cvw_t P) (
         default: matchval[i] = '0; // no type selected
       endcase
 
+      // Access size
       if (execute[i]) sizeval[i] = (InstrOrigM[1:0] != 2'b11) ? 3'd2 : 3'd3; // 16-bit compressed or 32-bit instruction
       else if (load[i] | store[i])
         case (Funct3M[1:0]) // TODO 6 for 128-bit FP quad accesses
@@ -188,7 +191,8 @@ module trigger import cvw::*; #(parameter cvw_t P) (
       else sizeval[i] = 3'b0;
       sizematch[i] = (size[i] == 0) | (size[i] == sizeval[i]); // size matches or "any" is selected
 
-      // data compares only look at the bits the access uses; address compares use all XLEN bits
+      // Data mask
+      // Data compares use only the access's bits; address compares use all XLEN bits
       if (select[i])
         case (sizeval[i])
           3'd1:    datamask[i] = {{(P.XLEN-8){1'b0}},  {8{1'b1}}};   // 8 bits
@@ -200,13 +204,15 @@ module trigger import cvw::*; #(parameter cvw_t P) (
       cmpval[i]    = matchval[i]    & datamask[i];
       cmptdata2[i] = TDATA2_REGW[i] & datamask[i];
 
+      // Compare
       matcheq[i]       = (cmpval[i] == cmptdata2[i]);
       napotmask[i]     = ~(cmptdata2[i] ^ (cmptdata2[i] + 1)) | ({P.XLEN{1'b1}} << P.MCONTROL6_MASKMAX6); // bits above the lowest 0 are compared, range capped at 2^maskmax6
       matchnapot[i]    = ((cmpval[i] & napotmask[i]) == (cmptdata2[i] & napotmask[i]));
       matchge[i]       = (cmpval[i] >= cmptdata2[i]);
       matchmasklow[i]  = (cmpval[i][P.XLEN/2-1:0]      & TDATA2_REGW[i][P.XLEN-1:P.XLEN/2]) == TDATA2_REGW[i][P.XLEN/2-1:0];
       matchmaskhigh[i] = (cmpval[i][P.XLEN-1:P.XLEN/2] & TDATA2_REGW[i][P.XLEN-1:P.XLEN/2]) == TDATA2_REGW[i][P.XLEN/2-1:0];
-      case (match[i]) // match field
+      // Match mode
+      case (match[i])
         4'b0000: valmatch[i] = matcheq[i]; // equal
         4'b0001: valmatch[i] = matchnapot[i]; // napot
         4'b0010: valmatch[i] = matchge[i]; // ge
@@ -220,16 +226,19 @@ module trigger import cvw::*; #(parameter cvw_t P) (
         default: valmatch[i] = 0; // reserved
       endcase
 
+      // Raw match
       rawmatch[i] = matchen[i] & valmatch[i] & sizematch[i];
     end
   end
-  // chains are at most 2 long, so trigger i is gated only by trigger i-1
+  // Chain
+  // Chains are at most 2 long, so trigger i is gated only by trigger i-1
   assign mcontrol6match = rawmatch & (~(chain << 1) | (rawmatch << 1));
 
   ///////////////////////////////////////////
   // Trigger match
   ///////////////////////////////////////////
 
+  // Cause decode
   assign CauseOneHotM = 32'b1 << CauseM;
 
   always_comb
@@ -237,10 +246,9 @@ module trigger import cvw::*; #(parameter cvw_t P) (
       TypeMatchM[i] = 0;
       RetireM[i] = 0;
       SetPendingM[i] = 0;
-      // behavior depends on trigger type
+      // Type match
       case (TDATA1_REGW[i][P.XLEN-1:P.XLEN-4])
         MCONTROL6_TYPE: begin
-          // TODO add support for chain
           TypeMatchM[i] = mcontrol6match[i];
         end
         ICOUNT_TYPE: begin
@@ -255,11 +263,11 @@ module trigger import cvw::*; #(parameter cvw_t P) (
         end
         default: TypeMatchM[i] = 0;
       endcase
-      // Match if the trigger condition is satisfied and the privilege mode is right
-      // RetireM is kept out of TypeMatchM so FireM, which feeds TrapM, does not depend on TrapM
+      // Match
       MatchM[i] = (TypeMatchM[i] | RetireM[i]) & PrivEnabledM[i] & ContextMatchM[i];
+      // Set pending
       SetPendingM[i] = MatchM[i] & (TDATA1_REGW[i][23:10] == 14'b00000000000001) & (TDATA1_REGW[i][P.XLEN-1:P.XLEN-4] == ICOUNT_TYPE);
-      // Fire: the trigger takes its action
+      // Fire
       case (TDATA1_REGW[i][P.XLEN-1:P.XLEN-4])
         MCONTROL6_TYPE: FireM[i] = TypeMatchM[i] & PrivEnabledM[i] & ContextMatchM[i] & ~chain[i]; // a chain fires through its last trigger
         ICOUNT_TYPE:    FireM[i] = TDATA1_REGW[i][8] & PrivEnabledM[i] & InstrValidM; // pending: fire before the next instruction in an enabled mode
