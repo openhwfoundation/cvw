@@ -131,7 +131,7 @@ module privileged import cvw::*; #(parameter cvw_t P) (
   logic                     InstrValidNotFlushedM;                          // instruction retires or traps
   logic [P.XLEN-1:0]        CSRTReadValM;                                   // Sdtrig CSR read value
   logic                     IllegalCSRTAccessM;                             // not an Sdtrig CSR
-  logic                     TriggerFireM;                                   // a trigger fires; TODO raise a breakpoint
+  logic                     TriggerFireM;                                   // a trigger fires;
 
   // track the current privilege level
   privmode #(P) privmode(.clk, .reset, .StallW, .TrapM, .mretM, .sretM, .DelegateM,
@@ -188,5 +188,6 @@ module privileged import cvw::*; #(parameter cvw_t P) (
     .LoadPageFaultM, .StoreAmoPageFaultM, .PrivilegeModeW,
     .MIP_REGW, .MIE_REGW, .MIDELEG_REGW, .MEDELEG_REGW, .STATUS_MIE, .STATUS_SIE,
     .InstrValidM, .CommittedM, .CommittedF,
+    .TriggerFireM,
     .TrapM, .WaitedM, .InterruptM, .ExceptionM, .IntPendingM, .DelegateM, .CauseM);
 endmodule

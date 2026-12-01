@@ -68,6 +68,7 @@ module trigger import cvw::*; #(parameter cvw_t P) (
 
   // trigger match
   logic [P.NUM_TRIGGERS-1:0] TypeMatchM;
+  logic [P.NUM_TRIGGERS-1:0] RetireM;               // icount: instruction retires or traps
   logic [31:0]               CauseOneHotM;          // CauseM is 5 bits, so it selects only tdata2[31:0]
 
   ///////////////////////////////////////////
@@ -234,6 +235,7 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   always_comb
     for (int i = 0; i < P.NUM_TRIGGERS; i++) begin
       TypeMatchM[i] = 0;
+      RetireM[i] = 0;
       SetPendingM[i] = 0;
       // behavior depends on trigger type
       case (TDATA1_REGW[i][P.XLEN-1:P.XLEN-4])
@@ -243,7 +245,7 @@ module trigger import cvw::*; #(parameter cvw_t P) (
         end
         ICOUNT_TYPE: begin
           // Icount decrements when instruction retires or traps
-          TypeMatchM[i] = (InstrValidNotFlushedM | TrapM); // TODO make sure stalls are handled, probably with stall to register
+          RetireM[i] = (InstrValidNotFlushedM | TrapM); // TODO make sure stalls are handled, probably with stall to register
         end
         ITRIGGER_TYPE: begin
           TypeMatchM[i] = InterruptM & |(TDATA2_REGW[i][31:0] & CauseOneHotM);
@@ -254,13 +256,14 @@ module trigger import cvw::*; #(parameter cvw_t P) (
         default: TypeMatchM[i] = 0;
       endcase
       // Match if the trigger condition is satisfied and the privilege mode is right
-      MatchM[i] = TypeMatchM[i] & PrivEnabledM[i] & ContextMatchM[i];
+      // RetireM is kept out of TypeMatchM so FireM, which feeds TrapM, does not depend on TrapM
+      MatchM[i] = (TypeMatchM[i] | RetireM[i]) & PrivEnabledM[i] & ContextMatchM[i];
       SetPendingM[i] = MatchM[i] & (TDATA1_REGW[i][23:10] == 14'b00000000000001) & (TDATA1_REGW[i][P.XLEN-1:P.XLEN-4] == ICOUNT_TYPE);
       // Fire: the trigger takes its action
       case (TDATA1_REGW[i][P.XLEN-1:P.XLEN-4])
-        MCONTROL6_TYPE: FireM[i] = MatchM[i] & ~chain[i]; // a chain fires through its last trigger
+        MCONTROL6_TYPE: FireM[i] = TypeMatchM[i] & PrivEnabledM[i] & ContextMatchM[i] & ~chain[i]; // a chain fires through its last trigger
         ICOUNT_TYPE:    FireM[i] = TDATA1_REGW[i][8] & PrivEnabledM[i] & InstrValidM; // pending: fire before the next instruction in an enabled mode
-        default:        FireM[i] = MatchM[i];
+        default:        FireM[i] = TypeMatchM[i] & PrivEnabledM[i] & ContextMatchM[i];
       endcase
     end
 

@@ -29,6 +29,7 @@ module trap import cvw::*; #(parameter cvw_t P) (
   input  logic                 STATUS_MIE, STATUS_SIE,                          // machine/supervisor interrupt enables
   input  logic                 InstrValidM,                                     // current instruction is valid, not flushed
   input  logic                 CommittedM, CommittedF,                          // LSU/IFU has committed to a bus operation that can't be interrupted
+  input  logic                 TriggerFireM,                                    // Trigger Fired
   output logic                 TrapM,                                           // Trap is occurring
   output logic                 InterruptM,                                      // Interrupt is occurring
   output logic                 ExceptionM,                                      // exception is occurring
@@ -86,7 +87,7 @@ module trap import cvw::*; #(parameter cvw_t P) (
   // before the fetch commits and traps then.  The wait is safe: CommittedF implies IFUStallF, so the instruction stays in M;
   // its own access is squashed (lsu.sv SelfFaultM), a misaligned access does not start its spill (align.sv
   // DataFaultM), and the walker holds its fault (hptw.sv FAULT) until the trap is taken.
-  assign TrapM = (ExceptionM & ~CommittedF) | InterruptM; // exclusion-tag: trap-trapm
+  assign TrapM = (ExceptionM & ~CommittedF) | InterruptM | TriggerFireM; // exclusion-tag: trap-trapm
 
   ///////////////////////////////////////////
   // Cause priority defined in privileged spec
