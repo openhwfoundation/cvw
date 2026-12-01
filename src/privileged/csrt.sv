@@ -25,7 +25,7 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   input  logic [P.XLEN-1:0]              CSRWriteValM,                 // CSR data val
   input  logic                           TrapM, StallW, mretM,
   input  logic [1:0]                     NextPrivilegeModeM,
-  input  logic [P.NUM_TRIGGERS-1:0]      MatchM, SetPendingM,         // from trigger match logic
+  input  logic [P.NUM_TRIGGERS-1:0]      MatchM, SetPendingM, FireM,  // from trigger match logic
   output logic [P.XLEN-1:0]              CSRTReadValM,
   output logic                           IllegalCSRTAccessM,
   output var logic [P.XLEN-1:0]          TDATA1_REGW[P.NUM_TRIGGERS],
@@ -227,9 +227,14 @@ module csrt import cvw::*; #(parameter cvw_t P) (
             if (~P.ICOUNT_COUNT_HARDWIRED_1 & MatchM[t] & TDATA1_REGW[t][23:10] != 0) begin
               TDATA1_REGW[t][23:10] <= TDATA1_REGW[t][23:10]-1;
             end
-            if (TDATA1_REGW[t][8] & MatchM[t]) begin // fire when pending
-              TDATA1_REGW[t][8] <= 0; // clear pending
-              // TODO do stuff to fire
+            // fire: clear pending and set hit; a hardwired count also clears m, s, u
+            if (FireM[t] & ~StallW) begin
+              TDATA1_REGW[t][8]  <= 1'b0; // pending
+              TDATA1_REGW[t][24] <= 1'b1; // hit
+              if (P.ICOUNT_COUNT_HARDWIRED_1) begin
+                TDATA1_REGW[t][9]   <= 1'b0;  // m
+                TDATA1_REGW[t][7:6] <= 2'b00; // s, u
+              end
             end
             else if (SetPendingM[t]) TDATA1_REGW[t][8] <= 1; // set pending
           end

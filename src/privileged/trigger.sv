@@ -20,7 +20,7 @@
 module trigger import cvw::*; #(parameter cvw_t P) (
   input  logic [1:0]                     PrivilegeModeW,               // priv mode
   input  logic [P.XLEN-1:0]              SATP_REGW,                    // asid
-  input  logic                           InstrValidNotFlushedM,
+  input  logic                           InstrValidM, InstrValidNotFlushedM,
   input  logic                           TrapM, InterruptM, ExceptionM,
   input  logic [4:0]                     CauseM,
   input  logic                           CommittedF,
@@ -34,7 +34,7 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   input  logic [P.XLEN-1:0]              TCONTROL_REGW,
   input  logic [P.XLEN-1:0]              SCONTEXT_REGW,
   input  logic [P.XLEN-1:0]              MCONTEXT_REGW,
-  output logic [P.NUM_TRIGGERS-1:0]      MatchM, SetPendingM
+  output logic [P.NUM_TRIGGERS-1:0]      MatchM, SetPendingM, FireM
 );
 
   ///////////////////////////////////////////
@@ -241,7 +241,6 @@ module trigger import cvw::*; #(parameter cvw_t P) (
       case (TDATA1_REGW[i][P.XLEN-1:P.XLEN-4])
         MCONTROL6_TYPE: begin
           // TODO add support for chain
-          // TODO add support for hit
           TypeMatchM[i] = mcontrol6match[i];
         end
         ICOUNT_TYPE: begin
@@ -259,6 +258,12 @@ module trigger import cvw::*; #(parameter cvw_t P) (
       // Match if the trigger condition is satisfied and the privilege mode is right
       MatchM[i] = TypeMatchM[i] & PrivEnabledM[i] & ContextMatchM[i];
       SetPendingM[i] = MatchM[i] & (TDATA1_REGW[i][23:10] == 14'b00000000000001) & (TDATA1_REGW[i][P.XLEN-1:P.XLEN-4] == ICOUNT_TYPE);
+      // Fire: the trigger takes its action
+      case (TDATA1_REGW[i][P.XLEN-1:P.XLEN-4])
+        MCONTROL6_TYPE: FireM[i] = MatchM[i] & ~chain[i]; // a chain fires through its last trigger
+        ICOUNT_TYPE:    FireM[i] = TDATA1_REGW[i][8] & PrivEnabledM[i] & InstrValidM; // pending: fire before the next instruction in an enabled mode
+        default:        FireM[i] = MatchM[i];
+      endcase
     end
 
 endmodule

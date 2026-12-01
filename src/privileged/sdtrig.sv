@@ -25,7 +25,7 @@ module sdtrig  import cvw::*;  #(parameter cvw_t P) (
   input  logic [P.XLEN-1:0] CSRWriteValM,                 // CSR data val
   input  logic [1:0]        PrivilegeModeW,               // priv mode
   input  logic [P.XLEN-1:0] SATP_REGW,                    // asid
-  input  logic              InstrValidNotFlushedM,
+  input  logic              InstrValidM, InstrValidNotFlushedM,
   input  logic              TrapM, InterruptM, ExceptionM,
   input  logic              StallW, mretM,
   input  logic [1:0]        NextPrivilegeModeM,
@@ -36,7 +36,8 @@ module sdtrig  import cvw::*;  #(parameter cvw_t P) (
   input  logic [P.LLEN-1:0] ReadDataW,
   input  logic [2:0]        Funct3M,                   // load/store size
   output logic [P.XLEN-1:0] CSRTReadValM,
-  output logic              IllegalCSRTAccessM
+  output logic              IllegalCSRTAccessM,
+  output logic              TriggerFireM                 // a trigger fires: take a breakpoint trap
 );
 
   ///////////////////////////////////////////
@@ -49,14 +50,14 @@ module sdtrig  import cvw::*;  #(parameter cvw_t P) (
   logic [P.XLEN-1:0]         TCONTROL_REGW;
   logic [P.XLEN-1:0]         SCONTEXT_REGW;
   logic [P.XLEN-1:0]         MCONTEXT_REGW;
-  logic [P.NUM_TRIGGERS-1:0] MatchM, SetPendingM;
+  logic [P.NUM_TRIGGERS-1:0] MatchM, SetPendingM, FireM;
 
   ///////////////////////////////////////////
   // CSRs
   ///////////////////////////////////////////
 
   csrt #(P) csrt(.clk, .reset, .CSRSWriteM, .CSRMWriteM, .CSRAdrM, .CSRWriteValM,
-    .TrapM, .StallW, .mretM, .NextPrivilegeModeM, .MatchM, .SetPendingM,
+    .TrapM, .StallW, .mretM, .NextPrivilegeModeM, .MatchM, .SetPendingM, .FireM,
     .CSRTReadValM, .IllegalCSRTAccessM,
     .TDATA1_REGW, .TDATA2_REGW, .TDATA3_REGW, .TCONTROL_REGW, .SCONTEXT_REGW, .MCONTEXT_REGW);
 
@@ -64,10 +65,12 @@ module sdtrig  import cvw::*;  #(parameter cvw_t P) (
   // Trigger match
   ///////////////////////////////////////////
 
-  trigger #(P) trigger(.PrivilegeModeW, .SATP_REGW, .InstrValidNotFlushedM,
+  trigger #(P) trigger(.PrivilegeModeW, .SATP_REGW, .InstrValidM, .InstrValidNotFlushedM,
     .TrapM, .InterruptM, .ExceptionM, .CauseM, .CommittedF,
     .PCM, .IEUAdrM, .WriteDataM, .InstrM, .InstrOrigM, .ReadDataW, .Funct3M,
     .TDATA1_REGW, .TDATA2_REGW, .TDATA3_REGW, .TCONTROL_REGW, .SCONTEXT_REGW, .MCONTEXT_REGW,
-    .MatchM, .SetPendingM);
+    .MatchM, .SetPendingM, .FireM);
+
+  assign TriggerFireM = |FireM;
 
 endmodule
