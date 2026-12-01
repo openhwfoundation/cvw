@@ -1716,6 +1716,13 @@ FUSION_SUPPORTED      0
 deriv nofusion_rv64gc rv64gc
 FUSION_SUPPORTED      0
 
+deriv superonly_rv64gc rv64gc
+LATE_ALU_SUPPORTED    0
+FUSION_SUPPORTED      0
+
+deriv superfusion_rv64gc rv64gc
+LATE_ALU_SUPPORTED    0
+
 deriv syn_single_rv32gc syn_rv32gc single_rv32gc
 deriv syn_singlelate_rv32gc syn_rv32gc singlelate_rv32gc
 deriv syn_nofusion_rv32gc syn_rv32gc nofusion_rv32gc
