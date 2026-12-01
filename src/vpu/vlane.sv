@@ -3,9 +3,9 @@
 //
 // Written: eoinoconnell04@gmail.com
 // Created: 30 October 2026
-// Modified: 30 October 2026
+// Modified: 27 November 2026, angela20061015@gmail.com
 //
-// Purpose: vector integer execution unit lane. Currently just the valu adder.
+// Purpose: vector integer execution unit lane. valu, vmul, vmerge/vmv, and vshifter.
 //
 // Documentation: RISC-V System on Chip Design Volume 2
 //
@@ -22,6 +22,8 @@ module vlane import cvw::*;  #(parameter cvw_t P) (
   input  logic              clk, reset,
   input  logic              StallM, FlushM,  // for the vmul Memory stage registers
   input  logic [P.ELEN-1:0] SrcA, SrcB,      // lane operands
+  input  logic [7:0]        V0E,             // v0 mask bits of the lane's elements, element 0 in bit 0
+  input  logic              VME,             // vm: 1 = vmv / unmasked, 0 = vmerge which follows v0
   input  logic [2:0]        VSEWE,           // vtype.vsew: 000 e8, 001 e16, 010 e32, 011 e64
   input  logic [2:0]        VALUSelectE,
   input  logic              VSubE,
@@ -34,7 +36,7 @@ module vlane import cvw::*;  #(parameter cvw_t P) (
   output logic [P.ELEN-1:0] ProductM         // vmul result in Memory stage
 );
 
-  logic [P.ELEN-1:0] SumE, ShiftE;
+  logic [P.ELEN-1:0] SumE, ShiftE, MergeE;
 
   valu #(P) valu(.A(SrcA), .B(SrcB), .VALUSelect(VALUSelectE), .VSub(VSubE), .VRSub(VRSubE), .VALUResult(SumE));
 
@@ -45,11 +47,14 @@ module vlane import cvw::*;  #(parameter cvw_t P) (
   // vsll, vsrl, vsra: shift each element of vs2 (SrcB) by the matching element of SrcA (vs1, rs1 or uimm5)
   vshifter #(P) vshift(.A(SrcB), .B(SrcA), .SEW(VSEWE), .Right(VShiftSelectE[1]), .SubArith(VShiftSelectE[0]), .Y(ShiftE));
 
+  // vmerge, vmv.v: each element of SrcA (vs1, rs1 or simm5) where selected by v0 or vm, otherwise SrcB (vs2)
+  vmerge #(P) vmerge(.A(SrcA), .B(SrcB), .M(V0E), .vm(VME), .SEW(VSEWE), .Ymerge(MergeE));
+
   always_comb
     case (VLaneSelectE)
       2'b00:   LaneResultE = SumE;
       2'b01:   LaneResultE = '0;       // vmul, ProductM is selected in Memory stage
-      2'b10:   LaneResultE = SrcA;     // move
+      2'b10:   LaneResultE = MergeE;   // vmerge, vmv
       2'b11:   LaneResultE = ShiftE;
       default: LaneResultE = SumE;
     endcase
