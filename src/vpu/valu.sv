@@ -35,22 +35,23 @@ module valu import cvw::*; #(parameter cvw_t P)
    input logic VSub,
    input logic VRSub,
    input logic VMax,
+   input logic VUnsigned,
    output logic [P.ELEN-1:0] VALUResult
    );
 
   logic [P.ELEN-1:0] AddResult, AndResult, OrResult, XorResult, MinMaxResult;
   logic [P.ELEN-1:0] CondInvA, CondInvB;
-  logic              N, V, lt;
+  logic              Cout, N, V, lt;
 
   assign CondInvA = VSub ? ~A : A;
   assign CondInvB = VRSub ? ~B : B;
-  assign AddResult = CondInvB + CondInvA + {{(P.ELEN-1){1'b0}}, VSub | VRSub}; // VSub and VRSub are mutually exclusive, two's complement subtraction is valid
+  assign {Cout, AddResult} = {1'b0, CondInvB} + {1'b0, CondInvA} + {{P.ELEN{1'b0}}, VSub | VRSub}; // VSub and VRSub are mutually exclusive, two's complement subtraction is valid
   assign AndResult = A & B;
   assign OrResult = A | B;
   assign XorResult = A ^ B;
   assign N = AddResult[P.ELEN-1];
   assign V = (A[P.ELEN-1] ^ B[P.ELEN-1]) & (N ^ B[P.ELEN-1]);
-  assign lt = N ^ V;
+  assign lt = VUnsigned ? ~Cout : N ^ V;
   assign MinMaxResult = (lt ^ VMax) ? B : A;
 
   always_comb
