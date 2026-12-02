@@ -38,6 +38,7 @@ module mmu import cvw::*; #(parameter cvw_t P,
   input  logic                     TLBWrite,           // write TLB entry
   input  logic                     TLBFlush,           // Invalidate all TLB entries (ASID-specific preserves global)
   input  logic                     TLBFlushAll,        // Flush global (G=1) entries too; when 0, G=1 entries are preserved
+  input  logic                     HLVXInstrM,         // Valid HLVX in Memory stage
   output logic [P.PA_BITS-1:0]     PhysicalAddress,    // PAdr when no translation, or translated VAdr (TLBPAdr) when there is translation
   output logic                     TLBMiss,            // Miss TLB
   output logic                     Cacheable,          // PMA indicates memory address is cacheable
@@ -134,7 +135,7 @@ module mmu import cvw::*; #(parameter cvw_t P,
     pmpchecker #(P) pmpchecker(.PhysicalAddress, .EffectivePrivilegeModeW,
       .PMPCFG_ARRAY_REGW, .PMPADDR_ARRAY_REGW,
       .ExecuteAccessF, .WriteAccessM, .ReadAccessM, .Size(Size[1:0]), .CMOpM,
-      .PMPInstrAccessFaultF, .PMPLoadAccessFaultM, .PMPStoreAmoAccessFaultM);
+      .PMPInstrAccessFaultF, .PMPLoadAccessFaultM, .PMPStoreAmoAccessFaultM, .HLVXInstrM);
   end else begin
     assign PMPInstrAccessFaultF     = 1'b0;
     assign PMPStoreAmoAccessFaultM  = 1'b0;

@@ -28,6 +28,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   input  logic [6:0]               Funct7M,                              // Atomic memory operation function
   input  logic [1:0]               AtomicM,                              // Atomic memory operation
   input  logic                     HLVHSVInstrM,                         // Valid HLV/HLVX/HSV encoding in Memory stage
+  input  logic                     HLVXInstrM,                           // Valid HLVX encoding in Memory stage
   input  logic                     HLVHSVLegalM,                         // HLV/HLVX/HSV may issue its LSU access
   input  logic                     FlushDCacheM,                         // Flush D cache to next level of memory
   input  logic [3:0]               CMOpM,                                // 1: cbo.inval; 2: cbo.clean; 4: cbo.flush; 8: cbo.zero
@@ -107,6 +108,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   logic [3:0]            LSUCMOpM;                               // CMOpM gated by HPTW
 
   logic                  GatedStallW;                            // Hazard unit StallW gated when SelHPTW = 1
+  logic                  LSUHLVXInstrM;                          // HLVX instruction signal gated by HPTW
 
   logic                  LSUBusStallM;                           // Bus interface busy with multicycle operation masked by HPTWFlushW
   logic                  HPTWStall;                              // HPTW busy with multicycle operation
@@ -215,7 +217,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
       .HPTWFlushW, .LSULoadAccessFaultM, .LSUStoreAmoAccessFaultM,
       .LoadAccessFaultM, .StoreAmoAccessFaultM, .HPTWInstrAccessFaultF,
       .LoadPageFaultM, .StoreAmoPageFaultM, .LSULoadPageFaultM, .LSUStoreAmoPageFaultM, .HPTWInstrPageFaultF,
-      .HPTWDataAccessFaultM);
+      .HLVXInstrM, .LSUHLVXInstrM, .HPTWDataAccessFaultM);
 
     // Memory-access state for walker arbitration (issues #1538, #1766).
     // An M-stage access the D$/bus has started (fetch, writeback, or bus data phase) or has performed and is
@@ -236,6 +238,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
     assign LSUFunct7M = Funct7M;
     assign LSUAtomicM = AtomicM;
     assign LSUCMOpM = CMOpM;
+    assign LSUHLVXInstrM = HLVXInstrM;
     assign LSUFpLoadStoreM = FpLoadStoreM;
     assign IHWriteDataM = WriteDataZM;
     assign LoadAccessFaultM = LSULoadAccessFaultM;
@@ -294,7 +297,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
       .LoadMisalignedFaultM, .StoreAmoMisalignedFaultM,
       .UpdateDA(DataUpdateDAM), .CMOpM(LSUCMOpM),
       .AtomicAccessM(|LSUAtomicM), .ExecuteAccessF(1'b0),
-      .WriteAccessM, .ReadAccessM(PreLSURWM[1]),
+      .WriteAccessM, .ReadAccessM(PreLSURWM[1]), .HLVXInstrM(LSUHLVXInstrM),
       .PMPCFG_ARRAY_REGW, .PMPADDR_ARRAY_REGW);
 
     assign DTLBMissOrUpdateDAM = DTLBMissM | (P.SVADU_SUPPORTED & DataUpdateDAM);
