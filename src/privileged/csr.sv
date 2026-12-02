@@ -66,6 +66,7 @@ module csr import cvw::*; #(parameter cvw_t P) (
   // outputs from CSRs
   output logic [1:0]               STATUS_MPP,
   output logic                     MSTATUS_MPV,
+  output logic                     DataVirtModeW,             // loads/stores translate as V=1: V=1, or MPRV=1 with MPV=1
   output logic                     STATUS_SPP, STATUS_TSR, STATUS_TVM,
   output logic                     HSTATUS_SPV,
   output logic                     HSTATUS_SPVP,
@@ -172,8 +173,12 @@ module csr import cvw::*; #(parameter cvw_t P) (
     endcase
 
   if (P.H_SUPPORTED) begin: gva
-    // Explicit loads/stores are guest accesses when V=1, for HLV/HSV, and in M-mode with MPRV=1 and MPV=1
-    assign DataVirtM = VirtModeW | HLVHSVLegalM | (STATUS_MPRV & MSTATUS_MPV & (STATUS_MPP != P.M_MODE));
+    // Explicit loads/stores use the VS-level translation regime (vsatp, vsstatus.SUM/MXR, VS endianness) at V=1
+    // and in M-mode with MPRV=1, MPV=1, MPP != M (norm:mstatus_mpv_op).  MPRV=1 only in M-mode, so this differs
+    // from VirtModeW only in M-mode, where fetches are not translated.
+    assign DataVirtModeW = VirtModeW | (STATUS_MPRV & MSTATUS_MPV & (STATUS_MPP != P.M_MODE));
+    // Explicit loads/stores are guest accesses in that regime and for HLV/HSV
+    assign DataVirtM = DataVirtModeW | HLVHSVLegalM;
     // GVA (mstatus/hstatus): the trap writes a guest virtual address to tval
     always_comb
       if (InterruptM) TrapGVAM = 1'b0; // interrupts write no address to tval
@@ -183,6 +188,7 @@ module csr import cvw::*; #(parameter cvw_t P) (
         default:                                            TrapGVAM = 1'b0;
       endcase
   end else begin: gva
+    assign DataVirtModeW = 1'b0;
     assign DataVirtM = 1'b0;
     assign TrapGVAM  = 1'b0;
   end
@@ -402,7 +408,8 @@ module csr import cvw::*; #(parameter cvw_t P) (
 
   // SATP Mux
   if (P.H_SUPPORTED) begin: satp_mux
-      mux2 #(P.XLEN) satpmux(SATP_REGW_INT, VSATP_REGW, VirtModeW, SATP_REGW);
+      // Select vsatp when the effective virtualization mode for data accesses is V=1
+      mux2 #(P.XLEN) satpmux(SATP_REGW_INT, VSATP_REGW, DataVirtModeW, SATP_REGW);
   end else begin: satp_nomux
       assign SATP_REGW = SATP_REGW_INT;
   end
@@ -425,10 +432,11 @@ module csr import cvw::*; #(parameter cvw_t P) (
   end
   assign HLVHSVLegalM = HLVHSVInstrM & HLVHSVEnW;
 
-  // Effective status bits for VS-mode
+  // Effective status bits for VS-level loads/stores.  HS-level sstatus.MXR stays in effect alongside vsstatus.MXR,
+  // which overrides only VS-stage protection: a G-stage walk must use STATUS_MXR_INT alone (norm:sstatus_mxr_vm).
   if (P.H_SUPPORTED) begin: status_vs
-    assign STATUS_MXR = STATUS_MXR_INT | (VirtModeW & VSSTATUS_MXR);
-    assign STATUS_SUM = VirtModeW ? VSSTATUS_SUM : STATUS_SUM_INT;
+    assign STATUS_MXR = STATUS_MXR_INT | (DataVirtModeW & VSSTATUS_MXR);
+    assign STATUS_SUM = DataVirtModeW ? VSSTATUS_SUM : STATUS_SUM_INT;
     assign STATUS_FS  = VirtModeW ? ((STATUS_FS_INT == 2'b00) ? 2'b00 : VSSTATUS_FS) : STATUS_FS_INT;
   end else begin: status_noh
     assign STATUS_MXR = STATUS_MXR_INT;
@@ -438,11 +446,13 @@ module csr import cvw::*; #(parameter cvw_t P) (
 
   if (P.BIGENDIAN_SUPPORTED) begin: endian
     if (P.H_SUPPORTED) begin: endian_h
-      logic BigEndianVirtM, BigEndianHLVHSVM, BigEndianVirtSelM;
-      assign BigEndianVirtM = (PrivilegeModeW == P.S_MODE) ? HSTATUS_VSBE : VSSTATUS_UBE;
-      assign BigEndianHLVHSVM = HSTATUS_SPVP ? HSTATUS_VSBE : VSSTATUS_UBE;
-      mux2 #(1) bigendianvirtmux(BigEndianM_Int, BigEndianVirtM, VirtModeW & ~SelHPTW, BigEndianVirtSelM);
-      mux2 #(1) bigendianhlsvmux(BigEndianVirtSelM, BigEndianHLVHSVM, HLVHSVLegalM, BigEndianM);
+      // VS-level accesses use hstatus.VSBE, including VS-stage page-table walks (norm:hstatus_vsbe_op), and VU-level
+      // accesses use vsstatus.UBE.  A walk belongs to the translation regime; a load/store is VS-level at V=1, for
+      // HLV/HSV (by hstatus.SPVP), and with MPRV=1, MPV=1 (by mstatus.MPP).  Other accesses use csrsr's choice.
+      logic VirtAccessM, VSLevelM;
+      assign VirtAccessM = SelHPTW ? DataVirtModeW : DataVirtM;
+      assign VSLevelM    = SelHPTW | (HLVHSVLegalM ? HSTATUS_SPVP : ((VirtModeW ? PrivilegeModeW : STATUS_MPP) == P.S_MODE));
+      assign BigEndianM  = VirtAccessM ? (VSLevelM ? HSTATUS_VSBE : VSSTATUS_UBE) : BigEndianM_Int;
     end else begin: endian_noh
       assign BigEndianM = BigEndianM_Int;
     end
