@@ -88,7 +88,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   logic                          FCvtIntW;
   logic                          FDivBusyE;
   logic                          FRegWriteM;
-  logic                          FpLoadStoreM;
+  logic                          FpLoadStoreM, FpLoadStoreW;
   logic [4:0]                    SetFflagsM;
   logic [P.XLEN-1:0]             FIntDivResultW;
 
@@ -197,7 +197,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
     .SquashSCW,  // from LSU
     .MemRWE,     // read/write control goes to LSU
     .MemRWM,     // read/write control goes to LSU
-    .MemRWW, .Funct3W, .CMOpW, .InstrValidW, // for Sdtrig load data
+    .MemRWW, .Funct3W, .CMOpW, .InstrValidW, .FpLoadStoreM, .FpLoadStoreW, // for Sdtrig load data
     .AtomicM,    // atomic control goes to LSU
     .WriteDataM, // Write data to LSU
     .Funct3M,    // size and signedness to LSU
@@ -296,7 +296,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
       .MTimerInt, .MExtInt, .SExtInt, .MSwInt,
       .MTIME_CLINT, .IEUAdrxTvalM, .SetFflagsM,
       .IEUAdrM, .WriteDataM, .ReadDataW, .Funct3M, .MemRWM, .CMOpM,
-      .IEUAdrW, .Funct3W, .MemRWW, .CMOpW, .InstrValidW,
+      .IEUAdrW, .Funct3W, .MemRWW, .CMOpW, .InstrValidW, .FpLoadStoreM, .FpLoadStoreW,
       .InstrAccessFaultF, .HPTWInstrAccessFaultF(HPTWInstrAccessFaultHeldF), .HPTWInstrPageFaultF(HPTWInstrPageFaultHeldF), .LoadAccessFaultM, .StoreAmoAccessFaultM, .SelHPTW,
       .PrivilegeModeW, .SATP_REGW,
       .STATUS_MXR, .STATUS_SUM, .STATUS_MPRV, .STATUS_MPP, .STATUS_FS,

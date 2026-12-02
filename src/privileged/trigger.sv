@@ -38,6 +38,7 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   input  logic [2:0]                Funct3M,
   input  logic [1:0]                MemRWM,
   input  logic [3:0]                CMOpM,
+  input  logic                      FpLoadStoreM,
   // Writeback stage load data matches
   input  logic                      InstrValidW,
   input  logic [P.XLEN-1:0]         IEUAdrW,
@@ -45,6 +46,7 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   input  logic [2:0]                Funct3W,
   input  logic [1:0]                MemRWW,
   input  logic [3:0]                CMOpW,
+  input  logic                      FpLoadStoreW,
   // outputs
   output logic [P.NUM_TRIGGERS-1:0] MatchM, SetPendingM, FireM,
   output logic                      InstrTriggerM,                // execute or icount
@@ -93,7 +95,7 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   logic [1:0]                TrigMemRW[P.NUM_TRIGGERS];
   logic [2:0]                TrigFunct3[P.NUM_TRIGGERS];
   logic [3:0]                TrigCMOp[P.NUM_TRIGGERS];
-  logic [P.NUM_TRIGGERS-1:0] TrigInstrValid;
+  logic [P.NUM_TRIGGERS-1:0] TrigInstrValid, TrigQuad;
 
   // trigger match
   logic [P.NUM_TRIGGERS-1:0] TypeMatchM;
@@ -208,9 +210,10 @@ module trigger import cvw::*; #(parameter cvw_t P) (
       TrigCMOp[i]        = WStageTrigger[i] ? CMOpW       : CMOpM;
       TrigIEUAdr[i]      = WStageTrigger[i] ? IEUAdrW     : IEUAdrM;
       TrigInstrValid[i]  = WStageTrigger[i] ? InstrValidW : InstrValidM;
+      TrigQuad[i]        = P.Q_SUPPORTED & TrigFunct3[i][2] & (WStageTrigger[i] ? FpLoadStoreW : FpLoadStoreM); // flq/fsq
 
       // Match enable
-      // TODO MemRWM = 11 For AMO
+      // AMOs are both loads and stores
       matchen[i] = TrigInstrValid[i] & (execute[i] | (store[i] & (TrigMemRW[i][0] | (|TrigCMOp[i] & ~select[i]))) | (load[i] & TrigMemRW[i][1])); // CBOs match as stores, address only
 
       // Match value
@@ -226,8 +229,9 @@ module trigger import cvw::*; #(parameter cvw_t P) (
 
       // Access size
       if (execute[i]) sizeval[i] = (InstrOrigM[1:0] != 2'b11) ? 3'd2 : 3'd3; // 16-bit compressed or 32-bit instruction
+      else if (TrigQuad[i]) sizeval[i] = 3'd6; // 128 bits
       else if ((load[i] | store[i]) & ~|TrigCMOp[i])
-        case (TrigFunct3[i][1:0]) // TODO 6 for 128-bit FP quad accesses
+        case (TrigFunct3[i][1:0])
           2'b00:   sizeval[i] = 3'd1; // 8 bits
           2'b01:   sizeval[i] = 3'd2; // 16 bits
           2'b10:   sizeval[i] = 3'd3; // 32 bits

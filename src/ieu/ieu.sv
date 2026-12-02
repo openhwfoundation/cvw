@@ -63,6 +63,8 @@ module ieu import cvw::*; #(parameter cvw_t P) (
   output logic [2:0]        Funct3W,                          // for Sdtrig load data
   output logic [3:0]        CMOpW,                            // for Sdtrig load data
   output logic              InstrValidW,                      // for Sdtrig load data
+  input  logic              FpLoadStoreM,                     // FP load or store
+  output logic              FpLoadStoreW,                     // for Sdtrig load data
   input  logic [P.XLEN-1:0] ReadDataW,                        // LSU's read data
   // Hazard unit signals
   input  logic              StallD, StallE, StallM, StallW,   // Stall signals from hazard unit
@@ -110,7 +112,7 @@ module ieu import cvw::*; #(parameter cvw_t P) (
     .FCvtIntE, .ForwardAE, .ForwardBE, .CMOpM, .IFUPrefetchE, .LSUPrefetchM,
     .StallM, .FlushM, .MemRWE, .MemRWM, .CSRReadM, .CSRWriteM, .PrivilegedM, .AtomicM, .Funct3M,
     .FlushDCacheM, .InstrValidM, .InstrValidE, .InstrValidD, .FWriteIntM,
-    .StallW, .FlushW, .RegWriteW, .IntDivW, .ResultSrcW, .MemRWW, .Funct3W, .CMOpW, .InstrValidW, .CSRWriteFenceM, .InvalidateICacheM,
+    .StallW, .FlushW, .RegWriteW, .IntDivW, .ResultSrcW, .MemRWW, .Funct3W, .CMOpW, .InstrValidW, .FpLoadStoreM, .FpLoadStoreW, .CSRWriteFenceM, .InvalidateICacheM,
     .RdW, .RdE, .RdM);
 
   datapath #(P) dp(

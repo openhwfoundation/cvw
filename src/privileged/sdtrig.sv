@@ -42,6 +42,7 @@ module sdtrig  import cvw::*;  #(parameter cvw_t P) (
   input  logic [2:0]        Funct3M,
   input  logic [1:0]        MemRWM,
   input  logic [3:0]        CMOpM,
+  input  logic              FpLoadStoreM,
   // Writeback stage load data matches
   input  logic              InstrValidW,
   input  logic [P.XLEN-1:0] IEUAdrW,
@@ -49,6 +50,7 @@ module sdtrig  import cvw::*;  #(parameter cvw_t P) (
   input  logic [2:0]        Funct3W,
   input  logic [1:0]        MemRWW,
   input  logic [3:0]        CMOpW,
+  input  logic              FpLoadStoreW,
   // breakpoints
   output logic              InstrTriggerM,             // execute or icount
   output logic              ICountTriggerM,            // icount
@@ -86,7 +88,7 @@ module sdtrig  import cvw::*;  #(parameter cvw_t P) (
   trigger #(P) trigger(.clk, .reset, .PrivilegeModeW, .SATP_REGW, .InstrValidM, .InstrValidNotFlushedM,
     .TrapM, .InterruptM, .ExceptionM, .CauseM, .CommittedF,
     .PCM, .IEUAdrM, .WriteDataM, .InstrM, .InstrOrigM, .ReadDataW, .Funct3M, .MemRWM, .CMOpM,
-    .IEUAdrW, .Funct3W, .MemRWW, .CMOpW, .InstrValidW,
+    .IEUAdrW, .Funct3W, .MemRWW, .CMOpW, .InstrValidW, .FpLoadStoreM, .FpLoadStoreW,
     .TDATA1_REGW, .TDATA2_REGW, .TDATA3_REGW, .TCONTROL_REGW, .SCONTEXT_REGW, .MCONTEXT_REGW,
     .MatchM, .SetPendingM, .FireM, .InstrTriggerM, .ICountTriggerM, .DataTriggerM, .WStageTriggerM, .WStageTvalM, .TriggerM);
 

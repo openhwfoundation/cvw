@@ -44,12 +44,14 @@ module privileged import cvw::*; #(parameter cvw_t P) (
   input  logic [2:0]        Funct3M,
   input  logic [1:0]        MemRWM,
   input  logic [3:0]        CMOpM,
+  input  logic              FpLoadStoreM,
   input  logic              InstrValidW,
   input  logic [P.XLEN-1:0] IEUAdrW,
   input  logic [P.LLEN-1:0] ReadDataW,
   input  logic [2:0]        Funct3W,
   input  logic [1:0]        MemRWW,
   input  logic [3:0]        CMOpW,
+  input  logic              FpLoadStoreW,
   // control signals
   input  logic              InstrValidM,                                    // Current instruction is valid (not flushed)
   input  logic              CommittedM, CommittedF,                         // current instruction is using bus; don't interrupt
@@ -178,7 +180,7 @@ module privileged import cvw::*; #(parameter cvw_t P) (
       .PrivilegeModeW, .SATP_REGW, .InstrValidM, .InstrValidNotFlushedM,
       .TrapM, .InterruptM, .ExceptionM, .StallW, .mretM, .NextPrivilegeModeM, .CauseM, .CommittedF,
       .PCM, .IEUAdrM, .WriteDataM, .InstrM, .InstrOrigM, .ReadDataW, .Funct3M, .MemRWM, .CMOpM,
-      .IEUAdrW, .Funct3W, .MemRWW, .CMOpW, .InstrValidW,
+      .IEUAdrW, .Funct3W, .MemRWW, .CMOpW, .InstrValidW, .FpLoadStoreM, .FpLoadStoreW,
       .CSRTReadValM, .IllegalCSRTAccessM, .InstrTriggerM, .ICountTriggerM, .DataTriggerM, .WStageTriggerM, .WStageTvalM, .TriggerM);
   end else begin
     assign CSRTReadValM = '0;
