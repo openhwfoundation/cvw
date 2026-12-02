@@ -40,6 +40,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   output logic [P.XLEN-1:0]        IEUAdrM,                              // Memory stage memory address
   input  logic [P.XLEN-1:0]        WriteDataM,                           // Write data from IEU
   output logic [P.LLEN-1:0]        ReadDataW,                            // Read data to IEU or FPU
+  output logic [P.XLEN-1:0]        IEUAdrW,                              // for Sdtrig load data
   // cpu privilege
   input  logic [1:0]               PrivilegeModeW,                       // Current privilege mode
   input  logic                     BigEndianM,                           // Swap byte order to big endian
@@ -450,6 +451,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   // A performed access whose result was captured while the pipeline was stalled retires from the hold register
   mux2 #(P.LLEN) readdataselmux(ReadDataM, ReadDataHoldM, MemAccessDoneM, ReadDataSelM);
   flopen #(P.LLEN) ReadDataMWReg(clk, ~StallW, ReadDataSelM, ReadDataW);
+  flopen #(P.XLEN) AddressWReg(clk, ~StallW, IEUAdrM, IEUAdrW);
 
   /////////////////////////////////////////////////////////////////////////////////////////////
   // Big Endian Byte Swapper

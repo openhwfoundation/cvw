@@ -55,8 +55,8 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   logic [P.XLEN-1:0]             CSRReadValW, MDUResultW;
   logic [P.XLEN-1:0]             EPCM, TrapVectorM;
   logic [1:0]                    MemRWE;
-  logic [1:0]                    MemRWM;
-  logic                          InstrValidD, InstrValidE, InstrValidM;
+  logic [1:0]                    MemRWM, MemRWW;
+  logic                          InstrValidD, InstrValidE, InstrValidM, InstrValidW;
   logic                          InstrMisalignedFaultM;
   logic                          IllegalBaseInstrD, IllegalFPUInstrD, IllegalIEUFPUInstrD;
   logic                          InstrPageFaultF, LoadPageFaultM, StoreAmoPageFaultM;
@@ -74,7 +74,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   logic                          ENVCFG_ADUE;                     // HPTW A/D Update enable
   logic                          ENVCFG_PBMTE;                    // Page-based memory type enable
   logic [3:0]                    ENVCFG_CBE;                      // Cache Block operation enables
-  logic [3:0]                    CMOpM;                           // 1: cbo.inval; 2: cbo.clean; 4: cbo.flush; 8: cbo.zero
+  logic [3:0]                    CMOpM, CMOpW;                           // 1: cbo.inval; 2: cbo.clean; 4: cbo.flush; 8: cbo.zero
   logic                          IFUPrefetchE, LSUPrefetchM;      // instruction / data prefetch hints
 
   // floating point unit signals
@@ -115,10 +115,10 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   logic                          LSUStallM;
 
   // cpu lsu interface
-  logic [2:0]                    Funct3M;
+  logic [2:0]                    Funct3M, Funct3W;
   logic [P.XLEN-1:0]             IEUAdrE;
   logic [P.XLEN-1:0]             WriteDataM;
-  logic [P.XLEN-1:0]             IEUAdrM;
+  logic [P.XLEN-1:0]             IEUAdrM, IEUAdrW;
   logic [P.XLEN-1:0]             IEUAdrxTvalM;
   logic [P.LLEN-1:0]             ReadDataW;
   logic                          CommittedM;
@@ -197,6 +197,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
     .SquashSCW,  // from LSU
     .MemRWE,     // read/write control goes to LSU
     .MemRWM,     // read/write control goes to LSU
+    .MemRWW, .Funct3W, .CMOpW, .InstrValidW, // for Sdtrig load data
     .AtomicM,    // atomic control goes to LSU
     .WriteDataM, // Write data to LSU
     .Funct3M,    // size and signedness to LSU
@@ -217,7 +218,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
     .MemRWE, .MemRWM, .Funct3M, .Funct7M(InstrM[31:25]), .AtomicM,
     .CommittedM, .DCacheMiss, .DCacheAccess, .SquashSCW,
     .FpLoadStoreM, .FWriteDataM, .IEUAdrE, .IEUAdrM, .WriteDataM,
-    .ReadDataW, .FlushDCacheM, .CMOpM, .LSUPrefetchM,
+    .ReadDataW, .IEUAdrW, .FlushDCacheM, .CMOpM, .LSUPrefetchM,
     // connected to ahb (all stay the same)
     .LSUHADDR, .HRDATA, .LSUHWDATA, .LSUHWSTRB, .LSUHSIZE,
     .LSUHBURST, .LSUHTRANS, .LSUHWRITE, .LSUHREADY,
@@ -294,7 +295,8 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
       .LoadMisalignedFaultM, .StoreAmoMisalignedFaultM,
       .MTimerInt, .MExtInt, .SExtInt, .MSwInt,
       .MTIME_CLINT, .IEUAdrxTvalM, .SetFflagsM,
-      .IEUAdrM, .WriteDataM, .ReadDataW, .Funct3M, .MemRWM,
+      .IEUAdrM, .WriteDataM, .ReadDataW, .Funct3M, .MemRWM, .CMOpM,
+      .IEUAdrW, .Funct3W, .MemRWW, .CMOpW, .InstrValidW,
       .InstrAccessFaultF, .HPTWInstrAccessFaultF(HPTWInstrAccessFaultHeldF), .HPTWInstrPageFaultF(HPTWInstrPageFaultHeldF), .LoadAccessFaultM, .StoreAmoAccessFaultM, .SelHPTW,
       .PrivilegeModeW, .SATP_REGW,
       .STATUS_MXR, .STATUS_SUM, .STATUS_MPRV, .STATUS_MPP, .STATUS_FS,

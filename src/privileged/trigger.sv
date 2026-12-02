@@ -18,25 +18,38 @@
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 module trigger import cvw::*; #(parameter cvw_t P) (
-  input  logic [1:0]                PrivilegeModeW,               // current privilege mode
-  input  logic [P.XLEN-1:0]         SATP_REGW,                    // ASID for textra
+  // privilege and context
+  input  logic [1:0]                PrivilegeModeW,
+  input  logic [P.XLEN-1:0]         SATP_REGW,                    // ASID
+  input  logic [P.XLEN-1:0]         TCONTROL_REGW, SCONTEXT_REGW, MCONTEXT_REGW,
+  // trigger CSRs
+  input  var logic [P.XLEN-1:0]     TDATA1_REGW[P.NUM_TRIGGERS],
+  input  var logic [P.XLEN-1:0]     TDATA2_REGW[P.NUM_TRIGGERS],
+  input  var logic [P.XLEN-1:0]     TDATA3_REGW[P.NUM_TRIGGERS],
+  // traps
   input  logic                      InstrValidM, InstrValidNotFlushedM,
   input  logic                      TrapM, InterruptM, ExceptionM,
-  input  logic [4:0]                CauseM,                       // trap cause for itrigger/etrigger
-  input  logic                      CommittedF,                   // fetch on bus; no etrigger
-  input  logic [P.XLEN-1:0]         PCM, IEUAdrM, WriteDataM,     // mcontrol6 match values
-  input  logic [31:0]               InstrM, InstrOrigM,           // decompressed and original instruction
-  input  logic [P.LLEN-1:0]         ReadDataW,                    // load data
-  input  logic [2:0]                Funct3M,                      // load/store size
-  input  logic [1:0]                MemRWM,                       // load (10), store (01) or AMO (11)
-  input  var logic [P.XLEN-1:0]     TDATA1_REGW[P.NUM_TRIGGERS],  // trigger type and config
-  input  var logic [P.XLEN-1:0]     TDATA2_REGW[P.NUM_TRIGGERS],  // match value
-  input  var logic [P.XLEN-1:0]     TDATA3_REGW[P.NUM_TRIGGERS],  // textra
-  input  logic [P.XLEN-1:0]         TCONTROL_REGW, SCONTEXT_REGW, MCONTEXT_REGW,
-  output logic [P.NUM_TRIGGERS-1:0] MatchM, SetPendingM, FireM,   // per-trigger match, icount pending, fire
-  output logic                      InstrTriggerM,                // instruction breakpoint: mcontrol6 execute or icount
-  output logic                      DataTriggerM,                 // load/store breakpoint, and no instruction breakpoint
-  output logic                      TriggerM                      // either breakpoint: squash the access
+  input  logic [4:0]                CauseM,
+  input  logic                      CommittedF,
+  // Memory stage matches
+  input  logic [P.XLEN-1:0]         PCM, IEUAdrM, WriteDataM,
+  input  logic [31:0]               InstrM, InstrOrigM,
+  input  logic [2:0]                Funct3M,
+  input  logic [1:0]                MemRWM,
+  input  logic [3:0]                CMOpM,
+  // Writeback stage load data matches
+  input  logic                      InstrValidW,
+  input  logic [P.XLEN-1:0]         IEUAdrW,
+  input  logic [P.LLEN-1:0]         ReadDataW,
+  input  logic [2:0]                Funct3W,
+  input  logic [1:0]                MemRWW,
+  input  logic [3:0]                CMOpW,
+  // outputs
+  output logic [P.NUM_TRIGGERS-1:0] MatchM, SetPendingM, FireM,
+  output logic                      InstrTriggerM,                // execute or icount
+  output logic                      ICountTriggerM,               // icount
+  output logic                      DataTriggerM,                 // load/store
+  output logic                      TriggerM                      // any breakpoint
 );
 
   ///////////////////////////////////////////
@@ -72,6 +85,12 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   logic [P.NUM_TRIGGERS-1:0] select, execute, store, load, chain, rawmatch, matchen, sizematch, valmatch;
   logic [P.NUM_TRIGGERS-1:0] matcheq, matchnapot, matchge, matchmasklow, matchmaskhigh;
   logic [P.NUM_TRIGGERS-1:0] mcontrol6match;
+  logic [P.NUM_TRIGGERS-1:0] WStageTrigger;         // trigger matches the instruction in W
+  logic [P.XLEN-1:0]         TrigIEUAdr[P.NUM_TRIGGERS];
+  logic [1:0]                TrigMemRW[P.NUM_TRIGGERS];
+  logic [2:0]                TrigFunct3[P.NUM_TRIGGERS];
+  logic [3:0]                TrigCMOp[P.NUM_TRIGGERS];
+  logic [P.NUM_TRIGGERS-1:0] TrigInstrValid;
 
   // trigger match
   logic [P.NUM_TRIGGERS-1:0] TypeMatchM;
@@ -177,30 +196,39 @@ module trigger import cvw::*; #(parameter cvw_t P) (
       load[i] = TDATA1_REGW[i][0];
       chain[i] = (TypeM[i] == MCONTROL6_TYPE) & TDATA1_REGW[i][11];
 
+      // load data matches use W stage
+      WStageTrigger[i]   = ({select[i], execute[i], store[i], load[i]} == 4'b1001);
+      TrigMemRW[i]       = WStageTrigger[i] ? MemRWW      : MemRWM;
+      TrigFunct3[i]      = WStageTrigger[i] ? Funct3W     : Funct3M;
+      TrigCMOp[i]        = WStageTrigger[i] ? CMOpW       : CMOpM;
+      TrigIEUAdr[i]      = WStageTrigger[i] ? IEUAdrW     : IEUAdrM;
+      TrigInstrValid[i]  = WStageTrigger[i] ? InstrValidW : InstrValidM;
+
       // Match enable
-      matchen[i] = InstrValidM & (execute[i] | (store[i] & MemRWM[0]) | (load[i] & MemRWM[1]));
+      // TODO MemRWM = 11 For AMO
+      matchen[i] = TrigInstrValid[i] & (execute[i] | (store[i] & (TrigMemRW[i][0] | (|TrigCMOp[i] & ~select[i]))) | (load[i] & TrigMemRW[i][1])); // CBOs match as stores, address only
 
       // Match value
       casez ({select[i], execute[i], store[i], load[i]})
         4'b01??: matchval[i] = PCM;        // Execute Address
-        4'b001?: matchval[i] = IEUAdrM;    // Store address
-        4'b0001: matchval[i] = IEUAdrM;    // LoadAddress
+        4'b001?: matchval[i] = TrigIEUAdr[i]; // Store address
+        4'b0001: matchval[i] = TrigIEUAdr[i]; // LoadAddress
         4'b11??: matchval[i] = {{(P.XLEN-32){1'b0}}, InstrOrigM}; // Instruction, as encoded (16 or 32 bits)
         4'b101?: matchval[i] = WriteDataM; // Store Data
-        4'b1001: matchval[i] = ReadDataW[P.XLEN-1:0]; // Load Data; TODO only available in Writeback
+        4'b1001: matchval[i] = ReadDataW[P.XLEN-1:0]; // Load Data
         default: matchval[i] = '0; // no type selected
       endcase
 
       // Access size
       if (execute[i]) sizeval[i] = (InstrOrigM[1:0] != 2'b11) ? 3'd2 : 3'd3; // 16-bit compressed or 32-bit instruction
-      else if (load[i] | store[i])
-        case (Funct3M[1:0]) // TODO 6 for 128-bit FP quad accesses
+      else if ((load[i] | store[i]) & ~|TrigCMOp[i])
+        case (TrigFunct3[i][1:0]) // TODO 6 for 128-bit FP quad accesses
           2'b00:   sizeval[i] = 3'd1; // 8 bits
           2'b01:   sizeval[i] = 3'd2; // 16 bits
           2'b10:   sizeval[i] = 3'd3; // 32 bits
           default: sizeval[i] = 3'd5; // 64 bits
         endcase
-      else sizeval[i] = 3'b0;
+      else sizeval[i] = 3'b0; // CBOs have no size
       sizematch[i] = (size[i] == 0) | (size[i] == sizeval[i]); // size matches or "any" is selected
 
       // Data mask
@@ -298,6 +326,7 @@ module trigger import cvw::*; #(parameter cvw_t P) (
 
   // Breakpoint
   assign InstrTriggerM = |(MControl6FireM & execute | ICountFireM);
+  assign ICountTriggerM = |ICountFireM;
   assign DataTriggerM  = |(MControl6FireM & ~execute) & ~InstrTriggerM;
   assign TriggerM      = InstrTriggerM | DataTriggerM;
 

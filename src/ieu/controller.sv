@@ -73,6 +73,10 @@ module controller import cvw::*; #(parameter cvw_t P) (
   input  logic        StallW, FlushW,          // Stall, flush Writeback stage
   output logic        RegWriteW, IntDivW,      // Instruction writes a register, is an integer divide
   output logic [2:0]  ResultSrcW,              // Select source of result to write back to register file
+  output logic [1:0]  MemRWW,                  // for Sdtrig load data
+  output logic [2:0]  Funct3W,                 // for Sdtrig load data
+  output logic [3:0]  CMOpW,                   // for Sdtrig load data
+  output logic        InstrValidW,             // for Sdtrig load data
   // Stall during CSRs
   output logic        CSRWriteFenceM,          // CSR write or fence instruction; needs to flush the following instructions
   output logic [4:0]  RdE, RdM,                // Pipelined destination registers
@@ -447,9 +451,9 @@ module controller import cvw::*; #(parameter cvw_t P) (
   flopenrc #(5)  RdMReg(clk, reset, FlushM, ~StallM, RdE, RdM);
 
   // Writeback stage pipeline control register
-  flopenrc #(5) controlregW(clk, reset, FlushW, ~StallW,
-                            {RegWriteM, ResultSrcM, IntDivM},
-                            {RegWriteW, ResultSrcW, IntDivW});
+  flopenrc #(15) controlregW(clk, reset, FlushW, ~StallW,
+                            {RegWriteM, ResultSrcM, IntDivM, MemRWM, Funct3M, CMOpM, InstrValidM},
+                            {RegWriteW, ResultSrcW, IntDivW, MemRWW, Funct3W, CMOpW, InstrValidW});
   flopenrc #(5) RdWReg(clk, reset, FlushW, ~StallW, RdM, RdW);
 
   // Flush F, D, and E stages on a CSR write or Fence.I or SFence.VMA

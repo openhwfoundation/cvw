@@ -39,10 +39,17 @@ module privileged import cvw::*; #(parameter cvw_t P) (
   input  logic [P.XLEN-1:0] IEUAdrxTvalM,                                   // address from IEU
   input  logic [P.XLEN-1:0] PCM,                                            // program counter
   input  logic [P.XLEN-1:0] PCSpillM,                                       // program counter
-  input  logic [P.XLEN-1:0] IEUAdrM, WriteDataM,                            // load/store address and store data for trigger matches
-  input  logic [P.LLEN-1:0] ReadDataW,                                      // load data for trigger matches
-  input  logic [2:0]        Funct3M,                                        // load/store size for trigger matches
-  input  logic [1:0]        MemRWM,                                         // load or store, for trigger matches
+  // Sdtrig matches
+  input  logic [P.XLEN-1:0] IEUAdrM, WriteDataM,
+  input  logic [2:0]        Funct3M,
+  input  logic [1:0]        MemRWM,
+  input  logic [3:0]        CMOpM,
+  input  logic              InstrValidW,
+  input  logic [P.XLEN-1:0] IEUAdrW,
+  input  logic [P.LLEN-1:0] ReadDataW,
+  input  logic [2:0]        Funct3W,
+  input  logic [1:0]        MemRWW,
+  input  logic [3:0]        CMOpW,
   // control signals
   input  logic              InstrValidM,                                    // Current instruction is valid (not flushed)
   input  logic              CommittedM, CommittedF,                         // current instruction is using bus; don't interrupt
@@ -133,7 +140,7 @@ module privileged import cvw::*; #(parameter cvw_t P) (
   logic                     InstrValidNotFlushedM;                          // instruction retires or traps
   logic [P.XLEN-1:0]        CSRTReadValM;                                   // Sdtrig CSR read value
   logic                     IllegalCSRTAccessM;                             // not an Sdtrig CSR
-  logic                     InstrTriggerM, DataTriggerM;                    // trigger breakpoints
+  logic                     InstrTriggerM, ICountTriggerM, DataTriggerM;    // trigger breakpoints
 
   // track the current privilege level
   privmode #(P) privmode(.clk, .reset, .StallW, .TrapM, .mretM, .sretM, .DelegateM,
@@ -162,19 +169,20 @@ module privileged import cvw::*; #(parameter cvw_t P) (
     .SetFflagsM, .FRM_REGW, .ENVCFG_CBE, .ENVCFG_PBMTE, .ENVCFG_ADUE,
     .EPCM, .TrapVectorM,
     .CSRReadValW, .IllegalCSRAccessM, .BigEndianM,
-    .CSRMWriteM, .CSRSWriteM, .CSRAdrM, .CSRWriteValM, .InstrValidNotFlushedM, .CSRTReadValM, .IllegalCSRTAccessM, .DataTriggerM);
+    .CSRMWriteM, .CSRSWriteM, .CSRAdrM, .CSRWriteValM, .InstrValidNotFlushedM, .CSRTReadValM, .IllegalCSRTAccessM, .ICountTriggerM, .DataTriggerM);
 
   // Sdtrig debug triggers
   if (P.SDTRIG_SUPPORTED) begin : sdtrig
     sdtrig #(P) sdtrig(.clk, .reset, .CSRSWriteM, .CSRMWriteM, .CSRAdrM, .CSRWriteValM,
       .PrivilegeModeW, .SATP_REGW, .InstrValidM, .InstrValidNotFlushedM,
       .TrapM, .InterruptM, .ExceptionM, .StallW, .mretM, .NextPrivilegeModeM, .CauseM, .CommittedF,
-      .PCM, .IEUAdrM, .WriteDataM, .InstrM, .InstrOrigM, .ReadDataW, .Funct3M, .MemRWM,
-      .CSRTReadValM, .IllegalCSRTAccessM, .InstrTriggerM, .DataTriggerM, .TriggerM);
+      .PCM, .IEUAdrM, .WriteDataM, .InstrM, .InstrOrigM, .ReadDataW, .Funct3M, .MemRWM, .CMOpM,
+      .IEUAdrW, .Funct3W, .MemRWW, .CMOpW, .InstrValidW,
+      .CSRTReadValM, .IllegalCSRTAccessM, .InstrTriggerM, .ICountTriggerM, .DataTriggerM, .TriggerM);
   end else begin
     assign CSRTReadValM = '0;
     assign IllegalCSRTAccessM = 1'b1;
-    assign {InstrTriggerM, DataTriggerM, TriggerM} = '0;
+    assign {InstrTriggerM, ICountTriggerM, DataTriggerM, TriggerM} = '0;
   end
 
   // pipeline early-arriving trap sources
