@@ -25,6 +25,7 @@ module pmachecker import cvw::*; #(parameter cvw_t P) (
   input  logic                 ExecuteAccessF, // Execute access
   input  logic                 WriteAccessM,   // Write access
   input  logic                 ReadAccessM,    // Read access
+  input  logic                 HLVXInstrM,     // HLVX read: the region must also be executable
   input  logic [1:0]           PBMemoryType,   // PBMT field of PTE during TLB hit, or 00 otherwise
   output logic                 Cacheable, Idempotent, SelTIM,
   output logic                 PMAInstrAccessFaultF,
@@ -40,9 +41,14 @@ module pmachecker import cvw::*; #(parameter cvw_t P) (
   logic                        AtomicAllowed;
   logic                        CacheableRegion, IdempotentRegion;
   logic                        SelExtIO, SelExtMem;
+  logic                        HLVXM;
 
   // Determine what type of access is being made
-  assign AccessRW  = ReadAccessM | WriteAccessM; // exclusion-tag: pma-access-rw
+  // HLVX needs execute as well as read permission, so it selects only the regions a fetch could
+  // HLVXInstrM is already 0 without H, but it arrives through pipeline flops; P.H_SUPPORTED folds the
+  // HLVX terms away at elaboration so non-H configs get no unreachable code-coverage rows
+  assign HLVXM     = P.H_SUPPORTED & HLVXInstrM;
+  assign AccessRW  = ReadAccessM & ~HLVXM | WriteAccessM; // exclusion-tag: pma-access-rw
   assign AccessRWXC = ReadAccessM | WriteAccessM | ExecuteAccessF | (|CMOpM);
   assign AccessRX  = ReadAccessM | ExecuteAccessF; // exclusion-tag: pma-access-rx
 
@@ -71,8 +77,8 @@ module pmachecker import cvw::*; #(parameter cvw_t P) (
   assign SelTIM = SelRegions[1] | SelRegions[2]; // exclusion-tag: unused-tim
 
   // Detect access faults.  An address outside the physical address space selects no region.
-  // A fetch from the I/O window faults, so the IFU never reads it, not even on a wrong path.
-  assign PMAAccessFault          = (SelRegions[0] | PAOutOfRange) & AccessRWXC | AtomicAccessM & ~AtomicAllowed | ExecuteAccessF & SelExtIO; // exclusion-tag: pma-access-fault
+  // A fetch from the I/O window faults, so the IFU never reads it, not even on a wrong path.  So does an HLVX.
+  assign PMAAccessFault          = (SelRegions[0] | PAOutOfRange) & AccessRWXC | AtomicAccessM & ~AtomicAllowed | (ExecuteAccessF | HLVXM) & SelExtIO; // exclusion-tag: pma-access-fault
   assign PMAInstrAccessFaultF    = ExecuteAccessF & PMAAccessFault; // exclusion-tag: pma-instr-fault
   // An uncached access is a single bus transfer, so an access wider than the bus (fld/fsd on RV32, flq/fsq) may
   // access only cacheable memory: not an I/O region, a TIM, or a Svpbmt NC or IO page
