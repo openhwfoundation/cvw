@@ -132,7 +132,7 @@ module ifu import cvw::*; #(parameter cvw_t P) (
   logic [P.PA_BITS-1:0]        PCPF;                                     // Physical address after address translation
   logic [P.XLEN+1:0]           PCFExt;
 
-  logic [31:0]                 IROMInstrF;                               // Instruction from the IROM
+  logic [FETCHWIDTH-1:0]       IROMInstrF;                               // Instruction from the IROM (a 64-bit window when superscalar)
   logic [FETCHWIDTH-1:0]       ICacheInstrF;                             // Two instruction slots from the I$: [31:0] at PCSpillF, [63:32] the next 32 bits
   logic [FETCHWIDTH-1:0]       FetchDataF;                               // Fetch window from the IROM, I$, or bus: [31:0] instr at PCSpillF, [63:32] next 32 bits
   logic [31:0]                 InstrRawF;                                // First fetched instruction (slot 0) from the IROM, I$, or bus
@@ -417,19 +417,27 @@ module ifu import cvw::*; #(parameter cvw_t P) (
 
   // Slot 0 is always complete (the spill logic fetches a second line when it straddles one).
   // Slot 1 has no spill yet, so it is only valid when it comes from the I$ and lies entirely within
-  // the current cache line; past the end of the line the window is zero-padded.  Uncached, IROM, and
-  // spill fetches deliver a single instruction.
-  if (P.ICACHE_SUPPORTED & P.SUPERSCALAR_SUPPORTED) begin : instr1valid
+  // the current cache line (past the end of the line the window is zero-padded), or from the four-bank
+  // IROM (irom.sv) and lies entirely below the top of the IROM, where the window wraps to row 0.
+  // Uncached and spill fetches deliver a single instruction.
+  logic Instr1ValidICacheF, Instr1ValidIROMF;
+  if (P.ICACHE_SUPPORTED & P.SUPERSCALAR_SUPPORTED) begin : instr1validicache
     localparam LINEBYTES = P.ICACHE_LINELENINBITS/8;
     localparam OFFSETLEN = $clog2(LINEBYTES);
     logic [OFFSETLEN:0] Instr1OffsetF;                                    // Byte offset of slot 1 within the line
     logic [OFFSETLEN:0] Instr1EndF;                                       // Byte offset just past the end of slot 1
     assign Instr1OffsetF = {1'b0, PCF[OFFSETLEN-1:0]} + (CompressedF ? 'd2 : 'd4);
     assign Instr1EndF    = Instr1OffsetF + (Compressed1F ? 'd2 : 'd4);
-    assign Instr1ValidF  = CacheableF & ~SelIROM & ~SelSpillF & (Instr1EndF <= LINEBYTES[OFFSETLEN:0]);
-  end else begin : instr1valid
-    assign Instr1ValidF = 1'b0;
-  end
+    assign Instr1ValidICacheF = CacheableF & ~SelIROM & ~SelSpillF & (Instr1EndF <= LINEBYTES[OFFSETLEN:0]);
+  end else assign Instr1ValidICacheF = 1'b0;
+  if (P.IROM_SUPPORTED & P.ZCA_SUPPORTED & P.SUPERSCALAR_SUPPORTED) begin : instr1validirom
+    localparam IROMBYTES = P.IROM_RANGE[P.PA_BITS-1:0] + 1;
+    localparam IROMBITS  = $clog2(IROMBYTES);
+    logic [IROMBITS:0] Instr1EndIROMF;                                    // Byte offset in the IROM just past slot 1
+    assign Instr1EndIROMF   = {1'b0, PCF[IROMBITS-1:0]} + (CompressedF ? 'd2 : 'd4) + (Compressed1F ? 'd2 : 'd4);
+    assign Instr1ValidIROMF = SelIROM & ~SelSpillF & (Instr1EndIROMF <= IROMBYTES[IROMBITS:0]);
+  end else assign Instr1ValidIROMF = 1'b0;
+  assign Instr1ValidF = Instr1ValidICacheF | Instr1ValidIROMF;
 
   // Decide in Fetch whether both slots may issue together.  This has to happen here rather than in
   // Decode because the PC advance below depends on it: a bundle of two advances the PC by both
