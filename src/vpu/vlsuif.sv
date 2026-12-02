@@ -79,7 +79,7 @@ module vlsuif import cvw::*;  #(parameter cvw_t P)
   localparam OFFSETBITS = $clog2(P.VPU_BLEN/8);                          // byte within a beat
   logic                         FSMReadyD, CaptureD, BeatIncrD;
   logic [BEATSELBITS-1:0]       ReadBankD;                        // bank holding the beat Execute takes next
-  logic [BEATBITLEN-1:0]        BeatE, BeatM;
+  logic [BEATBITLEN-1:0]        BeatD,BeatE, BeatM;
   logic [OFFSETBITS-1:0]        BeatCountE, BeatCountM, BeatCountW; // element within the beat
   logic                         ExecutionUnitResultValidE, BeatValidE;
   logic                         ElementModeE;
@@ -88,7 +88,7 @@ module vlsuif import cvw::*;  #(parameter cvw_t P)
   // one beat per VRF bank (VPU_BANKS beats per register), one cycle per element in element mode
   vlsufsm #(P, BEATBITLEN) vlsufsm(.clk, .reset, .VectorFlushE, .LocalStallE(VectorStallE),
                        .ControllerValidD(ValidD), .ElementModeE, .EEWE, .ExecutionUnitReadyD(FSMReadyD), .CaptureD,
-                       .BeatE, .BeatCountE, .BeatIncrD, .ExecutionUnitResultValidE, .BeatValidE);
+                       .BeatD, .BeatE, .BeatCountE, .BeatIncrD, .ExecutionUnitResultValidE, .BeatValidE);
 
   // take one beat from the stream each time Execute moves to a new beat
   // not cleared by flush
@@ -96,7 +96,7 @@ module vlsuif import cvw::*;  #(parameter cvw_t P)
   // *** a beat in element mode outlasts its cycle in the stream, so later beats of vs3 are lost. Only the beats after the
   //     partial beat lose their data, which is fine while vl alone limits a store (those beats are empty); masked stores
   //     and vstart > 0 need the whole register buffered.
-  assign ReadBankD = CaptureD ? '0 : BeatE[BEATSELBITS-1:0] + 1'b1;
+  assign ReadBankD = CaptureD ? '0 : BeatD[BEATSELBITS-1:0];
   //flopenr #(P.VPU_INT_BLEN) VRD1EReg(clk, reset, ~VectorStallE, VRD1D[ReadBankD], VRD1E);
   //flopenr #(P.VPU_INT_BLEN) VRD2EReg(clk, reset, ~VectorStallE, VRD2D[ReadBankD], VRD2E);
   flopenr #(P.VPU_BLEN) VRD3EReg(clk, reset, ~VectorStallE & (CaptureD | BeatIncrD), VRD3D[ReadBankD], VS3E);

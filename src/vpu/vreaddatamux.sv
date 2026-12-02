@@ -36,6 +36,8 @@ module vreaddatamux import cvw::*;  #(parameter cvw_t P) (
   output logic [P.VPU_BLEN-1:0]   VResultW       // element copied into every element position of the beat
 );
 
+  // NOTE: This is AI generated RTL. I have to work on the subword
+
   localparam BYTES      = P.VPU_BLEN/8;
   localparam OFFSETBITS = $clog2(BYTES);
 

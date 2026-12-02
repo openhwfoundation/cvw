@@ -40,7 +40,7 @@ module vlsufsm import cvw::*;  #(parameter     cvw_t P,
    input logic [2:0]             EEWE,                       // log2(element bytes)
    output logic                  ExecutionUnitReadyD,
    output logic                  CaptureD,                   // EU takes the micro-op in Decode
-   output logic [BEATBITLEN-1:0] BeatE,
+   output logic [BEATBITLEN-1:0] BeatD, BeatE,
    output logic [$clog2(P.VPU_BLEN/8)-1:0] BeatCountE,       // element within the beat, 0 outside element mode
    output logic                  BeatIncrD,                  // Execute moves to the next beat
    output logic                  ExecutionUnitResultValidE,
@@ -65,7 +65,8 @@ module vlsufsm import cvw::*;  #(parameter     cvw_t P,
 
   assign BeatResetD = (ExecutionUnitReadyD & ~LocalStallE) | reset;
 
-  counter #(BEATBITLEN) beatcounter(clk, BeatResetD, BeatIncrD, BeatE);
+  flopenr #(BEATBITLEN) beatreg(clk, BeatResetD, ~LocalStallE, BeatD, BeatE);
+  assign BeatD = BeatResetD ? '0 : BeatE + BeatIncrD;
 
   // element counter restarts at every beat, so it is 0 for full and empty beats (no data shift)
   assign LastElementE  = BeatCountE == OFFSETBITS'((P.VPU_BLEN/8 >> EEWE) - 1);
