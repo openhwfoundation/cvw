@@ -76,6 +76,7 @@ module pmpchecker import cvw::*; #(parameter cvw_t P) (
 
   assign PMPInstrAccessFaultF     = EnforcePMP & ExecuteAccessF & ~MatchingX;
   assign PMPStoreAmoAccessFaultM  = (EnforcePMP & WriteAccessM & ~MatchingW) | PMPCMOAccessFault; // exclusion-tag: immu-pmpstoreamoaccessfault
-  // HLVX also needs execute permission (H spec: the PMAs must grant both execute and read)
+  // HLVX also needs execute permission (H spec: the PMAs must grant both execute and read).
+  // P.H_SUPPORTED folds the HLVX term away in non-H configs (see pmachecker)
   assign PMPLoadAccessFaultM      = EnforcePMP & ReadAccessM & ~WriteAccessM & (~MatchingR | P.H_SUPPORTED & HLVXInstrM & ~MatchingX);
 endmodule

@@ -412,7 +412,8 @@ module csr import cvw::*; #(parameter cvw_t P) (
 
   // SATP Mux
   if (P.H_SUPPORTED) begin: satp_mux
-      mux2 #(P.XLEN) satpmux(SATP_REGW_INT, VSATP_REGW, DataVirtModeW, SATP_REGW); // vsatp for V=1 and MPRV with MPV
+      // Select vsatp when the effective virtualization mode for data accesses is V=1
+      mux2 #(P.XLEN) satpmux(SATP_REGW_INT, VSATP_REGW, DataVirtModeW, SATP_REGW);
   end else begin: satp_nomux
       assign SATP_REGW = SATP_REGW_INT;
   end

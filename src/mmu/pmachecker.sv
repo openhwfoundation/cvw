@@ -45,6 +45,8 @@ module pmachecker import cvw::*; #(parameter cvw_t P) (
 
   // Determine what type of access is being made
   // HLVX needs execute as well as read permission, so it selects only the regions a fetch could
+  // HLVXInstrM is already 0 without H, but it arrives through pipeline flops; P.H_SUPPORTED folds the
+  // HLVX terms away at elaboration so non-H configs get no unreachable code-coverage rows
   assign HLVXM     = P.H_SUPPORTED & HLVXInstrM;
   assign AccessRW  = ReadAccessM & ~HLVXM | WriteAccessM; // exclusion-tag: pma-access-rw
   assign AccessRWXC = ReadAccessM | WriteAccessM | ExecuteAccessF | (|CMOpM);
