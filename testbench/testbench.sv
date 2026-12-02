@@ -790,7 +790,6 @@ module testbench;
     integer LateBr = 0, LateBrWrong = 0;   // branches resolved in Memory, and how many fetch got wrong
     integer Slot1Late = 0;                      // bundles whose slot 1 executed on the late ALU
     integer Fused = 0, Unfused = 0;         // indexed-load fusions retired / replayed unfused after a fault
-    integer FusedBr = 0;                    // ALU op + branch fusions leaving Execute
     integer Slot1LateUse = 0;                   // cycles stalled because a late slot 1's result was not ready
     integer Slot0BlockUnrec = 0;                // ... solely because SLOT 0's encoding is not in instrfields
     integer Slot1BlockUnrec = 0;                // ... solely because SLOT 1's is
@@ -890,7 +889,6 @@ module testbench;
         // A replay flushes Memory itself, so it is counted without the ~FlushM qualifier.
         if (dut.core.FuseM & ~dut.core.StallM & dut.core.Slot1ReplayM)              Unfused <= Unfused + 1;
         else if (dut.core.FuseM & ~dut.core.StallM & ~dut.core.FlushM)          Fused   <= Fused + 1;
-        if ((dut.core.ieu.Slot1FuseBrAE | dut.core.ieu.Slot1FuseBrBE) & ~dut.core.StallE) FusedBr <= FusedBr + 1;
         if (dut.core.ieu.Slot1MduM & dut.core.ifu.Issue1M & ~dut.core.StallM & ~dut.core.FlushM) begin
           if (dut.core.ieu.MDUFunct3M[2]) Slot1Div <= Slot1Div + 1;
           else                            Slot1Mul <= Slot1Mul + 1;
@@ -1056,7 +1054,7 @@ module testbench;
       $display("late branch: resolved in Memory=%0d, of which fetch went the wrong way=%0d", LateBr, LateBrWrong);
       $display("late ALU: slot1 late=%0d | lateuse1 stalls=%0d | dependency still refused: same rd=%0d (only cause %0d) slot0 not ALU=%0d slot1 not late op=%0d (dependent load after ALU op=%0d)",
                Slot1Late, Slot1LateUse, DepSameRd, DepSameRdOnly, DepSlot0Late, DepSlot1Op, DepSlot1Load);
-      $display("fusion: indexed loads fused=%0d, replayed unfused after a fault=%0d | ALU+branch fused=%0d", Fused, Unfused, FusedBr);
+      $display("fusion: indexed loads fused=%0d, replayed unfused after a fault=%0d", Fused, Unfused);
       if (P.ZICSR_SUPPORTED)
         $display("minstret check: committed=%0d minstret=%0d %s", Committed,
                  dut.core.priv.priv.csr.counters.HPMCOUNTER_REGW[2],

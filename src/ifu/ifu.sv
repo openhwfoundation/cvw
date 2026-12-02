@@ -60,8 +60,6 @@ module ifu import cvw::*; #(parameter cvw_t P) (
   output logic                     LateA1D, LateB1D,                         // Slot 1's rs1 / rs2 is slot 0's rd (late ALU bypass)
   output logic                     LateOK1D,                                 // Slot 1 is an operation the late ALU implements
   output logic                     Fuse1D,                                   // The pair is fused into one indexed load (issue.sv)
-  output logic                     FuseBr1D,                                 // The pair is fused into one ALU op + branch (issue.sv)
-  output logic                     FuseBrAdd1D,                              // ... and slot 0 is an add (else a logic op)
   output logic                     FuseAdr1D,                                // The pair is fused into one add + load/store at the sum (issue.sv)
   output logic                     FuseSt1D,                                 // The pair is fused into one ALU op + store of its result (issue.sv)
   output logic                     Issue1M, Issue1W,                         // ... and in Memory / Writeback, where it commits
@@ -161,8 +159,6 @@ module ifu import cvw::*; #(parameter cvw_t P) (
   logic                        LateA1F, LateB1F;                         // ... and which of slot 1's operands are slot 0's result
   logic                        LateOK1F;                                 // ... and whether slot 1 could run on the late ALU
   logic                        Fuse1F;                                   // ... and whether the pair fuses into one indexed load
-  logic                        FuseBr1F;                                 // ... or into one ALU op + branch
-  logic                        FuseBrAdd1F;                              // ... whose slot 0 is an add
   logic                        FuseAdr1F;                                // ... or into one add + load/store at the sum
   logic                        FuseSt1F;                                 // ... or into one ALU op + store of its result
   logic                        Kill1E;                                   // Slot 1 issued but must not commit
@@ -451,9 +447,9 @@ module ifu import cvw::*; #(parameter cvw_t P) (
       if (Slow0D)                LoadRdD = InstrD[11:7];
       else if (Issue1D & Slow1D) LoadRdD = Instr1D[11:7];
       else                       LoadRdD = 5'b0;
-    issue #(P) issue(.Slot0InstrF(InstrRawF), .Slot1InstrF(Instr1RawF), .Instr1ValidF, .BPPCSrcF, .LoadRdD, .Slot1IssueF(Issue1F), .Slot1LateAF(LateA1F), .Slot1LateBF(LateB1F), .LateOK1F, .Slot1FuseF(Fuse1F), .Slot1FuseBrF(FuseBr1F), .Slot1FuseBrAddF(FuseBrAdd1F), .Slot1FuseAdrF(FuseAdr1F), .Slot1FuseStF(FuseSt1F));
+    issue #(P) issue(.Slot0InstrF(InstrRawF), .Slot1InstrF(Instr1RawF), .Instr1ValidF, .BPPCSrcF, .LoadRdD, .Slot1IssueF(Issue1F), .Slot1LateAF(LateA1F), .Slot1LateBF(LateB1F), .LateOK1F, .Slot1FuseF(Fuse1F), .Slot1FuseAdrF(FuseAdr1F), .Slot1FuseStF(FuseSt1F));
   end else begin : singleissue
-    assign {Issue1F, LateA1F, LateB1F, LateOK1F, Fuse1F, FuseBr1F, FuseBrAdd1F, FuseAdr1F, FuseSt1F} = '0;
+    assign {Issue1F, LateA1F, LateB1F, LateOK1F, Fuse1F, FuseAdr1F, FuseSt1F} = '0;
   end
 
   assign IFUCacheBusStallF = ICacheStallF | BusStall;
@@ -472,11 +468,11 @@ module ifu import cvw::*; #(parameter cvw_t P) (
     flopenrc #(P.XLEN) Instr1PCDReg(clk, reset, FlushD, ~StallD, PCPlus2or4F, Instr1PCD);
     flopenrc #(1)      Instr1ValidDReg(clk, reset, FlushD, ~StallD, Instr1ValidF, Instr1ValidD);
     flopenrc #(1)      Issue1DReg(clk, reset, FlushD, ~StallD, Issue1F, Issue1D);
-    flopenrc #(8)      Late1DReg(clk, reset, FlushD, ~StallD, {LateA1F, LateB1F, LateOK1F, Fuse1F, FuseBr1F, FuseBrAdd1F, FuseAdr1F, FuseSt1F}, {LateA1D, LateB1D, LateOK1D, Fuse1D, FuseBr1D, FuseBrAdd1D, FuseAdr1D, FuseSt1D});
+    flopenrc #(6)      Late1DReg(clk, reset, FlushD, ~StallD, {LateA1F, LateB1F, LateOK1F, Fuse1F, FuseAdr1F, FuseSt1F}, {LateA1D, LateB1D, LateOK1D, Fuse1D, FuseAdr1D, FuseSt1D});
   end else begin : noslot1fd
     assign Instr1RawD = '0;
     assign Instr1PCD  = '0;
-    assign {Instr1ValidD, Issue1D, LateA1D, LateB1D, LateOK1D, Fuse1D, FuseBr1D, FuseBrAdd1D, FuseAdr1D, FuseSt1D} = '0;
+    assign {Instr1ValidD, Issue1D, LateA1D, LateB1D, LateOK1D, Fuse1D, FuseAdr1D, FuseSt1D} = '0;
   end
   // Which way fetch went after slot 0: a late branch (ieu.sv) keeps that direction until Memory checks it.
   if (P.LATE_ALU_SUPPORTED) begin : predtaken
