@@ -53,6 +53,8 @@ module sdtrig  import cvw::*;  #(parameter cvw_t P) (
   output logic              InstrTriggerM,             // execute or icount
   output logic              ICountTriggerM,            // icount
   output logic              DataTriggerM,              // load/store
+  output logic              WStageTriggerM,            // load data
+  output logic [P.XLEN-1:0] WStageTvalM,               // load data xtval
   output logic              TriggerM                   // any breakpoint
 );
 
@@ -81,11 +83,11 @@ module sdtrig  import cvw::*;  #(parameter cvw_t P) (
   // Trigger match
   ///////////////////////////////////////////
 
-  trigger #(P) trigger(.PrivilegeModeW, .SATP_REGW, .InstrValidM, .InstrValidNotFlushedM,
+  trigger #(P) trigger(.clk, .reset, .PrivilegeModeW, .SATP_REGW, .InstrValidM, .InstrValidNotFlushedM,
     .TrapM, .InterruptM, .ExceptionM, .CauseM, .CommittedF,
     .PCM, .IEUAdrM, .WriteDataM, .InstrM, .InstrOrigM, .ReadDataW, .Funct3M, .MemRWM, .CMOpM,
     .IEUAdrW, .Funct3W, .MemRWW, .CMOpW, .InstrValidW,
     .TDATA1_REGW, .TDATA2_REGW, .TDATA3_REGW, .TCONTROL_REGW, .SCONTEXT_REGW, .MCONTEXT_REGW,
-    .MatchM, .SetPendingM, .FireM, .InstrTriggerM, .ICountTriggerM, .DataTriggerM, .TriggerM);
+    .MatchM, .SetPendingM, .FireM, .InstrTriggerM, .ICountTriggerM, .DataTriggerM, .WStageTriggerM, .WStageTvalM, .TriggerM);
 
 endmodule

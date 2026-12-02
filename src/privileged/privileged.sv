@@ -140,7 +140,8 @@ module privileged import cvw::*; #(parameter cvw_t P) (
   logic                     InstrValidNotFlushedM;                          // instruction retires or traps
   logic [P.XLEN-1:0]        CSRTReadValM;                                   // Sdtrig CSR read value
   logic                     IllegalCSRTAccessM;                             // not an Sdtrig CSR
-  logic                     InstrTriggerM, ICountTriggerM, DataTriggerM;    // trigger breakpoints
+  logic                     InstrTriggerM, ICountTriggerM, DataTriggerM, WStageTriggerM; // trigger breakpoints
+  logic [P.XLEN-1:0]        WStageTvalM;                                    // load data trigger xtval
 
   // track the current privilege level
   privmode #(P) privmode(.clk, .reset, .StallW, .TrapM, .mretM, .sretM, .DelegateM,
@@ -169,7 +170,7 @@ module privileged import cvw::*; #(parameter cvw_t P) (
     .SetFflagsM, .FRM_REGW, .ENVCFG_CBE, .ENVCFG_PBMTE, .ENVCFG_ADUE,
     .EPCM, .TrapVectorM,
     .CSRReadValW, .IllegalCSRAccessM, .BigEndianM,
-    .CSRMWriteM, .CSRSWriteM, .CSRAdrM, .CSRWriteValM, .InstrValidNotFlushedM, .CSRTReadValM, .IllegalCSRTAccessM, .ICountTriggerM, .DataTriggerM);
+    .CSRMWriteM, .CSRSWriteM, .CSRAdrM, .CSRWriteValM, .InstrValidNotFlushedM, .CSRTReadValM, .IllegalCSRTAccessM, .ICountTriggerM, .DataTriggerM, .WStageTriggerM, .WStageTvalM);
 
   // Sdtrig debug triggers
   if (P.SDTRIG_SUPPORTED) begin : sdtrig
@@ -178,11 +179,12 @@ module privileged import cvw::*; #(parameter cvw_t P) (
       .TrapM, .InterruptM, .ExceptionM, .StallW, .mretM, .NextPrivilegeModeM, .CauseM, .CommittedF,
       .PCM, .IEUAdrM, .WriteDataM, .InstrM, .InstrOrigM, .ReadDataW, .Funct3M, .MemRWM, .CMOpM,
       .IEUAdrW, .Funct3W, .MemRWW, .CMOpW, .InstrValidW,
-      .CSRTReadValM, .IllegalCSRTAccessM, .InstrTriggerM, .ICountTriggerM, .DataTriggerM, .TriggerM);
+      .CSRTReadValM, .IllegalCSRTAccessM, .InstrTriggerM, .ICountTriggerM, .DataTriggerM, .WStageTriggerM, .WStageTvalM, .TriggerM);
   end else begin
     assign CSRTReadValM = '0;
     assign IllegalCSRTAccessM = 1'b1;
-    assign {InstrTriggerM, ICountTriggerM, DataTriggerM, TriggerM} = '0;
+    assign {InstrTriggerM, ICountTriggerM, DataTriggerM, WStageTriggerM, TriggerM} = '0;
+    assign WStageTvalM = '0;
   end
 
   // pipeline early-arriving trap sources

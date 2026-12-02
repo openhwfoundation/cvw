@@ -18,6 +18,7 @@
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 module trigger import cvw::*; #(parameter cvw_t P) (
+  input  logic                      clk, reset,
   // privilege and context
   input  logic [1:0]                PrivilegeModeW,
   input  logic [P.XLEN-1:0]         SATP_REGW,                    // ASID
@@ -49,6 +50,8 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   output logic                      InstrTriggerM,                // execute or icount
   output logic                      ICountTriggerM,               // icount
   output logic                      DataTriggerM,                 // load/store
+  output logic                      WStageTriggerM,               // load data
+  output logic [P.XLEN-1:0]         WStageTvalM,                  // load data xtval
   output logic                      TriggerM                      // any breakpoint
 );
 
@@ -97,6 +100,8 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   logic [P.NUM_TRIGGERS-1:0] RetireM;               // icount: instruction retires or traps
   logic [31:0]               CauseOneHotM;          // CauseM is 5 bits, so it selects only tdata2[31:0]
   logic [P.NUM_TRIGGERS-1:0] MControl6FireM, ICountFireM;
+  logic                      WStageMatch, WStagePending, WStageHit;
+  logic [P.XLEN-1:0]         WStageTvalPending;
 
   ///////////////////////////////////////////
   // Privilege
@@ -197,7 +202,7 @@ module trigger import cvw::*; #(parameter cvw_t P) (
       chain[i] = (TypeM[i] == MCONTROL6_TYPE) & TDATA1_REGW[i][11];
 
       // load data matches use W stage
-      WStageTrigger[i]   = ({select[i], execute[i], store[i], load[i]} == 4'b1001);
+      WStageTrigger[i]   = ({select[i], execute[i], store[i], load[i]} == 4'b1001) & (TypeM[i] == MCONTROL6_TYPE);
       TrigMemRW[i]       = WStageTrigger[i] ? MemRWW      : MemRWM;
       TrigFunct3[i]      = WStageTrigger[i] ? Funct3W     : Funct3M;
       TrigCMOp[i]        = WStageTrigger[i] ? CMOpW       : CMOpM;
@@ -324,10 +329,21 @@ module trigger import cvw::*; #(parameter cvw_t P) (
       endcase
     end
 
-  // Breakpoint
-  assign InstrTriggerM = |(MControl6FireM & execute | ICountFireM);
+  // Load data Break
+  // Traps on the next instruction in M. Holds the hit and the load address until a valid instruction reaches M.
+
+  assign WStageMatch = |(MControl6FireM & WStageTrigger);
+  assign WStageHit   = WStageMatch | WStagePending;
+
+  flopr  #(1)      WStagePendingReg(clk, reset, WStageHit & ~TrapM, WStagePending); // hold the hit until the trap is taken
+  flopenr #(P.XLEN) WStageTvalReg(clk, reset, WStageMatch & ~WStagePending, IEUAdrW, WStageTvalPending); // save the load address on the first cycle of the hit
+  assign WStageTvalM    = WStagePending ? WStageTvalPending : IEUAdrW;
+  assign WStageTriggerM = WStageHit & InstrValidM;
+
+  // Other Breakpoints
   assign ICountTriggerM = |ICountFireM;
-  assign DataTriggerM  = |(MControl6FireM & ~execute) & ~InstrTriggerM;
+  assign InstrTriggerM = |(MControl6FireM & ~WStageTrigger & execute | ICountFireM);
+  assign DataTriggerM  = (|(MControl6FireM & ~WStageTrigger & ~execute) | WStageTriggerM) & ~InstrTriggerM;
   assign TriggerM      = InstrTriggerM | DataTriggerM;
 
 endmodule
