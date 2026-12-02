@@ -127,6 +127,8 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   logic [P.XLEN-1:0]             WriteDataM;
   logic [P.XLEN-1:0]             IEUAdrM;
   logic [P.XLEN-1:0]             IEUAdrxTvalM;
+  logic [4:0]                    TinstAddrOffsetM;
+  logic                          HPTWDataAccessFaultM;
   logic [P.LLEN-1:0]             ReadDataW;
   logic                          CommittedM;
 
@@ -244,6 +246,8 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
     .sfencevmaM, .sfencevmaAllM,  // connects to privilege
     .DCacheStallM,                // connects to privilege
     .IEUAdrxTvalM,                // connects to privilege
+    .TinstAddrOffsetM,            // connects to privilege
+    .HPTWDataAccessFaultM,        // connects to privilege
     .LoadPageFaultM,              // connects to privilege
     .StoreAmoPageFaultM,          // connects to privilege
     .LoadMisalignedFaultM,        // connects to privilege
@@ -301,7 +305,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
       .InstrMisalignedFaultM, .IllegalIEUFPUInstrD,
       .LoadMisalignedFaultM, .StoreAmoMisalignedFaultM,
       .MTimerInt, .MExtInt, .SExtInt, .MSwInt,
-      .MTIME_CLINT, .HGEIPIn, .IEUAdrxTvalM, .SetFflagsM,
+      .MTIME_CLINT, .HGEIPIn, .IEUAdrxTvalM, .TinstAddrOffsetM, .HPTWDataAccessFaultM, .SetFflagsM,
       .InstrAccessFaultF, .HPTWInstrAccessFaultF(HPTWInstrAccessFaultHeldF), .HPTWInstrPageFaultF(HPTWInstrPageFaultHeldF), .LoadAccessFaultM, .StoreAmoAccessFaultM, .SelHPTW,
       .PrivilegeModeW, .SATP_REGW, .VirtModeW, .DataVirtModeW,
       .STATUS_MXR, .STATUS_SUM, .STATUS_MPRV, .STATUS_MPP, .STATUS_FS,
