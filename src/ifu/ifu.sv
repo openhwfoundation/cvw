@@ -60,8 +60,6 @@ module ifu import cvw::*; #(parameter cvw_t P) (
   output logic                     LateA1D, LateB1D,                         // Slot 1's rs1 / rs2 is slot 0's rd (late ALU bypass)
   output logic                     LateOK1D,                                 // Slot 1 is an operation the late ALU implements
   output logic                     Fuse1D,                                   // The pair is fused into one indexed load (issue.sv)
-  output logic                     FuseBr1D,                                 // The pair is fused into one ALU op + branch (issue.sv)
-  output logic                     FuseBrAdd1D,                              // ... and slot 0 is an add (else a logic op)
   output logic                     FuseAdr1D,                                // The pair is fused into one add + load/store at the sum (issue.sv)
   output logic                     FuseSt1D,                                 // The pair is fused into one ALU op + store of its result (issue.sv)
   output logic                     Issue1M, Issue1W,                         // ... and in Memory / Writeback, where it commits
@@ -134,7 +132,7 @@ module ifu import cvw::*; #(parameter cvw_t P) (
   logic [P.PA_BITS-1:0]        PCPF;                                     // Physical address after address translation
   logic [P.XLEN+1:0]           PCFExt;
 
-  logic [31:0]                 IROMInstrF;                               // Instruction from the IROM
+  logic [FETCHWIDTH-1:0]       IROMInstrF;                               // Instruction from the IROM (a 64-bit window when superscalar)
   logic [FETCHWIDTH-1:0]       ICacheInstrF;                             // Two instruction slots from the I$: [31:0] at PCSpillF, [63:32] the next 32 bits
   logic [FETCHWIDTH-1:0]       FetchDataF;                               // Fetch window from the IROM, I$, or bus: [31:0] instr at PCSpillF, [63:32] next 32 bits
   logic [31:0]                 InstrRawF;                                // First fetched instruction (slot 0) from the IROM, I$, or bus
@@ -161,8 +159,6 @@ module ifu import cvw::*; #(parameter cvw_t P) (
   logic                        LateA1F, LateB1F;                         // ... and which of slot 1's operands are slot 0's result
   logic                        LateOK1F;                                 // ... and whether slot 1 could run on the late ALU
   logic                        Fuse1F;                                   // ... and whether the pair fuses into one indexed load
-  logic                        FuseBr1F;                                 // ... or into one ALU op + branch
-  logic                        FuseBrAdd1F;                              // ... whose slot 0 is an add
   logic                        FuseAdr1F;                                // ... or into one add + load/store at the sum
   logic                        FuseSt1F;                                 // ... or into one ALU op + store of its result
   logic                        Kill1E;                                   // Slot 1 issued but must not commit
@@ -421,19 +417,27 @@ module ifu import cvw::*; #(parameter cvw_t P) (
 
   // Slot 0 is always complete (the spill logic fetches a second line when it straddles one).
   // Slot 1 has no spill yet, so it is only valid when it comes from the I$ and lies entirely within
-  // the current cache line; past the end of the line the window is zero-padded.  Uncached, IROM, and
-  // spill fetches deliver a single instruction.
-  if (P.ICACHE_SUPPORTED & P.SUPERSCALAR_SUPPORTED) begin : instr1valid
+  // the current cache line (past the end of the line the window is zero-padded), or from the four-bank
+  // IROM (irom.sv) and lies entirely below the top of the IROM, where the window wraps to row 0.
+  // Uncached and spill fetches deliver a single instruction.
+  logic Instr1ValidICacheF, Instr1ValidIROMF;
+  if (P.ICACHE_SUPPORTED & P.SUPERSCALAR_SUPPORTED) begin : instr1validicache
     localparam LINEBYTES = P.ICACHE_LINELENINBITS/8;
     localparam OFFSETLEN = $clog2(LINEBYTES);
     logic [OFFSETLEN:0] Instr1OffsetF;                                    // Byte offset of slot 1 within the line
     logic [OFFSETLEN:0] Instr1EndF;                                       // Byte offset just past the end of slot 1
     assign Instr1OffsetF = {1'b0, PCF[OFFSETLEN-1:0]} + (CompressedF ? 'd2 : 'd4);
     assign Instr1EndF    = Instr1OffsetF + (Compressed1F ? 'd2 : 'd4);
-    assign Instr1ValidF  = CacheableF & ~SelIROM & ~SelSpillF & (Instr1EndF <= LINEBYTES[OFFSETLEN:0]);
-  end else begin : instr1valid
-    assign Instr1ValidF = 1'b0;
-  end
+    assign Instr1ValidICacheF = CacheableF & ~SelIROM & ~SelSpillF & (Instr1EndF <= LINEBYTES[OFFSETLEN:0]);
+  end else assign Instr1ValidICacheF = 1'b0;
+  if (P.IROM_SUPPORTED & P.ZCA_SUPPORTED & P.SUPERSCALAR_SUPPORTED) begin : instr1validirom
+    localparam IROMBYTES = P.IROM_RANGE[P.PA_BITS-1:0] + 1;
+    localparam IROMBITS  = $clog2(IROMBYTES);
+    logic [IROMBITS:0] Instr1EndIROMF;                                    // Byte offset in the IROM just past slot 1
+    assign Instr1EndIROMF   = {1'b0, PCF[IROMBITS-1:0]} + (CompressedF ? 'd2 : 'd4) + (Compressed1F ? 'd2 : 'd4);
+    assign Instr1ValidIROMF = SelIROM & ~SelSpillF & (Instr1EndIROMF <= IROMBYTES[IROMBITS:0]);
+  end else assign Instr1ValidIROMF = 1'b0;
+  assign Instr1ValidF = Instr1ValidICacheF | Instr1ValidIROMF;
 
   // Decide in Fetch whether both slots may issue together.  This has to happen here rather than in
   // Decode because the PC advance below depends on it: a bundle of two advances the PC by both
@@ -451,9 +455,9 @@ module ifu import cvw::*; #(parameter cvw_t P) (
       if (Slow0D)                LoadRdD = InstrD[11:7];
       else if (Issue1D & Slow1D) LoadRdD = Instr1D[11:7];
       else                       LoadRdD = 5'b0;
-    issue #(P) issue(.Slot0InstrF(InstrRawF), .Slot1InstrF(Instr1RawF), .Instr1ValidF, .BPPCSrcF, .LoadRdD, .Slot1IssueF(Issue1F), .Slot1LateAF(LateA1F), .Slot1LateBF(LateB1F), .LateOK1F, .Slot1FuseF(Fuse1F), .Slot1FuseBrF(FuseBr1F), .Slot1FuseBrAddF(FuseBrAdd1F), .Slot1FuseAdrF(FuseAdr1F), .Slot1FuseStF(FuseSt1F));
+    issue #(P) issue(.Slot0InstrF(InstrRawF), .Slot1InstrF(Instr1RawF), .Instr1ValidF, .BPPCSrcF, .LoadRdD, .Slot1IssueF(Issue1F), .Slot1LateAF(LateA1F), .Slot1LateBF(LateB1F), .LateOK1F, .Slot1FuseF(Fuse1F), .Slot1FuseAdrF(FuseAdr1F), .Slot1FuseStF(FuseSt1F));
   end else begin : singleissue
-    assign {Issue1F, LateA1F, LateB1F, LateOK1F, Fuse1F, FuseBr1F, FuseBrAdd1F, FuseAdr1F, FuseSt1F} = '0;
+    assign {Issue1F, LateA1F, LateB1F, LateOK1F, Fuse1F, FuseAdr1F, FuseSt1F} = '0;
   end
 
   assign IFUCacheBusStallF = ICacheStallF | BusStall;
@@ -472,11 +476,11 @@ module ifu import cvw::*; #(parameter cvw_t P) (
     flopenrc #(P.XLEN) Instr1PCDReg(clk, reset, FlushD, ~StallD, PCPlus2or4F, Instr1PCD);
     flopenrc #(1)      Instr1ValidDReg(clk, reset, FlushD, ~StallD, Instr1ValidF, Instr1ValidD);
     flopenrc #(1)      Issue1DReg(clk, reset, FlushD, ~StallD, Issue1F, Issue1D);
-    flopenrc #(8)      Late1DReg(clk, reset, FlushD, ~StallD, {LateA1F, LateB1F, LateOK1F, Fuse1F, FuseBr1F, FuseBrAdd1F, FuseAdr1F, FuseSt1F}, {LateA1D, LateB1D, LateOK1D, Fuse1D, FuseBr1D, FuseBrAdd1D, FuseAdr1D, FuseSt1D});
+    flopenrc #(6)      Late1DReg(clk, reset, FlushD, ~StallD, {LateA1F, LateB1F, LateOK1F, Fuse1F, FuseAdr1F, FuseSt1F}, {LateA1D, LateB1D, LateOK1D, Fuse1D, FuseAdr1D, FuseSt1D});
   end else begin : noslot1fd
     assign Instr1RawD = '0;
     assign Instr1PCD  = '0;
-    assign {Instr1ValidD, Issue1D, LateA1D, LateB1D, LateOK1D, Fuse1D, FuseBr1D, FuseBrAdd1D, FuseAdr1D, FuseSt1D} = '0;
+    assign {Instr1ValidD, Issue1D, LateA1D, LateB1D, LateOK1D, Fuse1D, FuseAdr1D, FuseSt1D} = '0;
   end
   // Which way fetch went after slot 0: a late branch (ieu.sv) keeps that direction until Memory checks it.
   if (P.LATE_ALU_SUPPORTED) begin : predtaken
@@ -601,7 +605,7 @@ module ifu import cvw::*; #(parameter cvw_t P) (
                 .InstrD(InstrBD), .PCNextF, .PCPlus2or4F, .PCNextSeqF, .PC1NextF, .BPPCSrcF, .PCE, .PCM, .PCSrcE(PCSrcBE),
                 .IEUAdrE(IEUAdrBE), .IEUAdrM(IEUAdrBM), .PCF, .NextValidPCE,
                 .PCD, .PCLinkE, .IClassM, .BPWrongE, .BPRedirectD, .PostSpillInstrRawF, .BPWrongM,
-                .BPDirWrongM, .BTAWrongM, .RASPredPCWrongM, .IClassWrongM, .LateBrM, .LateBrTakenM);
+                .BPDirWrongM, .BTAWrongM, .RASPredPCWrongM, .IClassWrongM, .LateBrM, .LateBrTakenM, .LateBrWrongM);
 
   end else begin : bpred
     mux2 #(P.XLEN) pcmux1(.d0(PCNextSeqF), .d1(IEUAdrBE), .s(PCSrcBE), .y(PC1NextF));

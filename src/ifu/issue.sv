@@ -55,8 +55,6 @@ module issue import cvw::*;  #(parameter cvw_t P) (
   output logic        Slot1LateAF, Slot1LateBF, // Slot 1's rs1 / rs2 is slot 0's rd: its operand comes from the late ALU's bypass
   output logic        LateOK1F,         // Slot 1 is an operation the late ALU implements
   output logic        Slot1FuseF,           // The pair is fused into one indexed load, executed by slot 0
-  output logic        Slot1FuseBrF,         // The pair is fused into one ALU op + compare-and-branch
-  output logic        Slot1FuseBrAddF,      // ... and slot 0 is an add (else a logic op); see datapath.sv
   output logic        Slot1FuseAdrF,        // The pair is fused into one add + load/store at the sum
   output logic        Slot1FuseStF          // The pair is fused into one ALU op + store of its result
 );
@@ -102,8 +100,7 @@ module issue import cvw::*;  #(parameter cvw_t P) (
   logic       Slot0IsJalF, Slot1IsJalF;           // Each slot is a jal, c.j or c.jal
   logic       Slot0FuseAddF;                  // Slot 0 is add, sh1add, sh2add, sh3add, c.add or c.mv
   logic       Slot1FuseLoadF;                 // Slot 1 is a load with offset 0
-  logic       Slot0FuseBrAddF;                // Slot 0 is add, addi, c.addi, c.li, c.mv or c.add (li, mv are addi)
-  logic       Slot0FuseBrLogicF;              // Slot 0 is and, or, xor, andi, ori, xori, c.andi, c.and, c.or or c.xor
+  logic       Slot0AddF;                      // Slot 0 is add, addi, c.addi, c.li, c.mv or c.add (li, mv are addi)
   logic [4:0] Slot0Rs1F, Slot0Rs2F;           // Slot 0's sources, used only to foresee its load-use
   logic       Slot0UsesRs2F, Slot1UsesRs2F;   // ... rs2 is a register, not immediate bits
   logic       Slot0LateOKF;                   // Slot 0 is an operation the late ALU implements
@@ -321,39 +318,22 @@ module issue import cvw::*;  #(parameter cvw_t P) (
   // links of a chain (addi a5,a5,1; slli a5,a5,2; ...).  Refusing them keeps the late ALU free for the
   // next link; admitting them saved 1746 rv32gc CoreMark ticks on its own, and 0.37% of rv64gc ticks
   // alongside the other pairing, fusion and late-ALU changes.
-  assign DependencyOKF = ~SrcDepF | (Slot0EarlyF & LateOK1F) | Slot1FuseF | Slot1FuseBrF | Slot1FuseAdrF | Slot1FuseStF;
+  //
+  // A branch that depends on slot 0 is not fused with it: comparing slot 0's result in the same Execute
+  // cycle puts slot 0's adder in series with the branch compare and the fetch redirect, the critical
+  // path.  It pairs through the late ALU instead (Slot0EarlyF & LateOK1F), which resolves it in Memory.
+  assign DependencyOKF = ~SrcDepF | (Slot0EarlyF & LateOK1F) | Slot1FuseF | Slot1FuseAdrF | Slot1FuseStF;
 
-  // Macro-op fusion: ALU op + dependent branch.  A branch that compares slot 0's result is fused with it
-  // into one compare-and-branch op: slot 0 writes its result as usual, and the branch compares that result
-  // straight from slot 0's ALU in the same Execute cycle (datapath.sv), so it resolves in Execute like any
-  // other branch.
-  //   andi a5, a5, 1   ; bnez a5, L        branch if (a5 & 1) != 0
-  //   addw a5, a5, a4  ; blt  a5, s1, L    branch if (a5 + a4) < s1
-  // Slot 0 must be an add or a logic op: the two kinds the branch can compare without waiting for slot 0's
-  // ALU (datapath.sv), which keeps the fused pair off the critical path.  An add (li and mv are addi) is
-  // compared by carry-save; a logic op has no carry chain, so its result is remade beside the comparator.
-  // sub, shifts, slt, lui, auipc, the *w ops and Zb ops do not fuse.  The other slot 1 branch rules
-  // (Branch1OKF) still apply.  The register fields of a branch are exact, so SameRdF (rd is immediate bits
-  // there) does not apply.
+  // Slot 0 is an add whose ALU sum is its result, for the add + memory access fusion below.
   //   compressed:  c.addi 01_000, c.li 01_010, c.mv/c.add 10_100 (rs2 != 0, else c.jr/c.jalr/c.ebreak)
-  //                c.andi 01_100 [11:10]=10;  c.xor/c.or/c.and 01_100 [11:10]=11, [12]=0, [6:5]!=00 (00 is c.sub)
-  //   32-bit:      addi, add (funct3 000);  xor(i) 100, or(i) 110, and(i) 111;  add/xor/or/and need funct7 = 0
+  //   32-bit:      addi, add (funct3 000, add needs funct7 = 0)
   always_comb
-    if (~&Slot0InstrF[1:0]) begin
-      Slot0FuseBrAddF   = ({Slot0InstrF[1:0], Slot0InstrF[15:13]} == 5'b01_000) |                                // c.addi
-                      ({Slot0InstrF[1:0], Slot0InstrF[15:13]} == 5'b01_010) |                                // c.li
-                      ({Slot0InstrF[1:0], Slot0InstrF[15:13]} == 5'b10_100) & (Slot0InstrF[6:2] != 5'b0);        // c.mv, c.add
-      Slot0FuseBrLogicF = ({Slot0InstrF[1:0], Slot0InstrF[15:13]} == 5'b01_100) &
-                      ((Slot0InstrF[11:10] == 2'b10) |                                                   // c.andi
-                       (Slot0InstrF[11:10] == 2'b11) & ~Slot0InstrF[12] & (Slot0InstrF[6:5] != 2'b00));          // c.xor, c.or, c.and
-    end else begin
-      Slot0FuseBrAddF   = ((Slot0OpF == OP_IMM) | (Slot0OpF == OP) & (Slot0InstrF[31:25] == 7'b0)) & (Slot0InstrF[14:12] == 3'b000);
-      Slot0FuseBrLogicF = ((Slot0OpF == OP_IMM) | (Slot0OpF == OP) & (Slot0InstrF[31:25] == 7'b0)) &
-                      Slot0InstrF[14] & (Slot0InstrF[13:12] != 2'b01);                                       // 100, 110, 111
-    end
-
-  assign Slot1FuseBrF    = P.FUSION_SUPPORTED & (Slot0FuseBrAddF | Slot0FuseBrLogicF) & Slot1IsBranchF & SrcDepF;
-  assign Slot1FuseBrAddF = Slot0FuseBrAddF;
+    if (~&Slot0InstrF[1:0])
+      Slot0AddF = ({Slot0InstrF[1:0], Slot0InstrF[15:13]} == 5'b01_000) |                                // c.addi
+                  ({Slot0InstrF[1:0], Slot0InstrF[15:13]} == 5'b01_010) |                                // c.li
+                  ({Slot0InstrF[1:0], Slot0InstrF[15:13]} == 5'b10_100) & (Slot0InstrF[6:2] != 5'b0);    // c.mv, c.add
+    else
+      Slot0AddF = ((Slot0OpF == OP_IMM) | (Slot0OpF == OP) & (Slot0InstrF[31:25] == 7'b0)) & (Slot0InstrF[14:12] == 3'b000);
 
   // Macro-op fusion: Indexed Load (Celio et al., arXiv 1607.02318).  An add whose only use is as the
   // address of the load right after it, which then overwrites it, is fused with that load into one
@@ -415,7 +395,7 @@ module issue import cvw::*;  #(parameter cvw_t P) (
     else Slot1FuseMemF = (Slot1OpF == LOAD)  & (Slot1InstrF[31:20] == 12'b0) |
                          (Slot1OpF == STORE) & (Slot1InstrF[31:25] == 7'b0) & (Slot1InstrF[11:7] == 5'b0);
 
-  assign Slot1FuseAdrF = P.FUSION_SUPPORTED & (Slot0FuseBrAddF | Slot0FuseAddF) & Slot1FuseMemF & ~Slot1FuseF &
+  assign Slot1FuseAdrF = P.FUSION_SUPPORTED & (Slot0AddF | Slot0FuseAddF) & Slot1FuseMemF & ~Slot1FuseF &
                          (Slot0RdF != 5'b0) & (Slot1Rs1F == Slot0RdF) & (Slot1Rs2F != Slot0RdF);
 
   // Macro-op fusion: ALU op + store of its result.  A store whose data is slot 0's result is fused with

@@ -39,8 +39,6 @@ module datapath import cvw::*; #(parameter cvw_t P) (
   input  logic              Slot1BMUActiveE,             // Slot 1: bit-manipulation instruction active
   input  logic [1:0]        Slot1CZeroE,                 // Slot 1: czero.* active
   input  logic              Slot1BranchSignedE,          // Slot 1: branch comparison is signed
-  input  logic              Slot1FuseBrAE, Slot1FuseBrBE,    // Slot 1's branch is fused with slot 0's ALU op: its rs1 / rs2 is slot 0's result
-  input  logic              Slot1FuseBrAddE,             // ... and slot 0's op is an add (else a logic op)
   input  logic              Slot1JumpE,                  // Slot 1: jal, whose result is its link address
   input  logic [P.XLEN-1:0] Slot1PCLinkE,                // Slot 1: its link address, the PC just past it
   output logic [1:0]        Slot1FlagsE,                 // Slot 1: comparison flags ({eq, lt})
@@ -215,49 +213,7 @@ module datapath import cvw::*; #(parameter cvw_t P) (
 
     mux5  #(P.XLEN)  faemux1(Slot1R1E, Slot1ResultW, Slot1IEUResultM, Slot0ResultW, IFResultM, Slot1ForwardAE, Slot1ForwardedSrcAE);
     mux5  #(P.XLEN)  fbemux1(Slot1R2E, Slot1ResultW, Slot1IEUResultM, Slot0ResultW, IFResultM, Slot1ForwardBE, Slot1ForwardedSrcBE);
-    // Macro-op fusion: ALU op + dependent branch (issue.sv).  The pair is one compare-and-branch op, decided
-    // in Execute.  The branch must not wait for slot 0's ALU result: that would put two carry chains in a
-    // row (slot 0's add, then comp1's compare) on the clock's critical path.  So comp1 works from slot 0's
-    // ALU inputs (Slot0SrcAE, Slot0SrcBE) instead.  No new adder: slot 0's ALU still makes rd, comp1 does the compare,
-    // and slot 1's ALU still makes the target.
-    //
-    // comp1 compares slot 0's ALU operands, not its result, so it runs alongside slot 0's ALU.  A logic
-    // op is re-run here, one gate deep.  An add is compared in carry-save form, so comp1 still has one
-    // carry chain.  Example: add t0, a1, a2 ; blt t0, a3, L compares a1 + a2 with a3.
-    logic [P.XLEN-1:0] Slot0LogicE;                        // Slot 0's logic result, remade from its ALU inputs
-    logic [P.XLEN-1:0] FuseYE, NotYE;                  // Y: the branch operand that is not slot 0's result, and ~Y
-    logic [P.XLEN-1:0] CsaSumE, CsaCarryE;             // P + Q + ~Y as two numbers: Sum + (Carry << 1)
-    logic [P.XLEN-1:0] Slot1CmpAE, Slot1CmpBE;                 // Slot 1's comparator inputs
-    logic [1:0]        Slot1CmpFlagsE;                     // comp1's {eq, lt}
-    logic              CarryOutE;                      // Carry out of slot 0's P + Q
-    logic              LtuE, LtE;                      // Fused add: X < Y unsigned, X < Y as the branch asks
-
-    always_comb
-      case (Slot0ALUSelectE[1:0])                           // slot 0's ALUSelect: 100 xor, 110 or, 111 and
-        2'b00:   Slot0LogicE = Slot0SrcAE ^ Slot0SrcBE;
-        2'b10:   Slot0LogicE = Slot0SrcAE | Slot0SrcBE;
-        default: Slot0LogicE = Slot0SrcAE & Slot0SrcBE;
-      endcase
-
-    mux2  #(P.XLEN)  fuseymux(Slot1ForwardedSrcAE, Slot1ForwardedSrcBE, Slot1FuseBrAE, FuseYE);  // slot 0's is rs1: Y is rs2
-    assign NotYE     = ~FuseYE;
-    assign CsaSumE   = Slot0SrcAE ^ Slot0SrcBE ^ NotYE;                                       // full adder sum, per bit
-    assign CsaCarryE = (Slot0SrcAE & Slot0SrcBE) | (Slot0SrcAE & NotYE) | (Slot0SrcBE & NotYE);         // full adder carry, per bit
-
-    // select: 00 slot 1's own register, 01 logic result, 1x carry-save (an add replaces both inputs)
-    mux3  #(P.XLEN)  cmp1amux(Slot1ForwardedSrcAE, Slot0LogicE, CsaSumE, {Slot1FuseBrAddE, Slot1FuseBrAE}, Slot1CmpAE);
-    mux3  #(P.XLEN)  cmp1bmux(Slot1ForwardedSrcBE, Slot0LogicE, ~{CsaCarryE[P.XLEN-2:0], 1'b0}, {Slot1FuseBrAddE, Slot1FuseBrBE}, Slot1CmpBE);
-    comparator #(P.XLEN) comp1(Slot1CmpAE, Slot1CmpBE, Slot1BranchSignedE & ~Slot1FuseBrAddE, Slot1CmpFlagsE);  // an add compares unsigned
-
-    assign CarryOutE = Slot0SrcAE[P.XLEN-1] & Slot0SrcBE[P.XLEN-1] | (Slot0SrcAE[P.XLEN-1] | Slot0SrcBE[P.XLEN-1]) & ~IEUAdrRawE[P.XLEN-1];
-    assign LtuE      = Slot1CmpFlagsE[0] ^ CsaCarryE[P.XLEN-1] ^ CarryOutE;
-    assign LtE       = Slot1BranchSignedE ? LtuE ^ IEUAdrRawE[P.XLEN-1] ^ FuseYE[P.XLEN-1] : LtuE;  // IEUAdrRawE: P + Q
-
-    always_comb
-      if      (Slot1FuseBrAE & Slot1FuseBrBE) Slot1FlagsE = 2'b10;                                  // beq t0, t0: equal
-      else if (~Slot1FuseBrAddE)          Slot1FlagsE = Slot1CmpFlagsE;                             // not fused, or a logic op
-      else if (Slot1FuseBrAE)             Slot1FlagsE = {Slot1CmpFlagsE[1], LtE};                   // blt X, Y
-      else                            Slot1FlagsE = {Slot1CmpFlagsE[1], ~LtE & ~Slot1CmpFlagsE[1]}; // blt Y, X
+    comparator #(P.XLEN) comp1(Slot1ForwardedSrcAE, Slot1ForwardedSrcBE, Slot1BranchSignedE, Slot1FlagsE);
     // Slot 1 sits one instruction after slot 0, so its PC is Slot0PCLinkE (= PCE + 4, since the issue
     // rules require an uncompressed slot 0).  Using PCE here would make every paired auipc off by 4.
     mux2  #(P.XLEN)  srcamux1(Slot1ForwardedSrcAE, Slot0PCLinkE, Slot1ALUSrcAE, Slot1SrcAE);

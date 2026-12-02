@@ -54,8 +54,6 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   logic                          Slot1LateAD, Slot1LateBD;                         // slot 1 operand is slot 0's result (late ALU)
   logic                          Slot1LateOKD;                                 // slot 1 could run on the late ALU
   logic                          Slot1FuseD, FuseM;                            // the pair is fused into one indexed load (Decode / Memory)
-  logic                          Slot1FuseBrD;                                 // the pair is fused into one ALU op + branch
-  logic                          Slot1FuseBrAddD;                              // ... whose slot 0 is an add (else a logic op)
   logic                          Slot1FuseAdrD;                                // the pair is fused into one add + load/store at the sum
   logic                          Slot1FuseStD;                                 // the pair is fused into one ALU op + store of its result
   logic                          PredTakenE;                               // fetch went to slot 0's predicted target
@@ -200,7 +198,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
     .PCLinkE(Slot0PCLinkE), .PCSrcE(Slot0PCSrcE), .IEUAdrE(Slot0IEUAdrE), .IEUAdrM, .PCE, .BPWrongE, .BPRedirectD, .BPWrongM,
     // Mem
     .CommittedF, .EPCM, .TrapVectorM, .RetM, .TrapM, .InvalidateICacheM, .CSRWriteFenceM,
-    .InstrD(Slot0InstrD), .Instr1D(Slot1InstrD), .Issue1D(Slot1IssueD), .Issue1E(Slot1IssueE), .Issue1M(Slot1IssueM), .Issue1W(Slot1IssueW), .LateA1D(Slot1LateAD), .LateB1D(Slot1LateBD), .LateOK1D(Slot1LateOKD), .Fuse1D(Slot1FuseD), .FuseBr1D(Slot1FuseBrD), .FuseBrAdd1D(Slot1FuseBrAddD), .FuseAdr1D(Slot1FuseAdrD), .FuseSt1D(Slot1FuseStD), .Replay1M(Slot1ReplayM), .PredTakenE, .LateBrM, .LateBr1M, .LateBrTakenM, .LateBrWrongM, .IllegalComp1M(Slot1IllegalCompM), .InstrM, .InstrOrigM, .PCM, .PCSpillM, .IClassM, .BPDirWrongM,
+    .InstrD(Slot0InstrD), .Instr1D(Slot1InstrD), .Issue1D(Slot1IssueD), .Issue1E(Slot1IssueE), .Issue1M(Slot1IssueM), .Issue1W(Slot1IssueW), .LateA1D(Slot1LateAD), .LateB1D(Slot1LateBD), .LateOK1D(Slot1LateOKD), .Fuse1D(Slot1FuseD), .FuseAdr1D(Slot1FuseAdrD), .FuseSt1D(Slot1FuseStD), .Replay1M(Slot1ReplayM), .PredTakenE, .LateBrM, .LateBr1M, .LateBrTakenM, .LateBrWrongM, .IllegalComp1M(Slot1IllegalCompM), .InstrM, .InstrOrigM, .PCM, .PCSpillM, .IClassM, .BPDirWrongM,
     .BTAWrongM, .RASPredPCWrongM, .IClassWrongM,
     // Faults out
     .IllegalBaseInstrD(Slot0IllegalBaseInstrD), .IllegalFPUInstrD(Slot0IllegalFPUInstrD), .InstrPageFaultF, .IllegalIEUFPUInstrD, .InstrMisalignedFaultM,
@@ -214,7 +212,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   // integer execution unit: integer register file, datapath and controller
   ieu #(P) ieu(.clk, .reset,
     // Decode Stage interface
-    .Slot0InstrD, .Slot1InstrD, .Slot1IssueD, .Slot1IssueM, .Slot1IssueW, .Slot1LateAD, .Slot1LateBD, .Slot1LateOKD, .Slot1FuseD, .Slot1FuseBrD, .Slot1FuseBrAddD, .Slot1FuseAdrD, .Slot1FuseStD, .FuseM, .Slot1ReplayM, .PredTakenE, .LateBrM, .LateBr1M, .LateBrTakenM, .LateBrWrongM, .Slot1MemM, .Slot1IllegalM, .STATUS_FS, .ENVCFG_CBE, .IllegalIEUFPUInstrD, .Slot0IllegalBaseInstrD,
+    .Slot0InstrD, .Slot1InstrD, .Slot1IssueD, .Slot1IssueM, .Slot1IssueW, .Slot1LateAD, .Slot1LateBD, .Slot1LateOKD, .Slot1FuseD, .Slot1FuseAdrD, .Slot1FuseStD, .FuseM, .Slot1ReplayM, .PredTakenE, .LateBrM, .LateBr1M, .LateBrTakenM, .LateBrWrongM, .Slot1MemM, .Slot1IllegalM, .STATUS_FS, .ENVCFG_CBE, .IllegalIEUFPUInstrD, .Slot0IllegalBaseInstrD,
     // Execute Stage interface
     .PCE, .Slot0PCLinkE, .FWriteIntE, .FCvtIntE, .Slot0IEUAdrE, .LSUAdrE, .Slot0IntDivE, .W64E,
     .Funct3E, .Slot0ForwardedSrcAE, .Slot0ForwardedSrcBE, .MDUActiveE, .CMOpM, .IFUPrefetchE, .LSUPrefetchM,

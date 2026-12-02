@@ -26,8 +26,6 @@ module ieu import cvw::*; #(parameter cvw_t P) (
   input  logic              Slot1LateAD, Slot1LateBD,                 // Slot 1's rs1 / rs2 field matches slot 0's rd
   input  logic              Slot1LateOKD,                         // Slot 1 is an operation the late ALU implements
   input  logic              Slot1FuseD,                           // The pair is fused into one indexed load (issue.sv)
-  input  logic              Slot1FuseBrD,                         // The pair is fused into one ALU op + branch (issue.sv)
-  input  logic              Slot1FuseBrAddD,                      // ... and slot 0 is an add (else a logic op)
   input  logic              Slot1FuseAdrD,                        // The pair is fused into one add + load/store at the sum (issue.sv)
   input  logic              Slot1FuseStD,                         // The pair is fused into one ALU op + store of its result (issue.sv)
   output logic              FuseM,                            // ... which is now in Memory
@@ -208,8 +206,6 @@ module ieu import cvw::*; #(parameter cvw_t P) (
   logic [2:0] Mem0Funct3M;                                    // Slot 0's memory funct3: its own, or the fused load's
   logic       UnfuseW;                                        // The fused load faulted: slot 0 writes the add's sum
   logic [2:0] Slot0ResultSrcRawW;                                    // Slot 0's writeback select from the controller
-  logic       Slot1FuseBrAE, Slot1FuseBrBE;                           // Fused ALU + branch: slot 1's rs1 / rs2 is slot 0's result
-  logic       Slot1FuseBrAddE;                                    // Fused ALU + branch whose slot 0 is an add (else a logic op)
   logic       FuseAdrD, Slot1FuseAdrE;                            // Fused add + load/store: the LSU takes slot 0's sum as the address
   logic       FuseStD, Slot1FuseStE;                              // Fused ALU op + store: the LSU takes slot 0's result as the store data
 
@@ -397,19 +393,6 @@ module ieu import cvw::*; #(parameter cvw_t P) (
   // store, which is slot 0's Execute result (below).
   flopenrc #(2) Slot1LateEReg(clk, reset, FlushE | ~Slot1IssueD | FuseD | FuseAdrD | FuseStD, ~StallE, {Slot1LateADQ, Slot1LateBDQ}, {Slot1LateARawE, Slot1LateBRawE});
 
-  // Fused ALU + branch (issue.sv): which of the branch's operands is slot 0's result, so slot 1's comparator
-  // takes it from slot 0's ALU (datapath.sv).  It never also goes late: a branch's ALU operands are the PC
-  // and the offset, so Slot1LateSelAE/Slot1LateSelBE below are 00.  And slot 0 is then never late itself (Slot0LateD
-  // and LateBrD refuse when Slot1LateADQ/Slot1LateBDQ is set), so its result is ready in Execute.
-  //   addi t0, t0, -1 ; bnez t0, L      Slot1FuseBrAE = 1: compare slot 0's t0 with x0
-  if (P.FUSION_SUPPORTED) begin : fusebr
-    flopenrc #(3) FuseBrEReg(clk, reset, FlushE | ~Slot1IssueD, ~StallE,
-                             {Slot1FuseBrD & Slot1LateADQ, Slot1FuseBrD & Slot1LateBDQ, Slot1FuseBrD & Slot1FuseBrAddD & (Slot1LateADQ | Slot1LateBDQ)},
-                             {Slot1FuseBrAE, Slot1FuseBrBE, Slot1FuseBrAddE});
-  end else begin : nofusebr
-    assign {Slot1FuseBrAE, Slot1FuseBrBE, Slot1FuseBrAddE} = '0;
-  end
-
   // Fused add + memory access (issue.sv): slot 1's load or store takes its address from slot 0's ALU sum,
   // which datapath.sv's lsuadrmux sends to the LSU in place of slot 1's own.  Slot 0 must not go late, or its
   // Execute sum would not be the address: Slot1LateADQ is set for the pair (slot 1's rs1 is slot 0's rd), so
@@ -472,7 +455,7 @@ module ieu import cvw::*; #(parameter cvw_t P) (
 
   // Late slot 1 branch: the same for a branch in slot 1, whose operand the bundle ahead produces too late.
   // Slot 0 is then older than the branch, so its memory operation, if any, is valid whichever way the
-  // branch goes.  The branch must not also read slot 0's result in the same bundle (a fused or refused pair).
+  // branch goes.  The branch must not also read slot 0's result in the same bundle.
   assign LateBr1D = P.LATE_ALU_SUPPORTED & (P.ZICSR_SUPPORTED | P.ZIFENCEI_SUPPORTED) & P.ZCA_SUPPORTED &
                     Slot1IssueD & Slot1BranchD & (|Slot1LateWAD | |Slot1LateWBD) &
                     ~(Slot1LateADQ & |Slot1Rs1D) & ~(Slot1LateBDQ & |Slot1Rs2D);   // x0 is never a real dependency
@@ -663,7 +646,7 @@ module ieu import cvw::*; #(parameter cvw_t P) (
     .Slot1ImmSrcD, .Slot1InstrD, .Slot1Rs1D, .Slot1Rs2D, .Slot1Rs2E, .Slot1ForwardAE, .Slot1ForwardBE,                       // slot 1
     .Slot1ALUSrcAE, .Slot1ALUSrcBE, .Slot1ALUResultSrcE, .Slot1ALUSelectE, .Slot1Funct3E, .Slot1Funct7E,                  // slot 1
     .W64_1E, .UW64_1E, .Slot1SubArithE, .Slot1BSelectE, .Slot1ZBBSelectE, .Slot1BALUControlE, .Slot1BMUActiveE, .Slot1CZeroE, // slot 1
-    .Slot1BranchSignedE, .Slot1FlagsE, .Slot1IEUAdrE, .Slot1JumpE, .Slot1PCLinkE, .Slot1FuseBrAE, .Slot1FuseBrBE, .Slot1FuseBrAddE, // slot 1 branch / jal
+    .Slot1BranchSignedE, .Slot1FlagsE, .Slot1IEUAdrE, .Slot1JumpE, .Slot1PCLinkE, // slot 1 branch / jal
     .Slot1RegWriteW, .Slot1RdW,                                                                             // slot 1 write port
     .Slot1MemE, .Slot1FuseAdrE, .Slot1FuseStE, .Slot1ResultSrcW,                                                                         // slot 1 memory steering
     .Slot1MduE, .MDUSrcAE, .MDUSrcBE,                                                                   // slot 1 multiply steering
