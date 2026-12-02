@@ -81,7 +81,8 @@ module privileged import cvw::*; #(parameter cvw_t P) (
   output logic [P.XLEN-1:0] CSRReadValW,                                    // Value read from CSR
   output logic [1:0]        PrivilegeModeW,                                 // current privilege mode
   output logic [P.XLEN-1:0] SATP_REGW,                                      // supervisor address translation register
-  output logic              VirtModeW,                                      // current V: SATP_REGW is vsatp when 1
+  output logic              VirtModeW,                                      // current V
+  output logic              DataVirtModeW,                                  // loads/stores translate as V=1: SATP_REGW is vsatp
   output logic              STATUS_MXR, STATUS_SUM, STATUS_MPRV,            // status register bits
   output logic [1:0]        STATUS_MPP, STATUS_FS,                          // status register bits
   output logic              HSTATUS_SPVP,                                   // HLV/HLVX/HSV effective privilege
@@ -164,7 +165,7 @@ module privileged import cvw::*; #(parameter cvw_t P) (
     .sfencevmaM, .ExceptionM, .InvalidateICacheM, .ICacheStallF, .DCacheStallM, .DivBusyE, .FDivBusyE,
     .IClassWrongM, .IClassM, .DCacheMiss, .DCacheAccess, .ICacheMiss, .ICacheAccess,
     .NextPrivilegeModeM, .PrivilegeModeW, .VirtModeW, .HLVHSVInstrM, .CauseM, .SelHPTW,
-    .STATUS_MPP, .MSTATUS_MPV, .STATUS_SPP, .STATUS_TSR, .STATUS_TVM,
+    .STATUS_MPP, .MSTATUS_MPV, .DataVirtModeW, .STATUS_SPP, .STATUS_TSR, .STATUS_TVM,
     .STATUS_MIE, .STATUS_SIE, .STATUS_MXR, .STATUS_SUM, .STATUS_MPRV, .STATUS_TW, .STATUS_FS,
     .HSTATUS_SPV, .HSTATUS_SPVP, .HSTATUS_VTSR, .HSTATUS_VTW, .HSTATUS_VTVM, .VSSTATUS_SPP, .VSSTATUS_SIE,
     .MEDELEG_REGW, .HEDELEG_REGW, .HIDELEG_REGW, .HIE_REGW, .HGEIE_REGW, .MIP_REGW, .MIE_REGW, .MIDELEG_REGW,
