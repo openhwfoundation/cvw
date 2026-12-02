@@ -101,7 +101,8 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   logic                          ITLBWriteF;
   logic                          ITLBMissOrUpdateAF;
   logic [P.XLEN-1:0]             SATP_REGW;
-  logic                          VirtModeW;                       // current V: SATP_REGW is vsatp when 1
+  logic                          VirtModeW;                       // current V
+  logic                          DataVirtModeW;                   // loads/stores translate as V=1: SATP_REGW is vsatp
   logic                          STATUS_MXR, STATUS_SUM, STATUS_MPRV;
   logic [1:0]                    STATUS_MPP, STATUS_FS;
   logic [1:0]                    PrivilegeModeW;
@@ -234,7 +235,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
     .PMPADDR_ARRAY_REGW,          // connects to csr
     // hptw keep i/o
     .SATP_REGW,                   // from csr
-    .VirtModeW,                   // from privilege
+    .DataVirtModeW,               // from csr
     .STATUS_MXR,                  // from csr
     .STATUS_SUM,                  // from csr
     .STATUS_MPRV,                 // from csr
@@ -306,14 +307,14 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
       .MTimerInt, .MExtInt, .SExtInt, .MSwInt,
       .MTIME_CLINT, .HGEIPIn, .IEUAdrxTvalM, .TinstAddrOffsetM, .HPTWDataAccessFaultM, .SetFflagsM,
       .InstrAccessFaultF, .HPTWInstrAccessFaultF(HPTWInstrAccessFaultHeldF), .HPTWInstrPageFaultF(HPTWInstrPageFaultHeldF), .LoadAccessFaultM, .StoreAmoAccessFaultM, .SelHPTW,
-      .PrivilegeModeW, .SATP_REGW, .VirtModeW,
+      .PrivilegeModeW, .SATP_REGW, .VirtModeW, .DataVirtModeW,
       .STATUS_MXR, .STATUS_SUM, .STATUS_MPRV, .STATUS_MPP, .STATUS_FS,
       .HSTATUS_SPVP, .HLVHSVLegalM,
       .PMPCFG_ARRAY_REGW, .PMPADDR_ARRAY_REGW,
       .FRM_REGW, .ENVCFG_CBE, .ENVCFG_PBMTE, .ENVCFG_ADUE, .WaitM, .BigEndianM);
   end else begin
     assign {CSRReadValW, PrivilegeModeW,
-            SATP_REGW, VirtModeW, STATUS_MXR, STATUS_SUM, STATUS_MPRV, STATUS_MPP, STATUS_FS, FRM_REGW,
+            SATP_REGW, VirtModeW, DataVirtModeW, STATUS_MXR, STATUS_SUM, STATUS_MPRV, STATUS_MPP, STATUS_FS, FRM_REGW,
             // PMPCFG_ARRAY_REGW, PMPADDR_ARRAY_REGW,
             ENVCFG_CBE, ENVCFG_PBMTE, ENVCFG_ADUE,
             EPCM, TrapVectorM, RetM, TrapM,

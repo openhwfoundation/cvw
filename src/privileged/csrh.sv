@@ -505,8 +505,8 @@ module csrh import cvw::*;  #(parameter cvw_t P) (
 
   // VS CSRs: Guest-visible S-mode state
   // Match stvec/mtvec legalization: vectored mode requires the tighter BASE alignment.
-  assign VSTVECWriteValM = CSRWriteValM[0] ? {CSRWriteValM[P.XLEN-1:6], 6'b000001}
-                                           : {CSRWriteValM[P.XLEN-1:2], 2'b00};
+  assign VSTVECWriteValM = (CSRWriteValM[0] & P.VECTORED_INTERRUPTS_SUPPORTED) ? {CSRWriteValM[P.XLEN-1:6], 6'b000001}
+                                                                              : {CSRWriteValM[P.XLEN-1:2], 2'b00};
   flopenr #(P.XLEN) VSTVECreg(clk, reset, WriteVSTVECM, VSTVECWriteValM, VSTVEC_REGW);
   flopenr #(P.XLEN) VSSCRATCHreg(clk, reset, WriteVSSCRATCHM, CSRWriteValM, VSSCRATCH_REGW);
   flopenr #(P.XLEN) VSEPCreg(clk, reset, WriteVSEPCM, NextEPCM, VSEPC_REGW);
