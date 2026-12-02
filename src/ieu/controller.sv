@@ -77,7 +77,7 @@ module controller import cvw::*; #(parameter cvw_t P) (
   output logic        CSRWriteFenceM,          // CSR write or fence instruction; needs to flush the following instructions
   output logic [4:0]  RdE, RdM,                // Pipelined destination registers
   output logic        HLVHSVInstrM,            // Valid HLV/HLVX/HSV encoding in Memory stage
-  output logic        HLVXInstrM,              // Vlaid HLVX encoding in Memory stage
+  output logic        HLVXInstrM,              // Valid HLVX encoding in Memory stage
   // Forwarding controls
   output logic [4:0]  RdW                      // Destination register in Writeback stage
 );
@@ -258,8 +258,7 @@ module controller import cvw::*; #(parameter cvw_t P) (
     end
     assign HLVHSVInstrD = (OpD == 7'b1110011) & (Funct3D == 3'b100) &
                           (Funct7D[6:3] == 4'b0110) & HLVHSVValidD;
-    assign HLVXInstrD = (OpD == 7'b1110011) & (Funct3D == 3'b100) & (Rs2D == 5'b00011) &
-                          ((Funct7D == 7'b0110010) | (Funct7D == 7'b0110100)) & HLVHSVValidD;
+    assign HLVXInstrD = HLVHSVInstrD & HLVHSVLoadD & Rs2D[1]; // valid HLV rs2 is 0, 1, or 3 (HLVX)
     assign HLVHSVLoadD = ~Funct7D[0];
     // HLV/HLVX/HSV have SYSTEM encodings but execute as zero-offset loads/stores.
     // Convert their width/sign encoding to the ordinary LSU Funct3 format.
