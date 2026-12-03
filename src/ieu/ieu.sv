@@ -89,7 +89,7 @@ module ieu import cvw::*; #(parameter cvw_t P) (
   // Forwarding signals
   logic [4:0] Rs1D, Rs2D;
   logic [4:0] Rs2E;                                           // Source registers
-  logic [2:0] ForwardAE, ForwardBE;                           // Select signals for forwarding multiplexers (bit 2 is 0 in single issue)
+  logic [1:0] ForwardAE, ForwardBE;                           // Select signals for forwarding multiplexers
   logic       RegWriteW;                                      // Register will be written in Writeback stage
   logic       BranchSignedE;                                  // Branch does signed comparison on operands
   logic       BMUActiveE;                                     // Bit manipulation instruction being executed
@@ -108,12 +108,10 @@ module ieu import cvw::*; #(parameter cvw_t P) (
     .FlushDCacheM, .InstrValidM, .InstrValidE, .InstrValidD, .FWriteIntM,
     .StallW, .FlushW, .RegWriteW, .IntDivW, .ResultSrcW, .CSRWriteFenceM, .InvalidateICacheM,
     .RdW, .RdE, .RdM,
-    .Slot1Rs1D(5'b0), .Slot1Rs2D(5'b0), .FuseLoadD(1'b0),
-    .RegWriteOtherM(1'b0), .RegWriteOtherW(1'b0), .RdOtherM(5'b0), .RdOtherW(5'b0),
-    .Slot1StructuralStallD(), .SlowResultE(), .MemRWD(), .RegWriteM(), .RegWriteE());
+    .FuseLoadD(1'b0), .SlowResultE(), .Rs1E(), .MemRWD(), .RegWriteM(), .RegWriteE());
 
   datapath #(P) dp(
-    .clk, .reset, .ImmSrcD, .InstrD, .Rs1D, .Rs2D, .Rs2E, .StallE, .FlushE, .ForwardAE(ForwardAE[1:0]), .ForwardBE(ForwardBE[1:0]), .W64E, .UW64E, .SubArithE,
+    .clk, .reset, .ImmSrcD, .InstrD, .Rs1D, .Rs2D, .Rs2E, .StallE, .FlushE, .ForwardAE, .ForwardBE, .W64E, .UW64E, .SubArithE,
     .Funct3E, .Funct7E, .ALUSrcAE, .ALUSrcBE, .ALUResultSrcE, .ALUSelectE, .JumpE, .BranchSignedE,
     .PCE, .PCLinkE, .FlagsE, .IEUAdrE, .ForwardedSrcAE, .ForwardedSrcBE, .BSelectE, .ZBBSelectE, .BALUControlE, .BMUActiveE, .CZeroE,
     .StallM, .FlushM, .FWriteIntM, .FIntResM, .SrcAM, .WriteDataM, .FCvtIntW,
