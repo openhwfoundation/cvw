@@ -63,7 +63,7 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   output logic                      IllegalVPUInstrD,                           // Is the instruction an illegal fpu instruction (to IFU)
   // Writeback stage
   output logic [P.XLEN-1:0]         VIEUFPResultFinalW,                         // Int or FP result for X or F regs
-  output logic [4:0]                VSetFflagsW,                                // vector FP flags (to privileged unit)
+  output logic [4:0]                VSetFflagsM,                                // vector FP flags (to privileged unit)
   // CSR state
   input logic [1:0]                 STATUS_FS,                                  // floating-point (FS) field in status register
   input logic [1:0]                 STATUS_VS,                                  // vector (VS) field in status register
@@ -118,7 +118,7 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   logic [P.XLEN-1:0] VLD;                     // vl seen by Decode, forwarded from an older vset
   logic [P.VLEN-1:0] v0D;
 
-  logic [4:0]        VFEUFlagsW [P.VPU_FP_EU-1:0];
+  logic [4:0]        VFEUSetFflagsM [P.VPU_FP_EU-1:0];
   logic [P.XLEN-1:0] VIEUResultToScalarW [P.VPU_INT_EU-1:0];
 
   //logic       IllegalVPUInstrD;
@@ -263,13 +263,13 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
                        .VFMoveD, .VFMergeD, .VScalarMoveD, .VReductionD, .VdEEWD, .Vs2EEWD, .Vs1EEWD,
                        .MicroOpD(MicroOpIndexD), .VLD, .FrmD(FRM_REGW), .VdFinalD, .VRegWriteD,
                        .VRD1D, .VRD2D, .VRD3D, .v0D, .FRD1D,
-                       .VFEUResultW(VIEUResultW[EU]), .VFEUFlagsW(VFEUFlagsW[i]),
+                       .VFEUResultW(VIEUResultW[EU]), .VFEUSetFflagsM(VFEUSetFflagsM[i]),
                        .VFEUBeatValidW(VIEUBeatValidW[EU]), .VFEUBeatW(VIEUBeatW[EU]),
                        .VFEUVRegWriteW(VIEUVRegWriteW[EU]), .VFEUVdFinalW(VIEUVdFinalW[EU]));
     assign VIEURegWriteW[EU] = '0;  // *** don't write scalar reg yet so tied to 0
   end
 
-  or_rows #(P.VPU_FP_EU, 5) VFlagsAOMux(.a(VFEUFlagsW), .y(VSetFflagsW));
+  or_rows #(P.VPU_FP_EU, 5) VFlagsAOMux(.a(VFEUSetFflagsM), .y(VSetFflagsM));
 
   // .vf reads fs1 in Decode; the FPU stalls it until an older write to fs1 reaches the register file
   assign VReadFPD = (InstrD[6:0] == 7'b1010111) & (InstrD[14:12] == 3'b101);

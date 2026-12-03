@@ -56,7 +56,7 @@ module vfeu import cvw::*, fpu_pkg::*;  #(parameter cvw_t P, parameter fpu_t FP)
   output logic [P.VPU_INT_BLEN-1:0]    VFEUResultW,              // result bank (to sVRF)
   output logic                         VFEUBeatValidW,           // result bank is valid
   output logic [$clog2((P.VLEN/P.ELEN) + 1)-1:0] VFEUBeatW,      // bank number of result
-  output logic [4:0]                   VFEUFlagsW,               // fflags of the micro-op, with its last beat
+  output logic [4:0]                   VFEUSetFflagsM,           // fflags of the micro-op, as its last beat enters W
   output logic                         VFEUVRegWriteW,           // writes vd
   output logic [4:0]                   VFEUVdFinalW              // vd register of the result
 );
@@ -263,7 +263,7 @@ module vfeu import cvw::*, fpu_pkg::*;  #(parameter cvw_t P, parameter fpu_t FP)
     {VdFinalE, VRegWriteE, ExecutionUnitOrderE, BeatE, ExecutionUnitResultValidE, VdEEWE, BeatEEWE, MicroOpE, VReductionE},
     {VdFinalM, VRegWriteM, ExecutionUnitOrderM, BeatM, ExecutionUnitResultValidM, VdEEWM, BeatEEWM, MicroOpM, VReductionM});
 
-  // Only bank 0 of old vd is in VRD3E by now; it is enough, since the sVRF keeps old vd of inactive bytes and a mask result is in bank 0
+  // Only bank 0 of old vd is in VRD3E by now, since sVRF keeps old vd of inactive bytes and a mask result is in bank 0
   // A reduction starts from vs1, so with every element masked it writes vs1[0]
   flopenr #(P.VLEN) OldVdMReg(clk, reset, BeatDoneE & (BeatE == '0), VReductionE ? VRD1E : VRD3E, OldVdM);
 
@@ -303,6 +303,7 @@ module vfeu import cvw::*, fpu_pkg::*;  #(parameter cvw_t P, parameter fpu_t FP)
   or_rows #(P.VPU_FP_LANES, 5) flagsor(LaneFlagsM, BeatFlagsM);
   assign FlagsNextM = BeatFlagsM | (FlagsW & {5{BeatM != '0}});
   flopenr #(5) FlagsWReg(clk, reset, BeatDoneM, FlagsNextM, FlagsW);
+  assign VFEUSetFflagsM = FlagsNextM & {5{BeatDoneM & ExecutionUnitResultValidM & ~FlushW}};
 
   flopenrc #(8+SVRFBEATW+P.VPU_QUEUEDEPTH) ControlRegW(clk, reset, FlushW, ~StallW,
     {VdFinalM, VRegWriteM, VdBankM, BeatDoneM, BeatDoneM & ExecutionUnitResultValidM, ExecutionUnitOrderM},
@@ -313,6 +314,5 @@ module vfeu import cvw::*, fpu_pkg::*;  #(parameter cvw_t P, parameter fpu_t FP)
   assign ExecutionUnitResultValidW = ResultValidW & ~StallW;
   assign VFEUBeatW                 = BankW;
   assign VFEUResultW               = ResultW[int'(BankW)*P.VPU_INT_BLEN +: P.VPU_INT_BLEN];
-  assign VFEUFlagsW                = ExecutionUnitResultValidW ? FlagsW : '0;  // flags of the micro-op, once
 
 endmodule

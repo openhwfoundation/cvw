@@ -173,7 +173,7 @@ module vcontroller import cvw::*;  #(parameter cvw_t P) (
 
   assign CommitW = HeadCompleteW & ~InstrOrderQueueEmptyD & ~StallW;
 
-  // fflags and fcsr accesses, need to wait for older vector fp instr to set their flags in W
+  // fflags and fcsr accesses, wait for older vector fp instr to set their flags
   assign FflagsCSRD = (InstrD[6:0] == 7'b1110011) & (InstrD[14:12] != 3'b000) & (InstrD[31:20] == 12'h001 | InstrD[31:20] == 12'h003);
 
   assign VPUFrontEndBusyD = InstrOrderQueueFullD | MicroOpNotLastD | (VWriteIntD & ~VsetD & ~InstrOrderQueueEmptyD) | VHazardStallD | DirectStallD | EUBusyStallD |
