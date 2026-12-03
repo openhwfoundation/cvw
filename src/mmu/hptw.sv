@@ -577,7 +577,7 @@ module hptw import cvw::*; #(parameter cvw_t P) (
   flopenl #(.TYPE(statetype)) WalkerStateReg(clk, reset | FlushW, 1'b1, NextWalkerState, IDLE, WalkerState);
   always_comb
     case (WalkerState)
-      IDLE:       if (AcceptReq)                                           NextWalkerState = S1Active ? InitialWalkerState : GInitialWalkerState; // If vsatp bare go straight ot G stage
+      IDLE:       if (AcceptReq)                                           NextWalkerState = (S1Active | ~P.H_SUPPORTED) ? InitialWalkerState : GInitialWalkerState; // If vsatp bare go straight ot G stage
                   else                                                     NextWalkerState = IDLE;
       L4_ADR:                                                              NextWalkerState = GActive ? GInitialWalkerState : L4_RD; // First access in SV57 // exclusion-tag: hptw-l4-adr
       L4_RD:      if (HPTWFaultM)                                          NextWalkerState = FAULT;
