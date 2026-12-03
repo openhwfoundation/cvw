@@ -31,18 +31,18 @@ module stimulus;
    logic                          rst;
 
    logic                          Xs, Ys, Zs;                   // input's signs
-   logic [P.NE-1:0]               Xe, Ye, Ze;                   // input's biased exponents in B(NE.0) format
-   logic [P.NF:0]                 Xm, Ym, Zm;                   // input's significands in U(0.NF) format
+   logic [FP.NE-1:0]               Xe, Ye, Ze;                   // input's biased exponents in B(NE.0) format
+   logic [FP.NF:0]                 Xm, Ym, Zm;                   // input's significands in U(0.NF) format
    logic                          XZero, YZero, ZZero;          // is the input zero
    logic [2:0]                    OpCtrl;                       // operation control
    logic                          ASticky;                      // sticky bit that is calculated during alignment
-   logic [P.FMALEN-1:0]           Sm;                           // the positive sum's significand
+   logic [FP.FMALEN-1:0]           Sm;                           // the positive sum's significand
    logic                          InvA;                         // Was A inverted for effective subtraction (P-A or -P+A)
    logic                          As;                           // the aligned addend's sign (modified Z sign for other operations)
    logic                          Ps;                           // the product's sign
    logic                          Ss;                           // the sum's sign
-   logic [P.NE+1:0]               Se;                           // the sum's exponent
-   logic [$clog2(P.FMALEN+1)-1:0] SCnt;                         // normalization shift count
+   logic [FP.NE+1:0]               Se;                           // the sum's exponent
+   logic [$clog2(FP.FMALEN+1)-1:0] SCnt;                         // normalization shift count
 
    logic [31:0]                   errors;
    logic [31:0]                   vectornum;
@@ -60,14 +60,14 @@ module stimulus;
    logic [2:0]                    Frm;
    logic [1:0]                    Fmt;
    logic [1:0]                    PostProcSel;
-   logic [P.CVTLEN-1:0]           CvtLzcIn;
-   logic [P.FLEN-1:0]             PostProcRes;
+   logic [FP.CVTLEN-1:0]           CvtLzcIn;
+   logic [FP.FLEN-1:0]             PostProcRes;
    logic [4:0]                    PostProcFlg;
    logic [P.XLEN-1:0]             FCvtIntRes;
-   logic [P.NE+1:0]               DivUe;
-   logic [P.DIVb:0]               DivUm;
-   logic [P.NE:0]                 CvtCe;
-   logic [P.LOGCVTLEN-1:0]        CvtShiftAmt;
+   logic [FP.NE+1:0]               DivUe;
+   logic [FP.DIVb:0]               DivUm;
+   logic [FP.NE:0]                 CvtCe;
+   logic [FP.LOGCVTLEN-1:0]        CvtShiftAmt;
 
    logic Zero;
    logic XSubnorm;
@@ -82,9 +82,9 @@ module stimulus;
    logic XInf;
    logic YInf;
    logic ZInf;
-   logic [P.FLEN-1:0]             XPostBox;                     // X after being properly NaN-boxed
-   logic [P.NE-2:0]               Bias;                         // Exponent bias
-   logic [P.LOGFLEN-1:0]          Nf;                           // Number of fractional bits
+   logic [FP.FLEN-1:0]             XPostBox;                     // X after being properly NaN-boxed
+   logic [FP.NE-2:0]               Bias;                         // Exponent bias
+   logic [FP.LOGFLEN-1:0]          Nf;                           // Number of fractional bits
 
    integer                        fd;
    integer                        handle3;
@@ -93,7 +93,7 @@ module stimulus;
    logic [31:0]                   VectorNum=0;                  // index for test vector
    logic [31:0]                   FrmNum=0;                     // index for rounding mode
    logic [31:0]                   OpCtrlNum=0;                  // index for OpCtrl
-   logic [P.Q_LEN*4+7:0]          TestVectors[MAXVECTORS-1:0];  // list of test vectors
+   logic [FP.Q_LEN*4+7:0]          TestVectors[MAXVECTORS-1:0];  // list of test vectors
    logic                          vectors_ready;
 
    unpack #(FP) unpack (.X(X), .Y(Y), .Z(Z), .Fmt(Fmt), .XEn(1'b1),
@@ -183,10 +183,10 @@ module stimulus;
 
       for (int i = 0; i < num_vectors; i++) begin
         // take the ith packed vector
-        #40 X   = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVectors[i][8+4*(P.H_LEN)-1 : 8+3*(P.H_LEN)]};
-        #0  Y   = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVectors[i][8+3*(P.H_LEN)-1 : 8+2*(P.H_LEN)]};
-        #0  Z   = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVectors[i][8+2*(P.H_LEN)-1 : 8+P.H_LEN]};
-        #0  Res = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVectors[i][8+(P.H_LEN-1)   : 8]};
+        #40 X   = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVectors[i][8+4*(FP.H_LEN)-1 : 8+3*(FP.H_LEN)]};
+        #0  Y   = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVectors[i][8+3*(FP.H_LEN)-1 : 8+2*(FP.H_LEN)]};
+        #0  Z   = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVectors[i][8+2*(FP.H_LEN)-1 : 8+FP.H_LEN]};
+        #0  Res = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVectors[i][8+(FP.H_LEN-1)   : 8]};
         #0  Flg = TestVectors[i][4:0];
         #40 if ((PostProcRes != Res) || (PostProcFlg != Flg)) begin
           errors += 1;
