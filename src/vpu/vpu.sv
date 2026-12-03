@@ -54,9 +54,9 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   // TODO *** Cannot use decoded control from IEU because the there are overlapping vector instructions?
   output logic [1:0]                VMemRWE, VMemRWM,                           // Memory read/write (to LSU): [1] = read, [0] = write
   output logic [2:0]                VSizeM,
-  output logic [P.VLEN-1:0]         VWriteDataM,                                // Data to be written to memory (to LSU)
+  output logic [P.VPU_BLEN-1:0]     VWriteDataM,                                // Data to be written to memory (to LSU), one beat
   output logic [P.XLEN-1:0]         VEUAdrE, VEUAdrM,                           // Address to be written to memory (to LSU)
-  input logic [P.VLEN-1:0]          VReadDataM,                                // Read data (from LSU)
+  input logic [P.VPU_BLEN-1:0]      VReadDataM,                                // Read data (from LSU), one beat
   output logic [P.XLEN-1:0]         VIntResM,                                   // vl for rd (to IEU)
   output logic                      IllegalVPUInstrD,                           // Is the instruction an illegal fpu instruction (to IFU)
   // Writeback stage
@@ -175,7 +175,8 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
 
   // *** BLEN should be ELEN * max lanes across EU types when the other EUs are added
   // *** byte enables are all ones until masking is added
-  for (i = P.VPU_INT_EU; i < P.VPU_EU; i++) assign VIEUByteMaskW[i] = '1;
+  // the LSU EUs drive their own byte masks (vlsuif)
+  for (i = P.VPU_INT_EU + P.VPU_LSU_EU; i < P.VPU_EU; i++) assign VIEUByteMaskW[i] = '1;
 
   // Old vd streams from VRF banks and fills micro-op's sVRF entry before its result beats arrive
   vactivemask #(P.VLEN) vactivemask(.VLD(VLD[$clog2(P.VLEN):0]), .VdEEWD, .MicroOpIndexD, .VMaskedD, .VWriteElementsD, .v0D,
@@ -230,9 +231,9 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
                        .ExecutionUnitOrderD(ExecutionUnitOrderD[i+P.VPU_INT_EU]),
                        .ExecutionUnitOrderW(ExecutionUnitOrderW[i+P.VPU_INT_EU]),
                        .BeatValidW(VIEUBeatValidW[i+P.VPU_INT_EU]), .LastBeatW(ExecutionUnitResultValidW[i+P.VPU_INT_EU]),
-                       .BeatW(VIEUBeatW[i+P.VPU_INT_EU]), .VResultW(VIEUResultW[i+P.VPU_INT_EU]),
+                       .BeatW(VIEUBeatW[i+P.VPU_INT_EU]), .VResultW(VIEUResultW[i+P.VPU_INT_EU]), .VByteMaskW(VIEUByteMaskW[i+P.VPU_INT_EU]),
                        .VdW(VIEUVdFinalW[i+P.VPU_INT_EU]), .VRegWriteW(VIEUVRegWriteW[i+P.VPU_INT_EU]),
-                       .VMemRWD, .Vs3D(P.VLEN'(VRD3D[0])), .VMemRWE, .VMemRWM, .VWriteDataM, .VEUAdrE, .VEUAdrM, .VSizeM, .VReadDataM);
+                       .VMemRWD, .ActiveByteMaskD, .VRD3D, .VMemRWE, .VMemRWM, .VWriteDataM, .VEUAdrE, .VEUAdrM, .VSizeM, .VReadDataM);
 
     //assign VIEUResultToScalarW[i+P.VPU_INT_EU] = '0;
     assign VIEURegWriteW[i+P.VPU_INT_EU] = '0;

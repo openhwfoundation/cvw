@@ -54,8 +54,8 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   input  logic [P.XLEN-1:0]       VEUAdrE,                              // Execution stage vector memory address
   input  logic [P.XLEN-1:0]       VEUAdrM,                              // Memory stage vector memory address
   input  logic [2:0]              VSizeM,                               // Vector memory access size: 0-6 = 1, 2, 4, 8, 16, 32, 64 bytes
-  input  logic [P.VLEN-1:0]       VWriteDataM,                          // Write data from VPU
-  output logic [P.VLEN-1:0]       VReadDataM,                           // Read data to VPU
+  input  logic [P.VPU_BLEN-1:0]   VWriteDataM,                          // Write data from VPU, one beat
+  output logic [P.VPU_BLEN-1:0]   VReadDataM,                           // Read data to VPU, one beat
   // faults
   output logic                     LoadPageFaultM, StoreAmoPageFaultM,   // Page fault exceptions
   output logic                     LoadMisalignedFaultM,                 // Load address misaligned fault
@@ -174,15 +174,16 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   mux2 #(2) effmemrwemux(MemRWE, VMemRWE, VectorOpE, effMemRWE);
   mux2 #(2) effmemrwmmux(MemRWM, VMemRWM, VectorOpM, effMemRWM);
 
-  // vector element sizes map to unsigned scalar loads (lbu/lhu/lwu/ld) so no sign extension
-  assign effFunct3M = ~VectorOpM ? Funct3M : (VSizeM >= 3'd3) ? 3'b011 : {1'b1, VSizeM[1:0]};
+  // vector element sizes map to unsigned scalar loads (lbu/lhu/lwu/ld) so no sign extension,
+  // and to scalar stores (sb/sh/sw/sd): swbytemask uses all of Size, so a store must keep bit 2 clear
+  assign effFunct3M = ~VectorOpM ? Funct3M : (VSizeM >= 3'd3) ? 3'b011 : {VMemRWM[1], VSizeM[1:0]};
 
   mux2 #(P.XLEN) effadremux(IEUAdrE, VEUAdrE, VectorOpE, effAdrE);
   mux2 #(P.XLEN) effadrmmux(IEUAdrM, VEUAdrM, VectorOpM, effAdrM);
 
-  // *** assumes VLEN > LLEN; only the low LLEN bits are written / read for now
-  mux2 #(P.LLEN) vwritedatamux(IMAFWriteDataM, VWriteDataM[P.LLEN-1:0], VectorOpM, effWriteDataM);
-  assign VReadDataM = {{(P.VLEN-P.LLEN){1'b0}}, ReadDataM};
+  // *** only LLEN bits of the beat are written / read for now; the casts pad or truncate when VPU_BLEN != LLEN
+  mux2 #(P.LLEN) vwritedatamux(IMAFWriteDataM, P.LLEN'(VWriteDataM), VectorOpM, effWriteDataM);
+  assign VReadDataM = P.VPU_BLEN'(ReadDataM);
 
   /////////////////////////////////////////////////////////////////////////////////////////////
   // Pipeline for IEUAdr E to M
