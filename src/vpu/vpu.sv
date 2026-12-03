@@ -144,6 +144,8 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   logic [1:0]                  VWriteElementsD;
   logic                        BanksDrainedD, DirectAccessD; // direct bank access for vrgather / vcompress
   logic [4:0]                  DirectVs1D, DirectVs2D;
+  logic [4:0]                  DirectVs1E [P.VPU_INT_EU-1:0];
+  logic [4:0]                  DirectVs2E [P.VPU_INT_EU-1:0];
 
   // divide into control and data path
 
@@ -199,8 +201,8 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   assign VRegWriteW = CommitW & HeadVRegWriteW;
 
   // *** registers come from the gather / compress EU when it is added
-  assign DirectVs1D = '0;
-  assign DirectVs2D = '0;
+  assign DirectVs1D = DirectVs1E[0] | DirectVs1E[1];
+  assign DirectVs2D = DirectVs2E[0] | DirectVs2E[1];
 
   vregfile #(P) vregfile(.clk, .reset, .VectorStallE,
                               .Vs1D(Vs1FinalD), .Vs2D(Vs2FinalD), .VdD(VdFinalD), .OldVdD(EnqueueD), .OrderD,
@@ -214,11 +216,11 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
                    .ExecutionUnitResultValidW(ExecutionUnitResultValidW[i]),
                    .InstrD, .PCD, .ExecutionUnitOrderD(ExecutionUnitOrderD[i]), .ExecutionUnitOrderW(ExecutionUnitOrderW[i]),
                    .ControllerValidD(ControllerValidD[i]), .ExecutionUnitReadyD(ExecutionUnitReadyD[i]), .VMD, .Funct3D, .Funct6D,
-                   .VdFinalD, .RegWriteD(VWriteIntD), .VRegWriteD, .VALUSrcAD, .VALUResultSrcD, .VSEWD(VTYPED[5:3]), .VALUSelectD, .VSubD, .VRSubD, .VMaxD,
+                   .VdFinalD, .Vs1FinalD, .Vs2FinalD, .RegWriteD(VWriteIntD), .VRegWriteD, .VALUSrcAD, .VALUResultSrcD, .VSEWD(VTYPED[5:3]), .VALUSelectD, .VSubD, .VRSubD, .VMaxD,
                    .VLaneSelectD, .VShiftSelectD, .VMulSelectD, .VMulSignD, .VLD(VLD[$clog2(P.VLEN):0]),
                    .VRD1D, .VRD2D, .VRD3D, .v0D, .R1D, .VIEUResultToScalarW(VIEUResultToScalarW[i]),
                    .VIEUResultW(VIEUResultW[i]), .VIEURegWriteW(VIEURegWriteW[i]), .VIEUVRegWriteW(VIEUVRegWriteW[i]), .VIEUByteMaskW(VIEUByteMaskW[i]),
-                   .VIEUBeatValidW(VIEUBeatValidW[i]), .VIEUBeatW(VIEUBeatW[i]), .VIEUVdFinalW(VIEUVdFinalW[i]));
+                   .VIEUBeatValidW(VIEUBeatValidW[i]), .VIEUBeatW(VIEUBeatW[i]), .VIEUVdFinalW(VIEUVdFinalW[i]), .DirectVs1E(DirectVs1E[i]), .DirectVs2E(DirectVs2E[i]));
   end
 
   // vector load/store interface: exactly one (P.VPU_LSU_EU == 1), at EU index P.VPU_INT_EU

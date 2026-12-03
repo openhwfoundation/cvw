@@ -573,13 +573,14 @@ module vdecoder import cvw::*;  #(parameter cvw_t P) (
       endcase
   end
 
-  // lane result select: 000 for alu, 001 for vmul, 010 for move, 011 for shift, 100 for slide
+  // lane result select: 000 for alu, 001 for vmul, 010 for move, 011 for shift, 100 for slide, 101 for gather
   always_comb begin
     case (VOpClassD)
       VOPCLASS_MUL: VLaneSelectD = 3'b001;
       VOPCLASS_MOVE: VLaneSelectD = 3'b010; //***SK: VOPCLASS_MOVE includes more than vmv.v.v/vmv.v.x. vmerge, mask logicals, vredand/or/xor, and vmvr.v
       VOPCLASS_SHIFT: VLaneSelectD = 3'b011; // vsll, vsrl, vsra, vssrl, vssra
       VOPCLASS_SLIDE: VLaneSelectD = 3'b100; // vslideup, vslidedown, vslide1up, vslide1down
+      VOPCLASS_GATHER: VLaneSelectD = 3'b101; // vrgather
       default:      VLaneSelectD = 3'b000;
     endcase
   end

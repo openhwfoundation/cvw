@@ -23,6 +23,9 @@ vmv.x.s
 vor.vi
 vor.vv
 vor.vx
+vrgather.vi
+vrgather.vv
+vrgather.vx
 vrsub.vi
 vrsub.vx
 vslide1down.vx
