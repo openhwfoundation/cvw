@@ -64,11 +64,10 @@ module vieu import cvw::*;  #(parameter cvw_t P)
   input logic [1:0]                   VMulSelectD,                    // vmul result: 00 vmul, 01 vmulh, 10 vwmul
   input logic [1:0]                   VMulSignD,                      // vmul signedness: {vs1 signed, vs2 signed}
   input logic [$clog2(P.VLEN):0]      VLD,
-   // datapath from VRF banks, bank i holds beat i of reg read i cycles after dispatch
+   // datapath from the VRF: the beat of this EU's request, one per cycle
   // *** banks are shared by int and float EUs and vieu should take one bank per beat while VPU_BLEN = VPU_INT_BLEN
-  input logic [P.VPU_BLEN-1:0]        VRD1D [P.VPU_BANKS-1:0],
-  input logic [P.VPU_BLEN-1:0]        VRD2D [P.VPU_BANKS-1:0],
-  input logic [P.VPU_BLEN-1:0]        VRD3D [P.VPU_BANKS-1:0],        // vd as an operand (vmacc, vslideup)
+  input logic [P.VPU_BLEN-1:0]        VRD1D, VRD2D,
+  input logic [P.VPU_BLEN-1:0]        VRD3D,                          // vd as an operand (vmacc, vslideup)
   input logic [P.VLEN-1:0]            v0D,                            // v0 as an operand (vmerge, vadc), whole register
    //
   // from/to the scalar core
@@ -85,7 +84,6 @@ module vieu import cvw::*;  #(parameter cvw_t P)
   // might have to bring back notconsummedW and the localStall back when later making svrf entries less than EU number
 
   localparam BEATBITLEN = $clog2((P.VLEN/P.ELEN) + 1);
-  localparam BEATSELBITS = (P.VPU_INT_MAX_BEATS > 1) ? $clog2(P.VPU_INT_MAX_BEATS) : 1;  // selects a beat of the register
   //localparam VLBITLEN = $clog2(P.VLEN);
   localparam XLENTOINTLANES = P.VPU_INT_BLEN / P.XLEN;
 
@@ -123,7 +121,6 @@ module vieu import cvw::*;  #(parameter cvw_t P)
   logic [P.VPU_QUEUEDEPTH-1:0] ExecutionUnitOrderE, ExecutionUnitOrderM;
 
   logic [P.XLEN-1:0]         R1E;                 // scalar rs1 captured with the micro-op
-  logic [BEATSELBITS-1:0]    ReadBankD;           // bank holding the beat Execute computes next
   logic [P.VPU_INT_BLEN-1:0] VRD1E, VRD2E, VRD3E; // operand beat in Execute
   logic [P.VLEN-1:0]         v0E;                 // v0 from the first element of the current beat
   logic [P.VLEN-1:0]         V0NextE;             // v0 from the first element of the next beat
@@ -182,10 +179,9 @@ module vieu import cvw::*;  #(parameter cvw_t P)
   // take one beat per cycle from the stream
   // not cleared by flush
   // stream holds while Execute stalls
-  assign ReadBankD = CaptureD ? '0 : BeatE[BEATSELBITS-1:0] + 1'b1;
-  flopenr #(P.VPU_INT_BLEN) VRD1EReg(clk, reset, ~VectorStallE, VRD1D[ReadBankD], VRD1E);
-  flopenr #(P.VPU_INT_BLEN) VRD2EReg(clk, reset, ~VectorStallE, VRD2D[ReadBankD], VRD2E);
-  flopenr #(P.VPU_INT_BLEN) VRD3EReg(clk, reset, ~VectorStallE, VRD3D[ReadBankD], VRD3E);
+  flopenr #(P.VPU_INT_BLEN) VRD1EReg(clk, reset, ~VectorStallE, VRD1D, VRD1E);
+  flopenr #(P.VPU_INT_BLEN) VRD2EReg(clk, reset, ~VectorStallE, VRD2D, VRD2E);
+  flopenr #(P.VPU_INT_BLEN) VRD3EReg(clk, reset, ~VectorStallE, VRD3D, VRD3E);
 
   // unlike the integer controller and datapath, the controller must be pipelined inside the vieu, because the
   // controll is routed to different EUs.
