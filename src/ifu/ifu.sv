@@ -378,23 +378,28 @@ module ifu import cvw::*; #(parameter cvw_t P) (
     end
 
     // mux between the alignments of uncached reads.
-    // window is shifted so the halfword at PCSpillF lands at bit 0 and zero-filled above the beat.
-    // Each alignment is formed 64 bits wide and cut to the fetch window, so a single-issue core keeps 32.
-    logic [63:0] UncachedShift0, UncachedShift1, UncachedShift2, UncachedShift3;
-    if (P.XLEN == 64) begin : uncshift64
-      assign UncachedShift0 = FetchBuffer[64-1:0];
-      assign UncachedShift1 = {16'b0, FetchBuffer[64-1:16]};
-      assign UncachedShift2 = {32'b0, FetchBuffer[64-1:32]};
-      assign UncachedShift3 = {48'b0, FetchBuffer[64-1:48]};
-      mux4 #(FETCHWIDTH) UncachedShiftInstrMux(UncachedShift0[FETCHWIDTH-1:0], UncachedShift1[FETCHWIDTH-1:0],
-                                               UncachedShift2[FETCHWIDTH-1:0], UncachedShift3[FETCHWIDTH-1:0],
-                                               PCSpillF[2:1], ShiftUncachedInstr);
-    end else begin : uncshift32
-      assign UncachedShift0 = {32'b0, FetchBuffer[32-1:0]};
-      assign UncachedShift1 = {48'b0, FetchBuffer[32-1:16]};
-      assign {UncachedShift2, UncachedShift3} = '0;
-      mux2 #(FETCHWIDTH) UncachedShiftInstrMux(UncachedShift0[FETCHWIDTH-1:0], UncachedShift1[FETCHWIDTH-1:0], PCSpillF[1], ShiftUncachedInstr);
-    end
+    if (P.SUPERSCALAR_SUPPORTED) begin : uncshiftwide
+      // The 64-bit fetch window is shifted so the halfword at PCSpillF lands at bit 0 and zero-filled above the beat.
+      logic [63:0] UncachedShift0, UncachedShift1, UncachedShift2, UncachedShift3;
+      if (P.XLEN == 64) begin : uncshift64
+        assign UncachedShift0 = FetchBuffer[64-1:0];
+        assign UncachedShift1 = {16'b0, FetchBuffer[64-1:16]};
+        assign UncachedShift2 = {32'b0, FetchBuffer[64-1:32]};
+        assign UncachedShift3 = {48'b0, FetchBuffer[64-1:48]};
+        mux4 #(FETCHWIDTH) UncachedShiftInstrMux(UncachedShift0[FETCHWIDTH-1:0], UncachedShift1[FETCHWIDTH-1:0],
+                                                 UncachedShift2[FETCHWIDTH-1:0], UncachedShift3[FETCHWIDTH-1:0],
+                                                 PCSpillF[2:1], ShiftUncachedInstr);
+      end else begin : uncshift32
+        assign UncachedShift0 = {32'b0, FetchBuffer[32-1:0]};
+        assign UncachedShift1 = {48'b0, FetchBuffer[32-1:16]};
+        assign {UncachedShift2, UncachedShift3} = '0;
+        mux2 #(FETCHWIDTH) UncachedShiftInstrMux(UncachedShift0[FETCHWIDTH-1:0], UncachedShift1[FETCHWIDTH-1:0], PCSpillF[1], ShiftUncachedInstr);
+      end
+    end else
+    if (P.XLEN == 64) mux4 #(32) UncachedShiftInstrMux(FetchBuffer[32-1:0], FetchBuffer[48-1:16],
+                                                       FetchBuffer[64-1:32], {16'b0, FetchBuffer[64-1:48]},
+                                                       PCSpillF[2:1], ShiftUncachedInstr);
+    else mux2 #(32) UncachedShiftInstrMux(FetchBuffer[32-1:0], {16'b0, FetchBuffer[32-1:16]}, PCSpillF[1], ShiftUncachedInstr);
   end else begin : nobus // block: bus
     assign {IFUHADDR, IFUHWRITE, IFUHSIZE, IFUHBURST, IFUHTRANS,
             BusStall, CacheCommittedF, BusCommittedF, FetchBuffer} = '0;
@@ -591,7 +596,17 @@ module ifu import cvw::*; #(parameter cvw_t P) (
     assign IEUAdrBM = IEUAdrM;   // the LSU's address register holds slot 0's target, since slot 0 owns the LSU
   end
 
-  if (P.BPRED_SUPPORTED) begin : bpred
+  if (P.BPRED_SUPPORTED & ~P.SUPERSCALAR_SUPPORTED) begin : bpred
+    bpred #(P) bpred(.clk, .reset,
+                .StallF, .StallD, .StallE, .StallM, .StallW,
+                .FlushD, .FlushE, .FlushM, .FlushW, .InstrValidD, .InstrValidE,
+                .BranchD, .BranchE, .JumpD, .JumpE,
+                .InstrD, .PCNextF, .PCPlus2or4F, .PC1NextF, .PCE, .PCM, .PCSrcE, .IEUAdrE, .IEUAdrM, .PCF, .NextValidPCE,
+                .PCD, .PCLinkE, .IClassM, .BPWrongE, .BPRedirectD, .PostSpillInstrRawF, .BPWrongM,
+                .BPDirWrongM, .BTAWrongM, .RASPredPCWrongM, .IClassWrongM,
+                .PCNextSeqF, .BPPCSrcF, .Commit1E, .PCLink1E, .LateBrM, .LateBrTakenM, .LateBrWrongM);
+
+  end else if (P.BPRED_SUPPORTED) begin : bpred
     bpred #(P) bpred(.clk, .reset,
                 .StallF, .StallD, .StallE, .StallM, .StallW,
                 .FlushD, .FlushE, .FlushM, .FlushW, .InstrValidD, .InstrValidE, .Commit1E, .PCLink1E,
@@ -600,6 +615,27 @@ module ifu import cvw::*; #(parameter cvw_t P) (
                 .IEUAdrE(IEUAdrBE), .IEUAdrM(IEUAdrBM), .PCF, .NextValidPCE,
                 .PCD, .PCLinkE, .IClassM, .BPWrongE, .BPRedirectD, .PostSpillInstrRawF, .BPWrongM,
                 .BPDirWrongM, .BTAWrongM, .RASPredPCWrongM, .IClassWrongM, .LateBrM, .LateBrTakenM, .LateBrWrongM);
+
+  end else if (~P.SUPERSCALAR_SUPPORTED) begin : bpred
+    mux2 #(P.XLEN) pcmux1(.d0(PCPlus2or4F), .d1(IEUAdrE), .s(PCSrcE), .y(PC1NextF));
+    assign BPPCSrcF = 1'b0;
+    logic BranchM, JumpM, BranchW, JumpW;
+    logic CallD, CallE, CallM, CallW;
+    logic ReturnD, ReturnE, ReturnM, ReturnW;
+    assign BPWrongE = PCSrcE;
+    assign BPRedirectD = 1'b0;
+    icpred #(P, 0) icpred(.clk, .reset, .StallD, .StallE, .StallM, .StallW, .FlushD, .FlushE, .FlushM,
+      .PostSpillInstrRawF, .InstrD, .BranchD, .BranchE, .JumpD, .JumpE, .BranchM, .BranchW, .JumpM, .JumpW,
+      .CallD, .CallE, .CallM, .CallW, .ReturnD, .ReturnE, .ReturnM, .ReturnW,
+      .BTBCallF(1'b0), .BTBReturnF(1'b0), .BTBJumpF(1'b0),
+      .BTBBranchF(1'b0), .BPCallF(), .BPReturnF(), .BPJumpF(), .BPBranchF(), .IClassWrongM,
+      .BPReturnWrongD(), .BPReturnD(), .BPCallD());
+    flopenrc #(1) PCSrcMReg(clk, reset, FlushM, ~StallM, PCSrcE, BPWrongM);
+    assign RASPredPCWrongM = 1'b0;
+    assign BPDirWrongM = BPWrongM;
+    assign BTAWrongM = BPWrongM;
+    assign IClassM = {CallM, ReturnM, JumpM, BranchM};
+    assign NextValidPCE = PCE;
 
   end else begin : bpred
     mux2 #(P.XLEN) pcmux1(.d0(PCNextSeqF), .d1(IEUAdrBE), .s(PCSrcBE), .y(PC1NextF));
