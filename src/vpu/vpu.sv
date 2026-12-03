@@ -93,7 +93,9 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   logic       VALUResultSrcD;
   logic [2:0] VALUSelectD;
   logic       VSubD;
-  logic [1:0] VLaneSelectD;                   // vlane result select
+  logic       VRSubD;
+  logic       VMaxD;
+  logic [2:0] VLaneSelectD;                   // vlane result select
   logic [1:0] VShiftSelectD;                  // vlane shift: 00 sll, 10 srl, 11 sra
   logic [2:0] VFUnitD, VFOpCtrlD;             // vflane unit and operation control *** wire to vfeu
   logic       VFToIntD;                       // convert to integer
@@ -104,6 +106,8 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   logic       VScalarMoveD;                   // element 0 only (vmv.s.x, vfmv.s.f, vmv.x.s, vfmv.f.s)
   logic       VReductionD;                    // reduction
   logic [2:0] Vs2EEWD, Vs1EEWD;               // log2(EEW) of vs2 and vs1, 000 = mask
+  logic [1:0] VMulSelectD;                    // vmul result: 00 low, 01 high (vmulh*), 10 widening (vwmul*)
+  logic [1:0] VMulSignD;                      // vmul signedness: {vs1 signed, vs2 signed}
   logic        VsetD;                         // vsetvli, vsetivli, or vsetvl
   logic        VsetvlD;                       // vsetvl (vtype from rs2)
   logic        VsetivliD;                     // vsetivli (AVL from the uimm5)
@@ -150,6 +154,8 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   logic [2:0]                  VdEEWD;
   logic                        VMaskedD;
   logic [1:0]                  VWriteElementsD;
+  logic                        BanksDrainedD, DirectAccessD; // direct bank access for vrgather / vcompress
+  logic [4:0]                  DirectVs1D, DirectVs2D;
 
   // divide into control and data path
 
@@ -170,12 +176,12 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   vcontroller #(P) vcontroller(.clk, .reset, .VectorStallD, .VectorFlushD, .StallW,
                                .InstrD, .VectorD, .STATUS_VS, .VTYPED, .Vs1FinalD, .Vs2FinalD, .VdFinalD,
                                .VMD, .Funct6D, .Funct3D, .VWriteIntD, .VWriteFPD, .VRegWriteD, .VALUSrcAD, .VALUSrcBD,
-                               .VALUResultSrcD, .VALUSelectD, .VSubD, .VLaneSelectD, .VShiftSelectD,
+                               .VALUResultSrcD, .VALUSelectD, .VSubD, .VRSubD, .VMaxD, .VLaneSelectD, .VShiftSelectD, .VMulSelectD, .VMulSignD,
                                .VFUnitD, .VFOpCtrlD, .VFToIntD, .VFOperandOrderD, .VFStaticRmD, .VFRmD,
                                .VFMoveD, .VFMergeD, .VScalarMoveD, .VReductionD, .Vs2EEWD, .Vs1EEWD,
                                .IllegalVPUInstrD, .VMemRWD, .VsetD, .VsetvlD, .VsetivliD, .VTYPEImmD,
                                .ControllerValidD, .ExecutionUnitReadyD,
-                               .ExecutionUnitOrderD, .EnqueueD, .OrderD, .MicroOpIndexD, .VdEEWD, .VMaskedD, .VWriteElementsD,
+                               .ExecutionUnitOrderD, .EnqueueD, .OrderD, .MicroOpIndexD, .BanksDrainedD, .DirectAccessD, .VdEEWD, .VMaskedD, .VWriteElementsD,
                                .HeadOrderW, .HeadCompleteW, .CommitW,
                                .VPUFrontEndBusyD);
 
@@ -183,7 +189,7 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
 
   // *** BLEN should be ELEN * max lanes across EU types when the other EUs are added
   // *** byte enables are all ones until masking is added
-  for (i = 0; i < P.VPU_EU; i++) assign VIEUByteMaskW[i] = '1;
+  for (i = P.VPU_INT_EU; i < P.VPU_EU; i++) assign VIEUByteMaskW[i] = '1;
 
   // Old vd streams from VRF banks and fills micro-op's sVRF entry before its result beats arrive
   vactivemask #(P.VLEN) vactivemask(.VLD(VLD[$clog2(P.VLEN):0]), .VdEEWD, .MicroOpIndexD, .VMaskedD, .VWriteElementsD, .v0D,
@@ -206,8 +212,13 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
 
   assign VRegWriteW = CommitW & HeadVRegWriteW;
 
+  // *** registers come from the gather / compress EU when it is added
+  assign DirectVs1D = '0;
+  assign DirectVs2D = '0;
+
   vregfile #(P) vregfile(.clk, .reset, .VectorStallE,
                               .Vs1D(Vs1FinalD), .Vs2D(Vs2FinalD), .VdD(VdFinalD), .OldVdD(EnqueueD), .OrderD,
+                              .DirectAccessD, .DirectVs1D, .DirectVs2D, .BanksDrainedD,
                               .VRD1(VRD1D), .VRD2(VRD2D), .VRD3(VRD3D), .OldVdValid, .OldVdOrder, .V0(v0D),
                               .VRegWriteW, .VdW(HeadVdW), .DataW(HeadDataW), .ByteMaskW('1));
 
@@ -217,10 +228,10 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
                    .ExecutionUnitResultValidW(ExecutionUnitResultValidW[i]),
                    .InstrD, .PCD, .ExecutionUnitOrderD(ExecutionUnitOrderD[i]), .ExecutionUnitOrderW(ExecutionUnitOrderW[i]),
                    .ControllerValidD(ControllerValidD[i]), .ExecutionUnitReadyD(ExecutionUnitReadyD[i]), .VMD, .Funct3D, .Funct6D,
-                   .VdFinalD, .RegWriteD(VWriteIntD), .VRegWriteD, .VALUSrcAD, .VALUResultSrcD, .VALUSelectD, .VSubD, .VLaneSelectD,
-                   .VShiftSelectD,
+                   .VdFinalD, .RegWriteD(VWriteIntD), .VRegWriteD, .VALUSrcAD, .VALUResultSrcD, .VSEWD(VTYPED[5:3]), .VALUSelectD, .VSubD, .VRSubD, .VMaxD,
+                   .VLaneSelectD, .VShiftSelectD, .VMulSelectD, .VMulSignD, .VLD(VLD[$clog2(P.VLEN):0]),
                    .VRD1D, .VRD2D, .VRD3D, .v0D, .R1D, .VIEUResultToScalarW(VIEUResultToScalarW[i]),
-                   .VIEUResultW(VIEUResultW[i]), .VIEURegWriteW(VIEURegWriteW[i]), .VIEUVRegWriteW(VIEUVRegWriteW[i]),
+                   .VIEUResultW(VIEUResultW[i]), .VIEURegWriteW(VIEURegWriteW[i]), .VIEUVRegWriteW(VIEUVRegWriteW[i]), .VIEUByteMaskW(VIEUByteMaskW[i]),
                    .VIEUBeatValidW(VIEUBeatValidW[i]), .VIEUBeatW(VIEUBeatW[i]), .VIEUVdFinalW(VIEUVdFinalW[i]));
   end
 
