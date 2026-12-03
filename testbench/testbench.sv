@@ -612,8 +612,8 @@ module testbench;
   // Track names of instructions
   string InstrFName, InstrDName, InstrEName, InstrMName, InstrWName;
   logic [31:0] InstrW;
-  flopenr #(32)    InstrWReg(clk, reset, ~dut.core.ieu.dp.StallW,  InstrM, InstrW);
-  instrTrackerTB #(P.XLEN) it(clk, reset, dut.core.ieu.dp.FlushE,
+  flopenr #(32)    InstrWReg(clk, reset, ~dut.core.StallW,  InstrM, InstrW);
+  instrTrackerTB #(P.XLEN) it(clk, reset, dut.core.FlushE,
                 dut.core.ifu.InstrRawF[31:0],
                 dut.core.ifu.InstrD, dut.core.ifu.InstrE,
                 InstrM,  InstrW,
@@ -708,15 +708,15 @@ module testbench;
         Instr1PCPrev    <= dut.core.ifu.Instr1PCD;
         Instr1RawPrev   <= dut.core.ifu.Instr1RawD;
         Instr1Prev      <= dut.core.ifu.Instr1D;
-        Slot1Rs1Prev       <= dut.core.ieu.Slot1Rs1D;
-        Slot1Rs2Prev       <= dut.core.ieu.Slot1Rs2D;
-        ImmSrc1Prev     <= dut.core.ieu.Slot1ImmSrcD;
-        ImmExt1Prev     <= dut.core.ieu.dp.Slot1ImmExtD;
-        Slot1R1Prev        <= dut.core.ieu.dp.Slot1R1D;
-        Slot1R2Prev        <= dut.core.ieu.dp.Slot1R2D;
-        Branch1Prev     <= dut.core.ieu.Slot1BranchD;
-        Jump1Prev       <= dut.core.ieu.Slot1JumpD;
-        Illegal1Prev    <= dut.core.ieu.Slot1IllegalBaseInstrD;
+        Slot1Rs1Prev       <= dut.core.ieusuper.ieu.Slot1Rs1D;
+        Slot1Rs2Prev       <= dut.core.ieusuper.ieu.Slot1Rs2D;
+        ImmSrc1Prev     <= dut.core.ieusuper.ieu.Slot1ImmSrcD;
+        ImmExt1Prev     <= dut.core.ieusuper.ieu.dp.Slot1ImmExtD;
+        Slot1R1Prev        <= dut.core.ieusuper.ieu.dp.Slot1R1D;
+        Slot1R2Prev        <= dut.core.ieusuper.ieu.dp.Slot1R2D;
+        Branch1Prev     <= dut.core.ieusuper.ieu.Slot1BranchD;
+        Jump1Prev       <= dut.core.ieusuper.ieu.Slot1JumpD;
+        Illegal1Prev    <= dut.core.ieusuper.ieu.Slot1IllegalBaseInstrD;
         CheckPending    <= 1'b1;
       end else CheckPending <= 1'b0;
       // fence.i / I$ invalidate: memory may have changed, so the remembered slot 1 is stale
@@ -726,10 +726,10 @@ module testbench;
     assign CompressedNow = ~&dut.core.ifu.InstrRawD[1:0];
     assign Slot0Squashed = dut.core.ifu.IllegalIEUFPUInstrD;    // slot 0's controls are zeroed for an illegal instruction; slot 1's are not
     // a writeback in between the two reads changes the register file, so skip that operand
-    assign Slot1R1Written = ((dut.core.ieu.Slot0RegWriteW  & (dut.core.ieu.Slot0RdW  == Slot1Rs1Prev)) |
-                        (dut.core.ieu.Slot1RegWriteW & (dut.core.ieu.Slot1RdW == Slot1Rs1Prev))) & (Slot1Rs1Prev != 0);
-    assign R2Written = ((dut.core.ieu.Slot0RegWriteW  & (dut.core.ieu.Slot0RdW  == Slot1Rs2Prev)) |
-                        (dut.core.ieu.Slot1RegWriteW & (dut.core.ieu.Slot1RdW == Slot1Rs2Prev))) & (Slot1Rs2Prev != 0);
+    assign Slot1R1Written = ((dut.core.ieusuper.ieu.Slot0RegWriteW  & (dut.core.ieusuper.ieu.Slot0RdW  == Slot1Rs1Prev)) |
+                        (dut.core.ieusuper.ieu.Slot1RegWriteW & (dut.core.ieusuper.ieu.Slot1RdW == Slot1Rs1Prev))) & (Slot1Rs1Prev != 0);
+    assign R2Written = ((dut.core.ieusuper.ieu.Slot0RegWriteW  & (dut.core.ieusuper.ieu.Slot0RdW  == Slot1Rs2Prev)) |
+                        (dut.core.ieusuper.ieu.Slot1RegWriteW & (dut.core.ieusuper.ieu.Slot1RdW == Slot1Rs2Prev))) & (Slot1Rs2Prev != 0);
 
     always_ff @(posedge clk)
       if (CheckPending & Instr1ValidPrev & (dut.core.ifu.PCD == Instr1PCPrev)) begin
@@ -738,16 +738,16 @@ module testbench;
           $fatal(1, "decode1check: raw mismatch at PC %h: slot 1 %h, slot 0 %h", dut.core.ifu.PCD, Instr1RawPrev, dut.core.ifu.InstrRawD);
         if (Instr1Prev != dut.core.ifu.InstrD)
           $fatal(1, "decode1check: decompressed mismatch at PC %h: slot 1 %h, slot 0 %h", dut.core.ifu.PCD, Instr1Prev, dut.core.ifu.InstrD);
-        if ({Slot1Rs1Prev, Slot1Rs2Prev} != {dut.core.ieu.Slot0Rs1D, dut.core.ieu.Slot0Rs2D})
-          $fatal(1, "decode1check: Rs1/Rs2 mismatch at PC %h: slot 1 x%0d/x%0d, slot 0 x%0d/x%0d", dut.core.ifu.PCD, Slot1Rs1Prev, Slot1Rs2Prev, dut.core.ieu.Slot0Rs1D, dut.core.ieu.Slot0Rs2D);
-        if ({Branch1Prev, Jump1Prev, Illegal1Prev} != {dut.core.ieu.Slot0BranchD, dut.core.ieu.Slot0JumpD, dut.core.ieu.Slot0IllegalBaseInstrD})
-          $fatal(1, "decode1check: branch/jump/illegal mismatch at PC %h: slot 1 %b, slot 0 %b", dut.core.ifu.PCD, {Branch1Prev, Jump1Prev, Illegal1Prev}, {dut.core.ieu.Slot0BranchD, dut.core.ieu.Slot0JumpD, dut.core.ieu.Slot0IllegalBaseInstrD});
-        if (~Slot0Squashed & ({ImmSrc1Prev, ImmExt1Prev} != {dut.core.ieu.Slot0ImmSrcD, dut.core.ieu.dp.Slot0ImmExtD}))
-          $fatal(1, "decode1check: immediate mismatch at PC %h: slot 1 src %b ext %h, slot 0 src %b ext %h", dut.core.ifu.PCD, ImmSrc1Prev, ImmExt1Prev, dut.core.ieu.Slot0ImmSrcD, dut.core.ieu.dp.Slot0ImmExtD);
-        if (~Slot1R1Written & (Slot1R1Prev != dut.core.ieu.dp.Slot0R1D))
-          $fatal(1, "decode1check: R1 mismatch at PC %h (x%0d): slot 1 %h, slot 0 %h", dut.core.ifu.PCD, Slot1Rs1Prev, Slot1R1Prev, dut.core.ieu.dp.Slot0R1D);
-        if (~R2Written & (Slot1R2Prev != dut.core.ieu.dp.R2D))
-          $fatal(1, "decode1check: R2 mismatch at PC %h (x%0d): slot 1 %h, slot 0 %h", dut.core.ifu.PCD, Slot1Rs2Prev, Slot1R2Prev, dut.core.ieu.dp.R2D);
+        if ({Slot1Rs1Prev, Slot1Rs2Prev} != {dut.core.ieusuper.ieu.Slot0Rs1D, dut.core.ieusuper.ieu.Slot0Rs2D})
+          $fatal(1, "decode1check: Rs1/Rs2 mismatch at PC %h: slot 1 x%0d/x%0d, slot 0 x%0d/x%0d", dut.core.ifu.PCD, Slot1Rs1Prev, Slot1Rs2Prev, dut.core.ieusuper.ieu.Slot0Rs1D, dut.core.ieusuper.ieu.Slot0Rs2D);
+        if ({Branch1Prev, Jump1Prev, Illegal1Prev} != {dut.core.ieusuper.ieu.Slot0BranchD, dut.core.ieusuper.ieu.Slot0JumpD, dut.core.ieusuper.ieu.Slot0IllegalBaseInstrD})
+          $fatal(1, "decode1check: branch/jump/illegal mismatch at PC %h: slot 1 %b, slot 0 %b", dut.core.ifu.PCD, {Branch1Prev, Jump1Prev, Illegal1Prev}, {dut.core.ieusuper.ieu.Slot0BranchD, dut.core.ieusuper.ieu.Slot0JumpD, dut.core.ieusuper.ieu.Slot0IllegalBaseInstrD});
+        if (~Slot0Squashed & ({ImmSrc1Prev, ImmExt1Prev} != {dut.core.ieusuper.ieu.Slot0ImmSrcD, dut.core.ieusuper.ieu.dp.Slot0ImmExtD}))
+          $fatal(1, "decode1check: immediate mismatch at PC %h: slot 1 src %b ext %h, slot 0 src %b ext %h", dut.core.ifu.PCD, ImmSrc1Prev, ImmExt1Prev, dut.core.ieusuper.ieu.Slot0ImmSrcD, dut.core.ieusuper.ieu.dp.Slot0ImmExtD);
+        if (~Slot1R1Written & (Slot1R1Prev != dut.core.ieusuper.ieu.dp.Slot0R1D))
+          $fatal(1, "decode1check: R1 mismatch at PC %h (x%0d): slot 1 %h, slot 0 %h", dut.core.ifu.PCD, Slot1Rs1Prev, Slot1R1Prev, dut.core.ieusuper.ieu.dp.Slot0R1D);
+        if (~R2Written & (Slot1R2Prev != dut.core.ieusuper.ieu.dp.R2D))
+          $fatal(1, "decode1check: R2 mismatch at PC %h (x%0d): slot 1 %h, slot 0 %h", dut.core.ifu.PCD, Slot1Rs2Prev, Slot1R2Prev, dut.core.ieusuper.ieu.dp.R2D);
       end
 
     final $display("decode1check: %0d slot-1 decodes verified against slot 0", ChecksDone);
@@ -758,7 +758,7 @@ module testbench;
   if (P.ICACHE_SUPPORTED) begin : issuerate
     integer Retired = 0, RetiredPaired = 0;
     always_ff @(posedge clk)
-      if (~reset & dut.core.ieu.c.InstrValidM & ~dut.core.ifu.StallW & ~dut.core.ifu.FlushW) begin
+      if (~reset & dut.core.InstrValidM & ~dut.core.ifu.StallW & ~dut.core.ifu.FlushW) begin
         Retired <= Retired + 1;
         // Not Slot1IssueM alone: a replayed slot 1 is still in Memory but has not retired, and will be
         // counted when it runs again on its own.
@@ -815,13 +815,13 @@ module testbench;
 
     logic Slot1Stall;
     // The slot 1 hazard only costs anything when slot 0 was not already stalling for its own reasons
-    assign Slot1Stall = dut.core.ieu.Slot1IssueD & dut.core.ieu.Slot1StructuralStallD
-                        & ~dut.core.ieu.Slot0StructuralStallD;
+    assign Slot1Stall = dut.core.ieusuper.ieu.Slot1IssueD & dut.core.ieusuper.ieu.Slot1StructuralStallD
+                        & ~dut.core.ieusuper.ieu.Slot0StructuralStallD;
     always_ff @(posedge clk)
       if (~reset) begin
         Cycles <= Cycles + 1;
         if (dut.core.StallD) begin
-          if (dut.core.ieu.Slot0StructuralStallD) Slot0StallCount <= Slot0StallCount + 1;
+          if (dut.core.ieusuper.ieu.Slot0StructuralStallD) Slot0StallCount <= Slot0StallCount + 1;
           else if (Slot1Stall)                Slot1StallCount <= Slot1StallCount + 1;
           else                                StallOther <= StallOther + 1;
         end
@@ -891,37 +891,37 @@ module testbench;
         if (dut.core.ifu.Kill1E & dut.core.ifu.Issue1E)         Kills <= Kills + 1;
         if (dut.core.Slot1MemM & ~dut.core.StallM)                  Slot1Mem <= Slot1Mem + 1;
         if (dut.core.Slot1ReplayM & ~dut.core.StallM)               Replays <= Replays + 1;
-        if (dut.core.ieu.Slot1LoadStallD       & ~dut.core.StallE)  Slot1LoadUse    <= Slot1LoadUse + 1;
-        if (dut.core.ieu.Slot1MDUStallD        & ~dut.core.StallE)  Slot1MulUse     <= Slot1MulUse + 1;
-        if (dut.core.ieu.Slot1LateStallD       & ~dut.core.StallE)  Slot1LateUse    <= Slot1LateUse + 1;
+        if (dut.core.ieusuper.ieu.Slot1LoadStallD       & ~dut.core.StallE)  Slot1LoadUse    <= Slot1LoadUse + 1;
+        if (dut.core.ieusuper.ieu.Slot1MDUStallD        & ~dut.core.StallE)  Slot1MulUse     <= Slot1MulUse + 1;
+        if (dut.core.ieusuper.ieu.Slot1LateStallD       & ~dut.core.StallE)  Slot1LateUse    <= Slot1LateUse + 1;
         if (dut.core.LateBrM & ~dut.core.StallM & ~dut.core.FlushW) begin
           LateBr <= LateBr + 1;
           if (dut.core.LateBrWrongM) LateBrWrong <= LateBrWrong + 1;
         end
-        if (dut.core.ieu.dp.Slot1LateM & dut.core.ifu.Issue1M & ~dut.core.StallM & ~dut.core.FlushM) Slot1Late <= Slot1Late + 1;
+        if (dut.core.ieusuper.ieu.dp.Slot1LateM & dut.core.ifu.Issue1M & ~dut.core.StallM & ~dut.core.FlushM) Slot1Late <= Slot1Late + 1;
         // A replay flushes Memory itself, so it is counted without the ~FlushM qualifier.
         if (dut.core.FuseM & ~dut.core.StallM & dut.core.Slot1ReplayM)              Unfused <= Unfused + 1;
         else if (dut.core.FuseM & ~dut.core.StallM & ~dut.core.FlushM)          Fused   <= Fused + 1;
-        if (dut.core.ieu.Slot1MduM & dut.core.ifu.Issue1M & ~dut.core.StallM & ~dut.core.FlushM) begin
-          if (dut.core.ieu.MDUFunct3M[2]) Slot1Div <= Slot1Div + 1;
+        if (dut.core.ieusuper.ieu.Slot1MduM & dut.core.ifu.Issue1M & ~dut.core.StallM & ~dut.core.FlushM) begin
+          if (dut.core.ieusuper.ieu.MDUFunct3M[2]) Slot1Div <= Slot1Div + 1;
           else                            Slot1Mul <= Slot1Mul + 1;
         end
         // The divider acts as soon as it starts, so a slot 1 divide must never share Execute with a
         // slot 0 branch that resolves taken: the divide would run for an instruction that is then
         // squashed.  issue.sv refuses that pair; this catches anyone relaxing the rule.
-        if (dut.core.ieu.Slot1MduE & dut.core.ieu.Slot1IntDivE & dut.core.Slot0PCSrcE) begin
+        if (dut.core.ieusuper.ieu.Slot1MduE & dut.core.ieusuper.ieu.Slot1IntDivE & dut.core.Slot0PCSrcE) begin
           Slot1KilledDiv <= Slot1KilledDiv + 1;
           $error("slot 1 divide in Execute beside a taken slot 0 branch");
         end
-        if (dut.core.ieu.BundleStoreStallD & ~dut.core.StallE)  BundleStore <= BundleStore + 1;
-        if (dut.core.Slot1ReplayM & ~dut.core.StallM & dut.core.ieu.Slot1MemRWM[1]) Replay1Ld <= Replay1Ld + 1;
-        if (dut.core.Slot1ReplayM & ~dut.core.StallM & dut.core.ieu.Slot1MemRWM[0]) Replay1St <= Replay1St + 1;
-        if (dut.core.Slot0PCSrcE & (|dut.core.ieu.Slot1MemRWE) & ~dut.core.StallE)   BrWithMem1 <= BrWithMem1 + 1;
+        if (dut.core.ieusuper.ieu.BundleStoreStallD & ~dut.core.StallE)  BundleStore <= BundleStore + 1;
+        if (dut.core.Slot1ReplayM & ~dut.core.StallM & dut.core.ieusuper.ieu.Slot1MemRWM[1]) Replay1Ld <= Replay1Ld + 1;
+        if (dut.core.Slot1ReplayM & ~dut.core.StallM & dut.core.ieusuper.ieu.Slot1MemRWM[0]) Replay1St <= Replay1St + 1;
+        if (dut.core.Slot0PCSrcE & (|dut.core.ieusuper.ieu.Slot1MemRWE) & ~dut.core.StallE)   BrWithMem1 <= BrWithMem1 + 1;
         // A replayed slot 1 store must never reach memory: it is refetched and traps, so the handler has to
         // find state unmodified.  A replay withholds FlushW so slot 0 can commit.  A TLB fault cancels the
         // write through LSUFlushW (SelfFaultM in lsu.sv).  A walker-reported fault never presents the store,
         // since SelHPTW gives the walker the LSU's request.  This must never fire.
-        if (dut.core.Slot1ReplayM & dut.core.Slot1MemM & dut.core.ieu.Slot1MemRWM[0] & ~dut.core.lsu.LSUFlushW & ~dut.core.lsu.SelHPTW) begin
+        if (dut.core.Slot1ReplayM & dut.core.Slot1MemM & dut.core.ieusuper.ieu.Slot1MemRWM[0] & ~dut.core.lsu.LSUFlushW & ~dut.core.lsu.SelHPTW) begin
           ReplayStoreLeak <= ReplayStoreLeak + 1;
           $error("replayed slot 1 store was not cancelled at the LSU: the write will reach memory");
         end
@@ -933,24 +933,24 @@ module testbench;
     integer Slot0LoadUse = 0, LoadUseSlot1Only = 0, LoadUseSlot1OnlyAlu = 0;    // load-use stall: who consumed
     logic [6:0] Slot1OpD; logic [6:0] F7_1D; logic Slot1BaseAluD;
     logic Slot0LoadUseD, Slot1LoadUseD, Slot0LateUseD, Slot1LateUseD;
-    assign Slot1OpD  = dut.core.ieu.Slot1InstrD[6:0];
-    assign F7_1D = dut.core.ieu.Slot1InstrD[31:25];
+    assign Slot1OpD  = dut.core.ieusuper.ieu.Slot1InstrD[6:0];
+    assign F7_1D = dut.core.ieusuper.ieu.Slot1InstrD[31:25];
     // Slot 1 in Decode is an operation a late ALU could do (approximate: base OP/OP-IMM forms)
     assign Slot1BaseAluD = (Slot1OpD == 7'b0010011) | (Slot1OpD == 7'b0011011) |
                         (((Slot1OpD == 7'b0110011) | (Slot1OpD == 7'b0111011)) & ((F7_1D == 7'b0) | (F7_1D == 7'b0100000)));
-    assign Slot0LoadUseD = (dut.core.ieu.c.MemReadE & (dut.core.ieu.Slot0RdE != 0) &
-                         ((dut.core.ieu.Slot0Rs1D == dut.core.ieu.Slot0RdE) | (dut.core.ieu.Slot0Rs2D == dut.core.ieu.Slot0RdE))) |
-                        (dut.core.ieu.Slot1MemRWE[1] & (dut.core.ieu.Slot1RdE != 0) &
-                         ((dut.core.ieu.Slot0Rs1D == dut.core.ieu.Slot1RdE) | (dut.core.ieu.Slot0Rs2D == dut.core.ieu.Slot1RdE)));
-    assign Slot1LoadUseD = dut.core.ieu.Slot1IssueD &
-                        ((dut.core.ieu.c.MemReadE & (dut.core.ieu.Slot0RdE != 0) &
-                          ((dut.core.ieu.Slot1Rs1D == dut.core.ieu.Slot0RdE) | (dut.core.ieu.Slot1Rs2D == dut.core.ieu.Slot0RdE))) |
-                         (dut.core.ieu.Slot1MemRWE[1] & (dut.core.ieu.Slot1RdE != 0) &
-                          ((dut.core.ieu.Slot1Rs1D == dut.core.ieu.Slot1RdE) | (dut.core.ieu.Slot1Rs2D == dut.core.ieu.Slot1RdE))));
-    assign Slot0LateUseD = dut.core.ieu.Slot1LateE & (dut.core.ieu.Slot1RdE != 0) &
-                        ((dut.core.ieu.Slot0Rs1D == dut.core.ieu.Slot1RdE) | (dut.core.ieu.Slot0Rs2D == dut.core.ieu.Slot1RdE));
-    assign Slot1LateUseD = dut.core.ieu.Slot1LateE & dut.core.ieu.Slot1IssueD & (dut.core.ieu.Slot1RdE != 0) &
-                        ((dut.core.ieu.Slot1Rs1D == dut.core.ieu.Slot1RdE) | (dut.core.ieu.Slot1Rs2D == dut.core.ieu.Slot1RdE));
+    assign Slot0LoadUseD = (dut.core.ieusuper.ieu.c.MemReadE & (dut.core.ieusuper.ieu.Slot0RdE != 0) &
+                         ((dut.core.ieusuper.ieu.Slot0Rs1D == dut.core.ieusuper.ieu.Slot0RdE) | (dut.core.ieusuper.ieu.Slot0Rs2D == dut.core.ieusuper.ieu.Slot0RdE))) |
+                        (dut.core.ieusuper.ieu.Slot1MemRWE[1] & (dut.core.ieusuper.ieu.Slot1RdE != 0) &
+                         ((dut.core.ieusuper.ieu.Slot0Rs1D == dut.core.ieusuper.ieu.Slot1RdE) | (dut.core.ieusuper.ieu.Slot0Rs2D == dut.core.ieusuper.ieu.Slot1RdE)));
+    assign Slot1LoadUseD = dut.core.ieusuper.ieu.Slot1IssueD &
+                        ((dut.core.ieusuper.ieu.c.MemReadE & (dut.core.ieusuper.ieu.Slot0RdE != 0) &
+                          ((dut.core.ieusuper.ieu.Slot1Rs1D == dut.core.ieusuper.ieu.Slot0RdE) | (dut.core.ieusuper.ieu.Slot1Rs2D == dut.core.ieusuper.ieu.Slot0RdE))) |
+                         (dut.core.ieusuper.ieu.Slot1MemRWE[1] & (dut.core.ieusuper.ieu.Slot1RdE != 0) &
+                          ((dut.core.ieusuper.ieu.Slot1Rs1D == dut.core.ieusuper.ieu.Slot1RdE) | (dut.core.ieusuper.ieu.Slot1Rs2D == dut.core.ieusuper.ieu.Slot1RdE))));
+    assign Slot0LateUseD = dut.core.ieusuper.ieu.Slot1LateE & (dut.core.ieusuper.ieu.Slot1RdE != 0) &
+                        ((dut.core.ieusuper.ieu.Slot0Rs1D == dut.core.ieusuper.ieu.Slot1RdE) | (dut.core.ieusuper.ieu.Slot0Rs2D == dut.core.ieusuper.ieu.Slot1RdE));
+    assign Slot1LateUseD = dut.core.ieusuper.ieu.Slot1LateE & dut.core.ieusuper.ieu.Slot1IssueD & (dut.core.ieusuper.ieu.Slot1RdE != 0) &
+                        ((dut.core.ieusuper.ieu.Slot1Rs1D == dut.core.ieusuper.ieu.Slot1RdE) | (dut.core.ieusuper.ieu.Slot1Rs2D == dut.core.ieusuper.ieu.Slot1RdE));
     always_ff @(posedge clk)
       if (~reset) begin
         if (Refused & ~dut.core.ifu.dualissue.issue.Slot0CanPairF
@@ -990,19 +990,19 @@ module testbench;
     integer Slot0LU_Alu = 0, Slot0LU_AluConflict = 0, Slot0LU_StoreData = 0, Slot0LU_Branch = 0, Slot0LU_Other = 0;
     logic [6:0] Slot0OpD; logic [6:0] F7_0D; logic Slot0BaseAluD, Slot0LdRs1, LdRs2, Slot1WantsLate;
     logic [4:0] Rs1_0D, Rs2_0D;
-    assign Slot0OpD  = dut.core.ieu.Slot0InstrD[6:0];
-    assign F7_0D = dut.core.ieu.Slot0InstrD[31:25];
-    assign Rs1_0D = dut.core.ieu.Slot0Rs1D;
-    assign Rs2_0D = dut.core.ieu.Slot0Rs2D;
+    assign Slot0OpD  = dut.core.ieusuper.ieu.Slot0InstrD[6:0];
+    assign F7_0D = dut.core.ieusuper.ieu.Slot0InstrD[31:25];
+    assign Rs1_0D = dut.core.ieusuper.ieu.Slot0Rs1D;
+    assign Rs2_0D = dut.core.ieusuper.ieu.Slot0Rs2D;
     assign Slot0BaseAluD = (Slot0OpD == 7'b0010011) | (Slot0OpD == 7'b0011011) |
                         (((Slot0OpD == 7'b0110011) | (Slot0OpD == 7'b0111011)) & ((F7_0D == 7'b0) | (F7_0D == 7'b0100000)));
     // Which of slot 0's sources are a load's destination in Execute (either slot)
-    assign Slot0LdRs1 = (dut.core.ieu.c.MemReadE & (dut.core.ieu.Slot0RdE != 0) & (Rs1_0D == dut.core.ieu.Slot0RdE)) |
-                   (dut.core.ieu.Slot1MemRWE[1] & (dut.core.ieu.Slot1RdE != 0) & (Rs1_0D == dut.core.ieu.Slot1RdE));
-    assign LdRs2 = (dut.core.ieu.c.MemReadE & (dut.core.ieu.Slot0RdE != 0) & (Rs2_0D == dut.core.ieu.Slot0RdE)) |
-                   (dut.core.ieu.Slot1MemRWE[1] & (dut.core.ieu.Slot1RdE != 0) & (Rs2_0D == dut.core.ieu.Slot1RdE));
+    assign Slot0LdRs1 = (dut.core.ieusuper.ieu.c.MemReadE & (dut.core.ieusuper.ieu.Slot0RdE != 0) & (Rs1_0D == dut.core.ieusuper.ieu.Slot0RdE)) |
+                   (dut.core.ieusuper.ieu.Slot1MemRWE[1] & (dut.core.ieusuper.ieu.Slot1RdE != 0) & (Rs1_0D == dut.core.ieusuper.ieu.Slot1RdE));
+    assign LdRs2 = (dut.core.ieusuper.ieu.c.MemReadE & (dut.core.ieusuper.ieu.Slot0RdE != 0) & (Rs2_0D == dut.core.ieusuper.ieu.Slot0RdE)) |
+                   (dut.core.ieusuper.ieu.Slot1MemRWE[1] & (dut.core.ieusuper.ieu.Slot1RdE != 0) & (Rs2_0D == dut.core.ieusuper.ieu.Slot1RdE));
     // Slot 1 of the same bundle also needs the one late ALU: it reads slot 0, or it is a load-use consumer itself
-    assign Slot1WantsLate = dut.core.ieu.Slot1IssueD & (dut.core.ieu.Slot1LateAD | dut.core.ieu.Slot1LateBD | Slot1LoadUseD);
+    assign Slot1WantsLate = dut.core.ieusuper.ieu.Slot1IssueD & (dut.core.ieusuper.ieu.Slot1LateAD | dut.core.ieusuper.ieu.Slot1LateBD | Slot1LoadUseD);
     always_ff @(posedge clk)
       if (~reset & dut.core.StallD & ~dut.core.StallE & ~dut.core.FlushD & Slot0LoadUseD) begin
         if (Slot0BaseAluD) begin
@@ -1021,12 +1021,12 @@ module testbench;
       if (reset) begin Cand <= 0; CandLeft <= 0; end
       else begin
         if (dut.core.StallD & ~dut.core.StallE & ~dut.core.FlushD & Slot0LoadUseD & Slot0BaseAluD & ~Slot1WantsLate) begin
-          Cand <= 1; CandRd <= dut.core.ieu.Slot0InstrD[11:7];
+          Cand <= 1; CandRd <= dut.core.ieusuper.ieu.Slot0InstrD[11:7];
         end else if (Cand & ~dut.core.StallD) begin Cand <= 0; CandLeft <= 1; end
         if (CandLeft & ~dut.core.FlushD & dut.core.ifu.InstrValidD) begin
           CandLeft <= 0; Slot0LU_Seen <= Slot0LU_Seen + 1;
-          if ((CandRd != 0) & ((dut.core.ieu.Slot0Rs1D == CandRd) | (dut.core.ieu.Slot0Rs2D == CandRd) |
-              (dut.core.ieu.Slot1IssueD & ((dut.core.ieu.Slot1Rs1D == CandRd) | (dut.core.ieu.Slot1Rs2D == CandRd)))))
+          if ((CandRd != 0) & ((dut.core.ieusuper.ieu.Slot0Rs1D == CandRd) | (dut.core.ieusuper.ieu.Slot0Rs2D == CandRd) |
+              (dut.core.ieusuper.ieu.Slot1IssueD & ((dut.core.ieusuper.ieu.Slot1Rs1D == CandRd) | (dut.core.ieusuper.ieu.Slot1Rs2D == CandRd)))))
             Slot0LU_NextDep <= Slot0LU_NextDep + 1;
         end else if (CandLeft & dut.core.FlushD) CandLeft <= 0;
       end
@@ -1056,7 +1056,7 @@ module testbench;
     // a slot 1 abandoned in Execute must not be counted as retired.
     integer Committed = 0;
     always_ff @(posedge clk)
-      if (~reset & dut.core.ieu.c.InstrValidM & ~dut.core.StallW & ~dut.core.FlushW)
+      if (~reset & dut.core.InstrValidM & ~dut.core.StallW & ~dut.core.FlushW)
         Committed <= Committed + 1 + ((dut.core.ifu.Issue1M & ~dut.core.Slot1ReplayM & ~(dut.core.LateBrWrongM & ~dut.core.LateBr1M)) ? 1 : 0);
 
     final begin

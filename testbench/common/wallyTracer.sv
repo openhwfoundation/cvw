@@ -80,9 +80,9 @@ module wallyTracer import cvw::*; #(parameter cvw_t P) (rvviTrace rvvi);
 
   assign clk = testbench.dut.clk;
   //  assign InstrValidF = testbench.dut.core.ieu.InstrValidF;  // not needed yet
-  assign Slot0InstrValidD    = testbench.dut.core.ieu.c.InstrValidD;
-  assign InstrValidE    = testbench.dut.core.ieu.c.InstrValidE;
-  assign InstrValidM    = testbench.dut.core.ieu.InstrValidM;
+  assign Slot0InstrValidD    = testbench.dut.core.Slot0InstrValidD;
+  assign InstrValidE    = testbench.dut.core.InstrValidE;
+  assign InstrValidM    = testbench.dut.core.InstrValidM;
   assign InstrRawD      = testbench.dut.core.ifu.InstrRawD;
   assign PCNextF        = testbench.dut.core.ifu.PCNextF;
   assign PCF            = testbench.dut.core.ifu.PCF;
@@ -282,29 +282,42 @@ module wallyTracer import cvw::*; #(parameter cvw_t P) (rvviTrace rvvi);
     end
   end
 
-  // Integer register file
-  assign rf[0] = 0;
-  for(genvar index = 1; index < NUM_REGS; index += 1)
-    assign rf[index] = testbench.dut.core.ieu.dp.regf.rf[index];
-
-  assign rf_a3  = testbench.dut.core.ieu.dp.regf.a3;
-  assign rf_we3 = testbench.dut.core.ieu.dp.regf.we3;
-  // The second write port belongs to slot 1, so its write is reported against slot 1's record and
-  // must not be attributed to slot 0.
-  assign rf_a6  = testbench.dut.core.ieu.dp.regf.a6;
-  assign rf_we6 = testbench.dut.core.ieu.dp.regf.we6;
-  // When both slots write the same register, the register file ends the cycle holding slot 1's value,
-  // so slot 0's record must report what slot 0 wrote, taken from its own write port.
+  // Integer register file.  The IEU's name depends on the build, and only the superscalar register
+  // file has a second write port (a6/we6/wd6), so the taps are generated per build.
   logic [P.XLEN-1:0] rf_wd3;
   logic              rf_samerd;
-  assign rf_wd3    = testbench.dut.core.ieu.dp.regf.wd3;
+  logic [P.XLEN-1:0] FusedResultW;   // the sum a fused add would have written, from the IEU's IFResultW
+  assign rf[0] = 0;
+  if (P.SUPERSCALAR_SUPPORTED) begin : rfsuper
+    for(genvar index = 1; index < NUM_REGS; index += 1)
+      assign rf[index] = testbench.dut.core.ieusuper.ieu.dp.regf.rf[index];
+    assign rf_a3  = testbench.dut.core.ieusuper.ieu.dp.regf.a3;
+    assign rf_we3 = testbench.dut.core.ieusuper.ieu.dp.regf.we3;
+    // The second write port belongs to slot 1, so its write is reported against slot 1's record and
+    // must not be attributed to slot 0.
+    assign rf_a6  = testbench.dut.core.ieusuper.ieu.dp.regf.a6;
+    assign rf_we6 = testbench.dut.core.ieusuper.ieu.dp.regf.we6;
+    assign rf_wd3 = testbench.dut.core.ieusuper.ieu.dp.regf.wd3;
+    assign FusedResultW = testbench.dut.core.ieusuper.ieu.dp.IFResultW;
+  end else begin : rfscalar
+    for(genvar index = 1; index < NUM_REGS; index += 1)
+      assign rf[index] = testbench.dut.core.scalarieu.ieu.dp.regf.rf[index];
+    assign rf_a3  = testbench.dut.core.scalarieu.ieu.dp.regf.a3;
+    assign rf_we3 = testbench.dut.core.scalarieu.ieu.dp.regf.we3;
+    assign rf_a6  = '0;     // single-issue: no second write port
+    assign rf_we6 = 1'b0;
+    assign rf_wd3 = testbench.dut.core.scalarieu.ieu.dp.regf.wd3;
+    assign FusedResultW = '0;   // fusion does not exist in single issue
+  end
+  // When both slots write the same register, the register file ends the cycle holding slot 1's value,
+  // so slot 0's record must report what slot 0 wrote, taken from its own write port.
   assign rf_samerd = rf_we3 & rf_we6 & (rf_a3 == rf_a6);
   // A fused indexed load (ieu.sv) retires two instructions but writes rd once, on slot 0's port, with the
   // load data.  The add's record reports the sum it would have written, which is still in IFResultW, and
   // the load's record reports the write.  Slot1IssueW is low when the pair was replayed unfused: then slot 0
   // really did write the sum, and the load has not retired.
   logic FuseW, FusedW;
-  flopenrc #(1) FuseWReg(clk, reset, FlushW, ~StallW, testbench.dut.core.ieu.FuseM, FuseW);
+  flopenrc #(1) FuseWReg(clk, reset, FlushW, ~StallW, testbench.dut.core.FuseM, FuseW);
   assign FusedW = FuseW & Slot1IssueW;
 
   always_comb begin
@@ -582,7 +595,7 @@ module wallyTracer import cvw::*; #(parameter cvw_t P) (rvviTrace rvvi);
 
   for(genvar index = 0; index < NUM_REGS; index += 1) begin
     assign rvvi.x_wdata[0][0][index] = (rf_samerd & (rf_a3 == index)) ? rf_wd3 :
-                                       (FusedW & (rf_a3 == index)) ? testbench.dut.core.ieu.dp.IFResultW : rf[index];
+                                       (FusedW & (rf_a3 == index)) ? FusedResultW : rf[index];
     assign rvvi.x_wb[0][0][index]    = rf_wb[index];
   end
   for(genvar index = 0; index < 32; index += 1) begin

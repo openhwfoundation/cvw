@@ -25,7 +25,7 @@ module watchdog #(parameter XLEN, WatchDogTimerThreshold, SameTrapPCThreshold = 
   logic                 WatchDogTimeOut;
 
   flopenr #(XLEN) PCMReg(clk, reset, ~dut.core.ifu.StallM, dut.core.ifu.PCE, PCM); // duplicate PCM register because it is not in ifu for all configurations
-  flopenr #(XLEN) PCWReg(clk, reset, ~dut.core.ieu.dp.StallW, PCM, PCW);
+  flopenr #(XLEN) PCWReg(clk, reset, ~dut.core.StallW, PCM, PCW);
 
   always_ff @(posedge clk) begin
     OldPCW <= PCW;

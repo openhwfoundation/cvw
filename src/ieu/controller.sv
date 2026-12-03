@@ -326,8 +326,13 @@ module controller import cvw::*; #(parameter cvw_t P, parameter OTHER_IS_YOUNGER
   //   add a0, a1, a2 ; ld a0, 0(a0)   ->   read a1, a2;  ALU a1 + a2;  MemRW = read;  a0 = memory data
   // From here on the fused op is an ordinary load to the rest of this controller: the load-use stall,
   // the store-then-load stall and SlowResultE all see MemRW = 10.  The load's access width comes from ieu.sv.
-  assign MemRWD     = FuseLoadD ? 2'b10  : BaseMemRWD;       // 10: read memory, as a load
-  assign ResultSrcD = FuseLoadD ? 3'b001 : BaseResultSrcD;   // 001: write back the memory data (ReadDataW)
+  if (P.SUPERSCALAR_SUPPORTED) begin : fuseload
+    assign MemRWD     = FuseLoadD ? 2'b10  : BaseMemRWD;       // 10: read memory, as a load
+    assign ResultSrcD = FuseLoadD ? 3'b001 : BaseResultSrcD;   // 001: write back the memory data (ReadDataW)
+  end else begin : nofuseload
+    assign MemRWD     = BaseMemRWD;
+    assign ResultSrcD = BaseResultSrcD;
+  end
 
   assign CSRZeroSrcD = (Rs1D == 0);                                     // Is a CSR instruction using zero as the source?
   assign CSRWriteD = CSRReadD & !(CSRZeroSrcD & InstrD[13]);            // Don't write if setting or clearing zeros
@@ -469,7 +474,11 @@ module controller import cvw::*; #(parameter cvw_t P, parameter OTHER_IS_YOUNGER
   // A late branch (see ieu.sv) cannot be resolved here: one operand is still a load, multiply or
   // similar.  It is taken to go the way fetch already went, so it neither redirects nor updates the
   // predictor on its direction now; the Memory stage checks it and corrects both if needed.
-  assign PCSrcE = JumpE | BranchE & (LateBrE ? PredTakenE : BranchTakenE);
+  if (P.SUPERSCALAR_SUPPORTED) begin : latebr
+    assign PCSrcE = JumpE | BranchE & (LateBrE ? PredTakenE : BranchTakenE);
+  end else begin : nolatebr
+    assign PCSrcE = JumpE | BranchE & BranchTakenE;
+  end
 
   // Other execute stage controller signals
   assign MemReadE = MemRWE[1];
@@ -506,6 +515,7 @@ module controller import cvw::*; #(parameter cvw_t P, parameter OTHER_IS_YOUNGER
   //
   // There is deliberately no bypass from the other slot in Execute: that would chain one ALU into
   // the other within a cycle, and the issue logic refuses to pair instructions that would need it.
+  if (P.SUPERSCALAR_SUPPORTED) begin : fwdsuper
   always_comb begin
     ForwardAE = 3'b000;
     ForwardBE = 3'b000;
@@ -538,6 +548,19 @@ module controller import cvw::*; #(parameter cvw_t P, parameter OTHER_IS_YOUNGER
         else if ((Rs2E == RdOtherW) & RegWriteOtherW) ForwardBE = 3'b011;
         else                                          ForwardBE = 3'b000;
   end
+  end else begin : fwdscalar
+    // Single issue: forward from Memory (010) or Writeback (001) only, as upstream did.  Bit 2 stays 0.
+    always_comb begin
+      ForwardAE = 3'b000;
+      ForwardBE = 3'b000;
+      if (Rs1E != 5'b0)
+        if      ((Rs1E == RdM) & RegWriteM) ForwardAE = 3'b010;
+        else if ((Rs1E == RdW) & RegWriteW) ForwardAE = 3'b001;
+      if (Rs2E != 5'b0)
+        if      ((Rs2E == RdM) & RegWriteM) ForwardBE = 3'b010;
+        else if ((Rs2E == RdW) & RegWriteW) ForwardBE = 3'b001;
+    end
+  end
 
   // Stall on dependent operations that finish in Mem Stage and can't bypass in time
   // Structural hazard causes stall if any of these events occur
@@ -555,7 +578,13 @@ module controller import cvw::*; #(parameter cvw_t P, parameter OTHER_IS_YOUNGER
   // This is computed here rather than in the slot 1 controller because the producer it must be
   // compared against, RdE, belongs to the real pipeline that only this instance has.
   // The store-then-load hazard, which slot 1's loads and stores also take part in, is ieu.sv's BundleStoreStallD.
-  assign Slot1MatchDE = ((Slot1Rs1D == RdE) | (Slot1Rs2D == RdE)) & (RdE != 5'b0);
-  assign SlowResultE = ((MemReadE | SCE) | CSRReadE | MDUE | FCvtIntE) & RegWriteE;
-  assign Slot1StructuralStallD = SlowResultE & Slot1MatchDE;
+  if (P.SUPERSCALAR_SUPPORTED) begin : slot1hazard
+    assign Slot1MatchDE = ((Slot1Rs1D == RdE) | (Slot1Rs2D == RdE)) & (RdE != 5'b0);
+    assign SlowResultE = ((MemReadE | SCE) | CSRReadE | MDUE | FCvtIntE) & RegWriteE;
+    assign Slot1StructuralStallD = SlowResultE & Slot1MatchDE;
+  end else begin : noslot1hazard
+    assign Slot1MatchDE = 1'b0;
+    assign SlowResultE = 1'b0;
+    assign Slot1StructuralStallD = 1'b0;
+  end
 endmodule

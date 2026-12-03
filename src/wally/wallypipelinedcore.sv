@@ -210,30 +210,69 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
     .PMPCFG_ARRAY_REGW, .PMPADDR_ARRAY_REGW, .InstrAccessFaultF);
 
   // integer execution unit: integer register file, datapath and controller
-  ieu #(P) ieu(.clk, .reset,
-    // Decode Stage interface
-    .Slot0InstrD, .Slot1InstrD, .Slot1IssueD, .Slot1IssueM, .Slot1IssueW, .Slot1LateAD, .Slot1LateBD, .Slot1LateOKD, .Slot1FuseD, .Slot1FuseAdrD, .Slot1FuseStD, .FuseM, .Slot1ReplayM, .PredTakenE, .LateBrM, .LateBr1M, .LateBrTakenM, .LateBrWrongM, .Slot1MemM, .Slot1IllegalM, .STATUS_FS, .ENVCFG_CBE, .IllegalIEUFPUInstrD, .Slot0IllegalBaseInstrD,
-    // Execute Stage interface
-    .PCE, .Slot0PCLinkE, .FWriteIntE, .FCvtIntE, .Slot0IEUAdrE, .LSUAdrE, .Slot0IntDivE, .W64E,
-    .Funct3E, .Slot0ForwardedSrcAE, .Slot0ForwardedSrcBE, .MDUActiveE, .CMOpM, .IFUPrefetchE, .LSUPrefetchM,
-    .MDUSrcAE, .MDUSrcBE, .MDUFunct3E, .MDUFunct3M, .MDUW64E, .MDUIntDivE,
-    // Memory stage interface
-    .SquashSCW,  // from LSU
-    .MemRWE,     // read/write control goes to LSU
-    .MemRWM,     // read/write control goes to LSU
-    .AtomicM,    // atomic control goes to LSU
-    .WriteDataM, // Write data to LSU
-    .Funct3M, .MemFunct3M,    // funct3 to MDU/FPU; size and signedness to LSU
-    .Slot0SrcAM,      // to privilege and fpu
-    .Slot0RdE, .Slot0RdM, .FIntResM, .FlushDCacheM,
-    .Slot0BranchD, .Slot0BranchE, .Slot0JumpD, .Slot0JumpE, .Slot1BranchD, .Slot1BranchE, .Slot1JumpD, .Slot1JumpE, .Slot1PCSrcE, .Slot1IEUAdrE, .Slot1PCLinkE,
-    // Writeback stage
-    .CSRReadValW, .MDUResultW, .FIntDivResultW, .Slot0RdW, .ReadDataW(ReadDataW[P.XLEN-1:0]),
-    .InstrValidM, .InstrValidE, .Slot0InstrValidD, .FCvtIntResW, .FCvtIntW,
-    // hazards
-    .StallD, .StallE, .StallM, .StallW, .FlushD, .FlushE, .FlushM, .FlushW,
-    .StructuralStallD, .Slot0LoadStallD, .StoreStallD, .Slot0PCSrcE,
-    .CSRReadM, .CSRWriteM, .PrivilegedM, .CSRWriteFenceM, .InvalidateICacheM);
+  // The superscalar and scalar IEUs are separate modules with separate port lists, so each is
+  // instantiated in its own generate branch.  The scalar branch ties off the slot 1 outputs, which
+  // only the superscalar IEU drives, and gives the MDU and LSU the slot 0 values (upstream wiring).
+  if (P.SUPERSCALAR_SUPPORTED) begin : ieusuper
+    ieusuperscalar #(P) ieu(.clk, .reset,
+      // Decode Stage interface
+      .Slot0InstrD, .Slot1InstrD, .Slot1IssueD, .Slot1IssueM, .Slot1IssueW, .Slot1LateAD, .Slot1LateBD, .Slot1LateOKD, .Slot1FuseD, .Slot1FuseAdrD, .Slot1FuseStD, .FuseM, .Slot1ReplayM, .PredTakenE, .LateBrM, .LateBr1M, .LateBrTakenM, .LateBrWrongM, .Slot1MemM, .Slot1IllegalM, .STATUS_FS, .ENVCFG_CBE, .IllegalIEUFPUInstrD, .Slot0IllegalBaseInstrD,
+      // Execute Stage interface
+      .PCE, .Slot0PCLinkE, .FWriteIntE, .FCvtIntE, .Slot0IEUAdrE, .LSUAdrE, .Slot0IntDivE, .W64E,
+      .Funct3E, .Slot0ForwardedSrcAE, .Slot0ForwardedSrcBE, .MDUActiveE, .CMOpM, .IFUPrefetchE, .LSUPrefetchM,
+      .MDUSrcAE, .MDUSrcBE, .MDUFunct3E, .MDUFunct3M, .MDUW64E, .MDUIntDivE,
+      // Memory stage interface
+      .SquashSCW,  // from LSU
+      .MemRWE,     // read/write control goes to LSU
+      .MemRWM,     // read/write control goes to LSU
+      .AtomicM,    // atomic control goes to LSU
+      .WriteDataM, // Write data to LSU
+      .Funct3M, .MemFunct3M,    // funct3 to MDU/FPU; size and signedness to LSU
+      .Slot0SrcAM,      // to privilege and fpu
+      .Slot0RdE, .Slot0RdM, .FIntResM, .FlushDCacheM,
+      .Slot0BranchD, .Slot0BranchE, .Slot0JumpD, .Slot0JumpE, .Slot1BranchD, .Slot1BranchE, .Slot1JumpD, .Slot1JumpE, .Slot1PCSrcE, .Slot1IEUAdrE, .Slot1PCLinkE,
+      // Writeback stage
+      .CSRReadValW, .MDUResultW, .FIntDivResultW, .Slot0RdW, .ReadDataW(ReadDataW[P.XLEN-1:0]),
+      .InstrValidM, .InstrValidE, .Slot0InstrValidD, .FCvtIntResW, .FCvtIntW,
+      // hazards
+      .StallD, .StallE, .StallM, .StallW, .FlushD, .FlushE, .FlushM, .FlushW,
+      .StructuralStallD, .Slot0LoadStallD, .StoreStallD, .Slot0PCSrcE,
+      .CSRReadM, .CSRWriteM, .PrivilegedM, .CSRWriteFenceM, .InvalidateICacheM);
+  end else begin : scalarieu
+    ieu #(P) ieu(.clk, .reset,
+      // Decode Stage interface
+      .InstrD(Slot0InstrD), .STATUS_FS, .ENVCFG_CBE, .IllegalIEUFPUInstrD, .IllegalBaseInstrD(Slot0IllegalBaseInstrD),
+      // Execute Stage interface
+      .PCE, .PCLinkE(Slot0PCLinkE), .PCSrcE(Slot0PCSrcE), .FWriteIntE, .FCvtIntE, .IEUAdrE(Slot0IEUAdrE),
+      .IntDivE(Slot0IntDivE), .W64E, .Funct3E, .ForwardedSrcAE(Slot0ForwardedSrcAE), .ForwardedSrcBE(Slot0ForwardedSrcBE),
+      .RdE(Slot0RdE), .MDUActiveE, .CMOpM, .IFUPrefetchE, .LSUPrefetchM,
+      // Memory stage interface
+      .SquashSCW, .MemRWE, .MemRWM, .AtomicM, .WriteDataM, .Funct3M, .SrcAM(Slot0SrcAM), .RdM(Slot0RdM),
+      .FIntResM, .InvalidateICacheM, .FlushDCacheM,
+      // Branch and jump, slot 0 only
+      .InstrValidD(Slot0InstrValidD), .InstrValidE, .InstrValidM,
+      .BranchD(Slot0BranchD), .BranchE(Slot0BranchE), .JumpD(Slot0JumpD), .JumpE(Slot0JumpE),
+      // Writeback stage interface
+      .FIntDivResultW, .CSRReadValW, .MDUResultW, .FCvtIntResW, .FCvtIntW, .RdW(Slot0RdW), .ReadDataW(ReadDataW[P.XLEN-1:0]),
+      // hazards
+      .StallD, .StallE, .StallM, .StallW, .FlushD, .FlushE, .FlushM, .FlushW,
+      .StructuralStallD, .LoadStallD(Slot0LoadStallD), .StoreStallD,
+      .CSRReadM, .CSRWriteM, .PrivilegedM, .CSRWriteFenceM);
+
+    // Superscalar-only outputs: no slot 1, no late branch, no fusion.
+    assign {FuseM, LateBrM, LateBr1M, LateBrTakenM, LateBrWrongM, Slot1MemM, Slot1IllegalM} = '0;
+    assign {Slot1BranchD, Slot1BranchE, Slot1JumpD, Slot1JumpE, Slot1PCSrcE} = '0;
+    assign Slot1IEUAdrE = '0;
+    // Upstream single-issue wiring: the LSU and MDU take slot 0's values.
+    assign LSUAdrE       = Slot0IEUAdrE;
+    assign MemFunct3M    = Funct3M;
+    assign MDUSrcAE      = Slot0ForwardedSrcAE;
+    assign MDUSrcBE      = Slot0ForwardedSrcBE;
+    assign MDUFunct3E    = Funct3E;
+    assign MDUFunct3M    = Funct3M;
+    assign MDUW64E       = W64E;
+    assign MDUIntDivE    = Slot0IntDivE;
+  end
 
   lsu #(P) lsu(
     .clk, .reset, .StallM, .FlushM, .StallW, .FlushW, .MemFault1M(Slot1MemFaultM), .CommittedF,
