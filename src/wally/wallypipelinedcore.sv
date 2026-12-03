@@ -393,7 +393,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
                  .PCD, .InstrD, .VectorD, .ForwardedSrcAE, .ForwardedSrcBE, .R1D, .R2D, .FRD1D, .VReadFPD, .VWriteIntE, .VIntResM,
                  .VMemRWE, .VMemRWM, .VSizeM, .VWriteDataM, .VEUAdrE, .VEUAdrM, .VReadDataM,
                  .IllegalVPUInstrD, .VIEUFPResultFinalW, .VSetFflagsW,
-                 .STATUS_VS, .VTYPE_REGW, .VL_REGW, .FRM_REGW, .WriteVLVTYPEM, .NewVLM, .NewVTYPEM, .NewVILLM, .ClearVSTARTM);
+                 .STATUS_FS, .STATUS_VS, .VTYPE_REGW, .VL_REGW, .FRM_REGW, .WriteVLVTYPEM, .NewVLM, .NewVTYPEM, .NewVILLM, .ClearVSTARTM);
 
   end else begin
     assign {VPUFrontEndBusyD, VPUBackEndBusyE, IllegalVPUInstrD, VWriteIntE, VIntResM,

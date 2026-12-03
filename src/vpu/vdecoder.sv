@@ -37,6 +37,7 @@ module vdecoder import cvw::*, fpu_pkg::*;  #(parameter cvw_t P) (
   input  logic        VectorStallD, VectorFlushD,          // Stall, flush Decode stage
   input  logic [31:0] InstrD,                   // lmul sequenced micro-op instruction in Decode stage
   // CSR state
+  input  logic [1:0]        STATUS_FS,          // vector FP illegal when FS off
   input  logic [1:0]        STATUS_VS,
   input  logic [P.XLEN-1:0] VTYPED,             // vtype, forwarded from an older in-flight vset
   // Decode stage outputs
@@ -526,9 +527,21 @@ module vdecoder import cvw::*, fpu_pkg::*;  #(parameter cvw_t P) (
   mux4 #(3) Vs2EEWMux(SewD, WideSewD, 3'b000, VLoadStoreD ? VLSEEWD : VExtEEWD, Vs2EEWSelD, Vs2EEWD);  // indexed index, vzext/vsext
   mux4 #(3) Vs1EEWMux(SewD, WideSewD, 3'b000, 3'd4,                             Vs1EEWSelD, Vs1EEWD);  // vrgatherei16 index
 
+  // FP format is SEW, but 2*SEW for converts between SEW integers and 2*SEW floats
+  logic       VFIntConvertD;                       // converts between SEW integer and 2*SEW FP
+  logic       VFHalfConvertD;                      // vfwcvt.f.f.v, vfncvt.f.f.w: the only half-precision ops in Zvfhmin
+  logic [2:0] VFEEWD;                              // log2(EEW) of the FP operand
+  logic       VFEEWSupportedD;                     // FP operand has a supported format
+
+  assign VFIntConvertD   = (VOpClassD == VOPCLASS_FCVT) & (Vs1D[3] ? (Vs1D[2:1] == 2'b01) : Vs1D[4] & VFToIntD);
+  assign VFHalfConvertD  = (VOpClassD == VOPCLASS_FCVT) & (Vs1D[4:3] != 2'b00) & (Vs1D[2:0] == 3'b100);
+  mux2 #(3) VFEEWMux(SewD, WideSewD, VFIntConvertD, VFEEWD);
+  assign VFEEWSupportedD = (VFEEWD == 3'd4) & (P.ZVFH_SUPPORTED | P.ZVFHMIN_SUPPORTED & VFHalfConvertD) |
+                           (VFEEWD == 3'd5) & P.ZVE32F_SUPPORTED | (VFEEWD == 3'd6) & P.ZVE64D_SUPPORTED;  // TODO: FP side of widening
+
   // Legality of instruction decode
   assign VFunctD      = ValidFunct6D[Funct6D[2:0]] & (~VUnaryD | ValidUnaryD) &
-                        (~(OPFVVD | OPFVFD) | P.ZVE32F_SUPPORTED);
+                        (~(OPFVVD | OPFVFD) | (STATUS_FS != 2'b00) & VFEEWSupportedD);
 
   // Main vector instruction decoder
   always_comb

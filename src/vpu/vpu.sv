@@ -65,6 +65,7 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   output logic [P.XLEN-1:0]         VIEUFPResultFinalW,                         // Int or FP result for X or F regs
   output logic [4:0]                VSetFflagsW,                                // vector FP flags (to privileged unit)
   // CSR state
+  input logic [1:0]                 STATUS_FS,                                  // floating-point (FS) field in status register
   input logic [1:0]                 STATUS_VS,                                  // vector (VS) field in status register
   input logic [P.XLEN-1:0]          VTYPE_REGW,                                 // vtype
   input logic [P.XLEN-1:0]          VL_REGW,                                    // vl
@@ -174,7 +175,7 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
 
 
   vcontroller #(P) vcontroller(.clk, .reset, .VectorStallD, .VectorFlushD, .StallW,
-                               .InstrD, .VectorD, .STATUS_VS, .VTYPED, .Vs1FinalD, .Vs2FinalD, .VdFinalD,
+                               .InstrD, .VectorD, .STATUS_FS, .STATUS_VS, .VTYPED, .Vs1FinalD, .Vs2FinalD, .VdFinalD,
                                .VMD, .Funct6D, .Funct3D, .VWriteIntD, .VWriteFPD, .VRegWriteD, .VALUSrcAD, .VALUSrcBD,
                                .VALUResultSrcD, .VALUSelectD, .VSubD, .VRSubD, .VMaxD, .VLaneSelectD, .VShiftSelectD, .VMulSelectD, .VMulSignD,
                                .VFUnitD, .VFOpCtrlD, .VFToIntD, .VFOperandOrderD, .VFStaticRmD, .VFRmD,
@@ -260,7 +261,7 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
                        .ExecutionUnitOrderD(ExecutionUnitOrderD[EU]), .ExecutionUnitOrderW(ExecutionUnitOrderW[EU]),
                        .VMD, .VALUSrcAD, .VFUnitD, .VFOpCtrlD, .VFToIntD, .VFOperandOrderD, .VFStaticRmD, .VFRmD,
                        .VFMoveD, .VFMergeD, .VScalarMoveD, .VReductionD, .VdEEWD, .Vs2EEWD, .Vs1EEWD,
-                       .MicroOpD(3'b0), .VLD, .FrmD(FRM_REGW), .VdFinalD, .VRegWriteD,  // *** micro-op from the controller
+                       .MicroOpD(MicroOpIndexD), .VLD, .FrmD(FRM_REGW), .VdFinalD, .VRegWriteD,
                        .VRD1D, .VRD2D, .VRD3D, .v0D, .FRD1D,
                        .VFEUResultW(VIEUResultW[EU]), .VFEUFlagsW(VFEUFlagsW[i]),
                        .VFEUBeatValidW(VIEUBeatValidW[EU]), .VFEUBeatW(VIEUBeatW[EU]),

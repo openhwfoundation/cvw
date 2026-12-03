@@ -36,6 +36,7 @@ module vcontroller import cvw::*;  #(parameter cvw_t P) (
   input logic [31:0]                  InstrD,                     // Instruction in Decode stage
   input logic                         VectorD,                    // This instruction is a vector
   // CSR state
+  input logic [1:0]                   STATUS_FS,                  // floating-point (FS) field in status register
   input logic [1:0]                   STATUS_VS,                  // vector (VS) field in status register
   input logic [P.XLEN-1:0]            VTYPED,                     // vtype, forwarded from an older vset still in flight
 
@@ -123,7 +124,7 @@ module vcontroller import cvw::*;  #(parameter cvw_t P) (
 
 
   vdecoder #(P) vdecoder(.clk, .reset, .VectorStallD, .VectorFlushD,
-                         .InstrD, .STATUS_VS, .VTYPED, .Vs1D, .Vs2D, .VdD, .VMD,
+                         .InstrD, .STATUS_FS, .STATUS_VS, .VTYPED, .Vs1D, .Vs2D, .VdD, .VMD,
                          .Funct6D, .Funct3D, .VWriteIntD, .VWriteFPD, .VRegWriteD,
                          .VEUTypeD, .VOpClassD, .VLSModeD, .VReductionD, .Vs1EnD, .Vs2EnD, .DirectReadD,
                          .VdEEWD, .Vs2EEWD, .Vs1EEWD, .VMaskedD, .VWriteElementsD,
