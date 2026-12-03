@@ -211,12 +211,21 @@ localparam PLIC_PWM_ID = 32'd11; // base of a contiguous block of 4, one per PWM
 
 // Branch prediction
 localparam logic BPRED_SUPPORTED = 1;
-localparam cvw::bpred_type_t BPRED_TYPE = cvw::BP_STATIC; // BP_GSHARE_BASIC, BP_GLOBAL, BP_GLOBAL_BASIC, BP_TWOBIT, BP_STATIC
 localparam BPRED_SIZE = 32'd10;
 localparam BPRED_NUM_LHR = 32'd6;
 localparam BTB_SIZE = 32'd10;
 localparam RAS_SIZE = 32'd16;
 localparam INSTR_CLASS_PRED = 0;
+
+// Superscalar microarchitecture
+localparam logic SUPERSCALAR_SUPPORTED = 1;  // dual issue
+localparam logic LATE_ALU_SUPPORTED = 1;     // Memory-stage late ALU
+localparam logic FUSION_SUPPORTED = 1;       // macro-op fusion (requires SUPERSCALAR_SUPPORTED)
+
+// Predictor by build: superscalar needs a dynamic predictor (BP_STATIC is rejected), so it uses BP_GSHARE;
+// the scalar build keeps upstream's BP_STATIC.  Change either choice here.
+// BP_GSHARE_BASIC, BP_GLOBAL, BP_GLOBAL_BASIC, BP_TWOBIT, BP_STATIC
+localparam cvw::bpred_type_t BPRED_TYPE = SUPERSCALAR_SUPPORTED ? cvw::BP_GSHARE : cvw::BP_STATIC;
 
 // FPU division architecture
 localparam RADIX = 32'd4;

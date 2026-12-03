@@ -18,7 +18,7 @@ module irom import cvw::*; #(parameter cvw_t P) (
   input  logic              clk,
   input  logic              ce,        // Chip Enable.  0: Holds IROMInstrF constant
   input  logic [P.XLEN-1:0] Adr,       // PCSpillNextF
-  output logic [31:0]       IROMInstrF // Instruction read data
+  output logic [(P.SUPERSCALAR_SUPPORTED ? 64 : 32)-1:0] IROMInstrF // Instruction read data: one slot, or a 64-bit window for two slots
 );
 
   // The IROM is 32 bits wide for any XLEN, because instructions are 32 bits.  ADDR_WIDTH is the number of
@@ -27,7 +27,36 @@ module irom import cvw::*; #(parameter cvw_t P) (
 
   // preload the IROM with a dummy instruction (rom1p1r PRELOAD_ENABLED) so that it synthesizes to something, avoiding having the IEU optimized away because instructions are all 0
   // the testbench replaces these dummy contents with the actual program of interest during simulation
-  if (P.ZCA_SUPPORTED) begin : banks
+  if (P.ZCA_SUPPORTED & P.SUPERSCALAR_SUPPORTED) begin : banks4
+    // Dual issue needs a 64-bit window starting at any halfword: up to 8 bytes from byte 2 of a word reach into
+    // the second word after it, so the window spans three consecutive words.  The IROM is four banks interleaved
+    // by word (bank k holds the words whose address bits [3:2] are k).  Each bank reads the row of the PC's word,
+    // except that a bank below the PC's bank reads the next row, because its word follows the PC's within the
+    // window.  The three words are then rotated so the PC's word is first, and shifted down a halfword when the
+    // PC is in the upper halfword.  At the top of the IROM the next row wraps to row 0; ifu.sv does not pair a
+    // slot 1 that would run past the top, and the spill logic handles a slot 0 that starts in the last halfword.
+    //   PC = 0x0A (word 2, upper half): banks 2, 3 read row 0, banks 0, 1 read row 1;
+    //   words {w4, w3, w2} = {bank0 row1, bank3 row0, bank2 row0}; window = {w4, w3, w2}[79:16]
+    localparam ROW_WIDTH = ADDR_WIDTH - 2;
+    logic [ROW_WIDTH-1:0] Row, RowP1;
+    logic [3:1]           AdrD;        // bank and halfword where the window starts
+    logic [31:0]          BankF [3:0];
+    logic [95:0]          WordsF;      // the three words of the window, the PC's word in [31:0]
+
+    assign Row   = Adr[ADDR_WIDTH+1:4];
+    assign RowP1 = Row + 1'b1;
+    for (genvar k = 0; k < 4; k++) begin : bank
+      logic [ROW_WIDTH-1:0] BankRow;
+      assign BankRow = (Adr[3:2] > k) ? RowP1 : Row;
+      rom1p1r #(ROW_WIDTH, 32, 1) rom(.clk, .ce, .addr(BankRow), .dout(BankF[k]));
+    end
+
+    // Adr is the next PCF, so the bank and halfword are delayed 1 cycle, like the ROM read.
+    flopen #(3) AdrReg(clk, ce, Adr[3:1], AdrD);
+    mux4 #(96) rotmux({BankF[2], BankF[1], BankF[0]}, {BankF[3], BankF[2], BankF[1]},
+                      {BankF[0], BankF[3], BankF[2]}, {BankF[1], BankF[0], BankF[3]}, AdrD[3:2], WordsF);
+    mux2 #(64) halfmux(WordsF[63:0], WordsF[79:16], AdrD[1], IROMInstrF);
+  end else if (P.ZCA_SUPPORTED) begin : banks
     // With compressed instructions, a 32-bit instruction may start in the upper halfword of a word and end in the
     // next word.  The IROM is two banks interleaved by word: bank 0 holds the even words and bank 1 the odd words.
     // Both read the same row, except that bank 0 reads the next row when the instruction starts in bank 1, so the
