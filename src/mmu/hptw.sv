@@ -97,9 +97,9 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
           FAULT} statetype;
 
   // Why the G-stage walk was entered, so GLEAF knows where to go next
-  typedef enum logic [1:0] {GFINAL,          // translate the final GPA of the access; GLEAF writes the TLB
-          GIMPLICIT_RD,                      // translate the GPA of a VS-stage PTE read; GLEAF returns to Lx_RD
-          GIMPLICIT_WR} gpurposetype;        // translate the GPA of a VS-stage PTE A/D update; GLEAF goes to UPDATE_PTE
+  // A VS-stage A/D write-back needs no G-stage walk: its SPA was saved when the VS-stage leaf PTE was read.
+  typedef enum logic {GFINAL,                // translate the final GPA of the access; GLEAF writes the TLB
+          GIMPLICIT_RD} gpurposetype;        // translate the GPA of a VS-stage PTE read; GLEAF returns to Lx_RD
 
   logic                     DTLBWalk; // current walk is for the DTLB (else ITLB)
   logic                     DTLBWalkPending, ITLBWalkPending; // requests recorded when the walker left IDLE, cleared as each completes
@@ -119,7 +119,9 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
   logic [P.XLEN-1:0]        PTE, NextPTE, NextPTE2, VSLeafPTE, MergedPTE;
   logic [2:0]               PageType;
   logic [9:0]               S1Flags;                // VS-stage flag bits used in the merged entry
-  logic [1:0]               BarePriv;               // effective privilege, for U when vsatp is Bare
+  logic [9:0]               MergedFlags;            // VS-stage flags ANDed with the G-stage V/R/W/X/A/D
+  logic [1:0]               EffectivePrivilegeMode; // privilege of the access being translated
+  logic [2:0]               LeafPageType;           // page size of the leaf being checked (G-stage leaf in GLEAF)
   logic [P.PPN_BITS-1:0]    MergedPPN;              // SPA PPN with bits below the merged page size cleared
   logic [2:0]               MergedPageType;         // smaller of the VS and G page sizes
   logic                     UpdatePTE;
@@ -248,40 +250,52 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
   else assign NonLeafReservedFaultM = 1'b0;
   assign DAUFaultM = ValidNonLeafPTE & (|PTE[7:6] | PTE[4]);
 
+  assign EffectivePrivilegeMode = DTLBWalk ? (STATUS_MPRV ? STATUS_MPP : PrivilegeModeW) : PrivilegeModeW; // DTLB uses MPP mode when MPRV is 1
+
   if (P.SVADU_SUPPORTED) begin : hptwwrites
     logic                 ReadAccess, WriteAccess;
     logic                 InvalidRead, InvalidWrite, InvalidOp;
     logic                 OtherPageFault, LeafReservedFault;
-    logic [1:0]           EffectivePrivilegeMode;
     logic                 ImproperPrivilege;
-    logic                 SaveHPTWAdr, SelHPTWWriteAdr;
-    logic [P.PA_BITS-1:0] HPTWWriteAdr;
+    logic                 SaveHPTWAdr, SaveGHPTWAdr, SelHPTWWriteAdr;
+    logic [P.PA_BITS-1:0] HPTWWriteAdr, GHPTWWriteAdr, SelWriteAdr;
     logic                 SetDirty;
     logic                 Dirty, Accessed;
+    logic                 GImplicit;  // G-stage leaf translating the GPA of a VS-stage PTE read (an implicit read access)
     logic [P.XLEN-1:0]    AccessedPTE;
 
     assign AccessedPTE = {PTE[P.XLEN-1:8], (SetDirty | PTE[7]), 1'b1, PTE[5:0]}; // set accessed bit, conditionally set dirty bit
     mux2 #(P.XLEN) NextPTEMux(ReadDataM, AccessedPTE, UpdatePTE, NextPTE); // NextPTE = ReadDataM when ADUE = 0 because UpdatePTE = 0
-    flopenr #(P.PA_BITS) HPTWAdrWriteReg(clk, reset, SaveHPTWAdr, HPTWReadAdr, HPTWWriteAdr);
 
-    assign SaveHPTWAdr = (NextWalkerState == L0_RD | NextWalkerState == L1_RD | NextWalkerState == L2_RD | NextWalkerState == L3_RD | NextWalkerState == L4_RD); // save the HPTWAdr when the walker is about to read the PTE at any level; the last level read is the one to write during UpdatePTE
+    // Save the address of the PTE about to be read; the last one read at each stage is the one UpdatePTE writes.
+    // VS/single-stage and G-stage leaves keep separate registers: a G-stage walk runs between the VS-stage leaf
+    // read and its A/D write-back.
+    assign SaveHPTWAdr  = (NextWalkerState == L0_RD | NextWalkerState == L1_RD | NextWalkerState == L2_RD | NextWalkerState == L3_RD | NextWalkerState == L4_RD);
+    assign SaveGHPTWAdr = (NextWalkerState == G0_RD | NextWalkerState == G1_RD | NextWalkerState == G2_RD | NextWalkerState == G3_RD | NextWalkerState == G4_RD);
+    flopenr #(P.PA_BITS) HPTWAdrWriteReg(clk, reset, SaveHPTWAdr, HPTWReadAdr, HPTWWriteAdr);
+    flopenr #(P.PA_BITS) GHPTWAdrWriteReg(clk, reset, SaveGHPTWAdr, HPTWReadAdr, GHPTWWriteAdr);
     assign SelHPTWWriteAdr = UpdatePTE | HPTWRW[0];
-    mux2 #(P.PA_BITS) HPTWWriteAdrMux(HPTWReadAdr, HPTWWriteAdr, SelHPTWWriteAdr, HPTWAdr);
+    mux2 #(P.PA_BITS) WriteAdrStageMux(HPTWWriteAdr, GHPTWWriteAdr, InGWalk, SelWriteAdr); // GLEAF and GUPDATE_PTE are G-stage states
+    mux2 #(P.PA_BITS) HPTWWriteAdrMux(HPTWReadAdr, SelWriteAdr, SelHPTWWriteAdr, HPTWAdr);
 
     assign {Dirty, Accessed} = PTE[7:6];
+    assign GImplicit = InGWalk & (GPurpose == GIMPLICIT_RD);
     assign WriteAccess = MemRWM[0] | CMOpM[3]; // implies | (|AtomicM); cbo.zero needs W and sets D, as in tlbcontrol
-    assign SetDirty = ~Dirty & DTLBWalk & WriteAccess;
+    assign SetDirty = ~Dirty & DTLBWalk & WriteAccess & ~GImplicit; // implicit VS-stage PTE reads leave the G-stage D bit alone
     assign ReadAccess = MemRWM[1] | (|CMOpM[2:0]); // cbo.clean/flush/inval need R (or X with MXR), as in tlbcontrol
 
-    assign EffectivePrivilegeMode = DTLBWalk ? (STATUS_MPRV ? STATUS_MPP : PrivilegeModeW) : PrivilegeModeW; // DTLB uses MPP mode when MPRV is 1
-    // U-mode may only access user pages; S-mode may access user pages only for data with SUM = 1
-    assign ImproperPrivilege = ((EffectivePrivilegeMode == P.U_MODE) & ~PTE_U) |
+    // VS/single stage: U-mode may only access user pages; S-mode may access user pages only for data with SUM = 1.
+    // G stage: every access is treated as U-mode, so the G-stage PTE must have U = 1.
+    assign ImproperPrivilege = InGWalk ? ~PTE_U :
+                               ((EffectivePrivilegeMode == P.U_MODE) & ~PTE_U) |
                                ((EffectivePrivilegeMode == P.S_MODE) & PTE_U & (~STATUS_SUM | ~DTLBWalk));
 
     // Check for page faults.  Non-canonical addresses page fault in the TLB and are never walked.
+    // A G-stage leaf for an implicit VS-stage PTE read needs R; one for the final GPA needs the access's permission.
     assign InvalidRead = ReadAccess & ~Readable & (~STATUS_MXR | ~Executable);
     assign InvalidWrite = WriteAccess & ~Writable;
-    assign InvalidOp = DTLBWalk ? (InvalidRead | InvalidWrite) : ~Executable;
+    assign InvalidOp = GImplicit ? ~Readable :
+                       DTLBWalk  ? (InvalidRead | InvalidWrite) : ~Executable;
     // Reserved bit, PBMT, and NAPOT encodings that tlbcontrol faults on must also block the A/D update
     if (P.XLEN == 64) assign LeafReservedFault = (|PTE[60:54]) |
                         (PTE[62:61] == 2'b11) | ((PTE[62:61] != 2'b00) & ~(P.SVPBMT_SUPPORTED & ENVCFG_PBMTE)) |
@@ -295,8 +309,9 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
     // However any other fault should not cause the update, and updates are in software when ENVCFG_ADUE = 0
     assign HPTWUpdateDA = ValidLeafPTE & (~Accessed | SetDirty) & ENVCFG_ADUE & ~OtherPageFault;
 
-    assign HPTWRW[0] = (WalkerState == UPDATE_PTE);           // HPTWRW[0] will always be 0 if ADUE = 0 because HPTWUpdateDA will be 0 so WalkerState never is UPDATE_PTE
-    assign UpdatePTE = (WalkerState == LEAF) & HPTWUpdateDA;  // UpdatePTE will always be 0 if ADUE = 0 because HPTWUpdateDA will be 0
+    // HPTWRW[0] and UpdatePTE are always 0 if ADUE = 0, because HPTWUpdateDA is 0 and the walker never reaches (G)UPDATE_PTE
+    assign HPTWRW[0] = (WalkerState == UPDATE_PTE) | (WalkerState == GUPDATE_PTE);
+    assign UpdatePTE = ((WalkerState == LEAF) | (WalkerState == GLEAF)) & HPTWUpdateDA;
 
   end else begin // block: hptwwrites
     assign NextPTE = ReadDataM;
@@ -421,13 +436,48 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
   end
   assign SPA = {SPAPPN, GPAReg[11:0]};
 
+  // TLB entry
+  // A single-stage walk writes its leaf PTE.  A two-stage walk writes one merged entry at GLEAF of the final GPA,
+  // where PTE holds the G-stage leaf and VSLeafPTE the VS-stage leaf:
+  //   flags:     VS-stage flags with V/R/W/X/A/D ANDed with the G-stage leaf (U, G, RSW come from the VS stage).
+  //              With vsatp Bare there is no VS-stage leaf: R/W/X/A/D are 1 and U matches the access's privilege.
+  //   page size: the smaller of the VS-stage and G-stage pages.
+  //   PPN:       the SPA's PPN with the bits below the merged page size cleared.  The TLB fills those bits from the
+  //              VA, which equal the SPA bits within a page no larger than either stage's page.
+  // *** TODO: N and PBMT are dropped (zero) in merged entries; G-stage misaligned superpages and G-stage
+  //     permission failures are not reported as guest-page faults yet.
+  if (P.H_SUPPORTED) begin : mergedentry
+    assign S1Flags = S1Active ? VSLeafPTE[9:0] :
+                     {2'b00, 1'b1, 1'b1, 1'b0, (EffectivePrivilegeMode == P.U_MODE), 4'b1111}; // RSW, D, A, G, U, X, W, R, V
+    assign MergedFlags = {S1Flags[9:8], S1Flags[7:6] & PTE[7:6], S1Flags[5:4], S1Flags[3:0] & PTE[3:0]};
+    assign MergedPageType = (S1Active & (PageType < GPageType)) ? PageType : GPageType;
+    if (P.XLEN == 32) begin
+      assign MergedPPN = (MergedPageType == 3'b001) ? {SPAPPN[P.PPN_BITS-1:10], 10'b0} : SPAPPN;
+    end else begin
+      always_comb
+        case (MergedPageType)
+          3'b100:  MergedPPN = {SPAPPN[P.PPN_BITS-1:36], 36'b0}; // petapage
+          3'b011:  MergedPPN = {SPAPPN[P.PPN_BITS-1:27], 27'b0}; // terapage
+          3'b010:  MergedPPN = {SPAPPN[P.PPN_BITS-1:18], 18'b0}; // gigapage
+          3'b001:  MergedPPN = {SPAPPN[P.PPN_BITS-1:9],  9'b0};  // megapage
+          default: MergedPPN = SPAPPN;                            // kilopage
+        endcase
+    end
+    assign MergedPTE = P.XLEN'({MergedPPN, MergedFlags});
+    mux2 #(P.XLEN) tlbptemux(PTE, MergedPTE, GActive, TLBPTE);
+    mux2 #(3)      tlbpagetypemux(PageType, MergedPageType, GActive, TLBPageType);
+  end else begin : mergedentry
+    assign TLBPTE = PTE;
+    assign TLBPageType = PageType;
+  end
+
   // Initial state and misalignment for RV32/64
   if (P.XLEN == 32) begin
     assign InitialWalkerState = L1_ADR;
     assign GInitialWalkerState = G1_ADR;
     assign GPAUpperBitsNonzero = 1'b0; // Sv32x4 GPAs are 34 bits, the full width of GPAReg
     assign MegapageMisaligned = |(CurrentPPN[9:0]); // must have zero PPN0
-    assign Misaligned = (WalkerState == LEAF) & (PageType == 3'b001) & MegapageMisaligned;
+    assign Misaligned = ((WalkerState == LEAF) | (WalkerState == GLEAF)) & (LeafPageType == 3'b001) & MegapageMisaligned;
   end else begin
     logic PetapageMisaligned, TerapageMisaligned, GigapageMisaligned;
     assign InitialWalkerState = (P.SV57_SUPPORTED & SvMode == P.SV57) ? L4_ADR :
@@ -447,12 +497,13 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
     assign TerapageMisaligned = P.SV48_SUPPORTED & |(CurrentPPN[26:0]); // Must have zero PPN2, PPN1, PPN0
     assign GigapageMisaligned =                    |(CurrentPPN[17:0]); // Must have zero PPN1 and PPN0
     assign MegapageMisaligned = |(CurrentPPN[8:0]);  // Must have zero PPN0
-    assign Misaligned = (WalkerState == LEAF) &
-                        ((P.SV57_SUPPORTED & (PageType == 3'b100) & PetapageMisaligned) |
-                         (P.SV48_SUPPORTED & (PageType == 3'b011) & TerapageMisaligned) |
-                                            ((PageType == 3'b010) & GigapageMisaligned) |
-                                            ((PageType == 3'b001) & MegapageMisaligned));
+    assign Misaligned = ((WalkerState == LEAF) | (WalkerState == GLEAF)) &
+                        ((P.SV57_SUPPORTED & (LeafPageType == 3'b100) & PetapageMisaligned) |
+                         (P.SV48_SUPPORTED & (LeafPageType == 3'b011) & TerapageMisaligned) |
+                                            ((LeafPageType == 3'b010) & GigapageMisaligned) |
+                                            ((LeafPageType == 3'b001) & MegapageMisaligned));
   end
+  assign LeafPageType = InGWalk ? GPageType : PageType;
 
   // Effective translation controls for this walk. Data walks are virtualized when V=1,
   // when mstatus.MPRV=1 with MPV=1, or for HLV/HLVX/HSV; instruction walks follow V.
@@ -490,8 +541,8 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
       NextGPA = GPA_BITS'(TranslationVAdr);
       NextGPurpose = GFINAL;
     end else if (WalkerState == LEAF) begin
-      NextGPA = HPTWUpdateDA ? GPAReg : FinalGPA; // GPAReg still holds the GPA of the VS-stage leaf PTE from its G-stage walk
-      NextGPurpose = HPTWUpdateDA ? GIMPLICIT_WR : GFINAL;
+      NextGPA = FinalGPA;
+      NextGPurpose = GFINAL;
     end else if (WalkerState == GLEAF) begin
       NextGPA = GPA_BITS'(PCSpillF); // chained ITLB walk with VS-stage Bare: its GPA is the fetch address
       NextGPurpose = GFINAL;
@@ -553,7 +604,9 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
       L0_RD:      if (HPTWFaultM)                                          NextWalkerState = FAULT;
                   else if (DCacheBusStallM)                                NextWalkerState = L0_RD;
                   else                                                     NextWalkerState = LEAF;
-      LEAF:       if (P.SVADU_SUPPORTED & HPTWUpdateDA)                    NextWalkerState = GActive ? GInitialWalkerState : UPDATE_PTE;
+      // A VS-stage A/D update writes the VS leaf PTE at the SPA saved when it was read (HPTWWriteAdr), then returns
+      // to LEAF, which now holds the updated PTE and starts the G-stage walk of the final GPA.
+      LEAF:       if (P.SVADU_SUPPORTED & HPTWUpdateDA)                    NextWalkerState = UPDATE_PTE;
                   else if (GActive)                                        NextWalkerState = GInitialWalkerState;
                   else if (DTLBWalk & ITLBWalkPending)                     NextWalkerState = InitialWalkerState; // DTLB walk done; chain directly to the pending ITLB walk
                   else                                                     NextWalkerState = IDLE;
@@ -592,8 +645,7 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
                   else                                                     NextWalkerState = GLEAF;
       GLEAF:      if (P.SVADU_SUPPORTED & HPTWUpdateDA)                    NextWalkerState = GUPDATE_PTE;
                   else if (GPurpose == GIMPLICIT_RD)                       NextWalkerState = ReturnState;   // Lx_RD
-                  else if (GPurpose == GIMPLICIT_WR)                       NextWalkerState = UPDATE_PTE;
-                  else if (DTLBWalk & ITLBWalkPending)                     NextWalkerState = S1Active ? InitialWalkerState : GInitialWalkerState; // GFINAL: DTLB walk done; chain directly to the pending ITLB walk
+                  else if (DTLBWalk & ITLBWalkPending)                    NextWalkerState = S1Active ? InitialWalkerState : GInitialWalkerState; // GFINAL: DTLB walk done; chain directly to the pending ITLB walk
                   else                                                     NextWalkerState = IDLE; // GPurpose == GFINAL
       GUPDATE_PTE: if (HPTWFaultM)                                         NextWalkerState = FAULT;
                   else if (DCacheBusStallM)                                NextWalkerState = GUPDATE_PTE;
