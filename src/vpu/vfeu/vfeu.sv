@@ -303,6 +303,7 @@ module vfeu import cvw::*, fpu_pkg::*;  #(parameter cvw_t P, parameter fpu_t FP)
   or_rows #(P.VPU_FP_LANES, 5) flagsor(LaneFlagsM, BeatFlagsM);
   assign FlagsNextM = BeatFlagsM | (FlagsW & {5{BeatM != '0}});
   flopenr #(5) FlagsWReg(clk, reset, BeatDoneM, FlagsNextM, FlagsW);
+  // TODO: set fflags once with the instruction's last micro-op, not with each micro-op
   assign VFEUSetFflagsM = FlagsNextM & {5{BeatDoneM & ExecutionUnitResultValidM & ~FlushW}};
 
   flopenrc #(8+SVRFBEATW+P.VPU_QUEUEDEPTH) ControlRegW(clk, reset, FlushW, ~StallW,
