@@ -108,11 +108,9 @@ module ieu import cvw::*; #(parameter cvw_t P) (
     .FlushDCacheM, .InstrValidM, .InstrValidE, .InstrValidD, .FWriteIntM,
     .StallW, .FlushW, .RegWriteW, .IntDivW, .ResultSrcW, .CSRWriteFenceM, .InvalidateICacheM,
     .RdW, .RdE, .RdM,
-    // Superscalar inputs, tied off: this single-issue IEU has no second slot
-    .Slot1Rs1D(5'b0), .Slot1Rs2D(5'b0), .FuseLoadD(1'b0), .LateBrE(1'b0), .PredTakenE(1'b0),
+    .Slot1Rs1D(5'b0), .Slot1Rs2D(5'b0), .FuseLoadD(1'b0),
     .RegWriteOtherM(1'b0), .RegWriteOtherW(1'b0), .RdOtherM(5'b0), .RdOtherW(5'b0),
-    // Superscalar outputs, unused in this single-issue IEU
-    .Slot1StructuralStallD(), .SlowResultE(), .MemRWD(), .IllegalBaseInstrM(), .RegWriteM(), .RegWriteE());
+    .Slot1StructuralStallD(), .SlowResultE(), .MemRWD(), .RegWriteM(), .RegWriteE());
 
   datapath #(P) dp(
     .clk, .reset, .ImmSrcD, .InstrD, .Rs1D, .Rs2D, .Rs2E, .StallE, .FlushE, .ForwardAE(ForwardAE[1:0]), .ForwardBE(ForwardBE[1:0]), .W64E, .UW64E, .SubArithE,

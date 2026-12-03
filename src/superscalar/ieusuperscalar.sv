@@ -123,6 +123,7 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
   logic [4:0] Slot1Rs1D, Slot1Rs2D;                                 // Slot 1 source registers
   logic [2:0] Slot1ImmSrcD;                                       // Slot 1 immediate format
   logic       Slot1IllegalBaseInstrD;                             // Slot 1 is an illegal base instruction
+  logic       Slot1IllegalBaseInstrE;                             // ... carried to Execute
   logic       Slot1IllegalBaseInstrRawM;                          // ... carried to Memory, before the commit gate
   logic       Slot1InstrValidD;                                   // Slot 1 controller valid bit (not yet qualified by the IFU's Instr1ValidD)
   logic       Slot0StructuralStallD;                              // Slot 0's own structural hazards
@@ -168,6 +169,7 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
   logic [1:0] Slot0LateWAD, Slot0LateWBD;                             // Slot 0 operand produced too late (as Slot1LateWAD, for slot 0)
   logic       LateBrD, LateBrE;                               // Slot 0 is a late branch
   logic       LateBr1D, LateBr1E;                             // Slot 1 is a late branch
+  logic       Slot0PCSrcRawE, Slot1PCSrcRawE;                 // Each controller's PCSrcE, before the late-branch override
   logic       LateBr1KeptE;                                   // ... and slot 0 did not kill it
   logic       Slot1GoLateD;                                   // Slot 1 uses the late ALU: an ALU operation or a late branch
   logic       Slot0StDataLateD, Slot1StDataLateD;             // Slot 0 / slot 1 is a store whose data is produced too late
@@ -221,9 +223,9 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
     .StructuralStallD(Slot0StructuralStallD), .LoadStallD(Slot0LoadStallD), .StoreStallD, .Rs1D(Slot0Rs1D), .Rs2D(Slot0Rs2D), .Rs2E(Slot0Rs2E), .MemRWD(Slot0MemRWD),
     .Slot1Rs1D, .Slot1Rs2D, .Slot1StructuralStallD,                     // slot 1's hazard, computed here against the real Slot0RdE
     .FuseLoadD(FuseD),                                        // slot 0's add also does slot 1's load
-    .SlowResultE(Slot0SlowResultE), .LateBrE, .PredTakenE,
+    .SlowResultE(Slot0SlowResultE),
     .StallE, .FlushE, .FlagsE(Slot0FlagsE), .FWriteIntE,
-    .PCSrcE(Slot0PCSrcE), .ALUSrcAE(Slot0ALUSrcAE), .ALUSrcBE(Slot0ALUSrcBE), .ALUResultSrcE(Slot0ALUResultSrcE), .ALUSelectE(Slot0ALUSelectE),
+    .PCSrcE(Slot0PCSrcRawE), .ALUSrcAE(Slot0ALUSrcAE), .ALUSrcBE(Slot0ALUSrcBE), .ALUResultSrcE(Slot0ALUResultSrcE), .ALUSelectE(Slot0ALUSelectE),
     .Funct3E, .Funct7E, .IntDivE(Slot0IntDivE), .W64E, .UW64E, .SubArithE(Slot0SubArithE), .BranchD(Slot0BranchD), .BranchE(Slot0BranchE), .JumpD(Slot0JumpD), .JumpE(Slot0JumpE),
     .BranchSignedE(Slot0BranchSignedE), .BSelectE(Slot0BSelectE), .ZBBSelectE(Slot0ZBBSelectE), .BALUControlE(Slot0BALUControlE), .BMUActiveE(Slot0BMUActiveE), .CZeroE(Slot0CZeroE), .MDUActiveE(Slot0MDUActiveE),
     .FCvtIntE, .ForwardAE(Slot0ForwardAE), .ForwardBE(Slot0ForwardBE), .CMOpM, .IFUPrefetchE, .LSUPrefetchM,
@@ -234,13 +236,16 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
     // slot 1 is an atomic, a CSR access, a privileged instruction, cbo.* or fence.i cannot pair at
     // all, leaving slot 1's copy of those signals structurally zero.  MemRWE is simply a dead port.
     .StallM, .FlushM, .MemRWE, .MemRWM(Slot0MemRWM), .CSRReadM, .CSRWriteM, .PrivilegedM, .AtomicM, .Funct3M,
-    // Slot 0's illegal instruction already reaches the privileged unit through Slot0IllegalBaseInstrD, which
-    // privpiperegs.sv pipelines, so the Memory-stage copy is only needed for slot 1's replay.
-    .FlushDCacheM, .InstrValidM, .InstrValidE, .InstrValidD(Slot0InstrValidD), .FWriteIntM, .IllegalBaseInstrM(),
+    .FlushDCacheM, .InstrValidM, .InstrValidE, .InstrValidD(Slot0InstrValidD), .FWriteIntM,
     .RegWriteM(Slot0RegWriteM), .RegWriteOtherM(Slot1RegWriteM),                  // slot 0 forwards from slot 1
     .StallW, .FlushW, .RegWriteW(Slot0RegWriteW), .IntDivW, .ResultSrcW(Slot0ResultSrcRawW), .CSRWriteFenceM, .InvalidateICacheM,
     .RegWriteOtherW(Slot1RegWriteW),
     .RdW(Slot0RdW), .RdE(Slot0RdE), .RdM(Slot0RdM), .RdOtherM(Slot1RdM), .RdOtherW(Slot1RdW), .RegWriteE());
+
+  // A late branch cannot be resolved in Execute: one operand is still a load, multiply or similar.  It
+  // is taken to go the way fetch already went, so it neither redirects nor updates the predictor on its
+  // direction now; the Memory stage checks it and corrects both if needed.
+  assign Slot0PCSrcE = LateBrE ? (Slot0JumpE | Slot0BranchE & PredTakenE) : Slot0PCSrcRawE;
 
   // Slot 1 controller (superscalar).  A second copy of the controller decodes Slot1InstrD in the Decode stage.
   // Only its Decode-stage outputs are used; slot 1 does not issue, so its Execute/Memory/Writeback
@@ -252,7 +257,7 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
       // The load-use hazard cannot be computed here: it depends on the Execute-stage control of the
       // real pipeline (MemReadE, CSRReadE, MDUE), which only c has.  c computes it for both slots.
       .StructuralStallD(), .LoadStallD(), .StoreStallD(),
-      .Slot1Rs1D(5'b0), .Slot1Rs2D(5'b0), .Slot1StructuralStallD(), .SlowResultE(), .LateBrE(LateBr1E), .PredTakenE, .FuseLoadD(1'b0),
+      .Slot1Rs1D(5'b0), .Slot1Rs2D(5'b0), .Slot1StructuralStallD(), .SlowResultE(), .FuseLoadD(1'b0),
       .Rs1D(Slot1Rs1D), .Rs2D(Slot1Rs2D), .Rs2E(Slot1Rs2E), .MemRWD(Slot1MemRWD),
       // An unpaired slot 1 is flushed on its way into Execute rather than being allowed down the
       // pipeline and suppressed at each consumer.  Its control signals, Slot1RegWriteM/W and Slot1RdM/W then
@@ -262,7 +267,7 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
       // A fused slot 1 is flushed the same way: slot 0 does its load, so slot 1 is a bubble from Execute on.
       // It still retires -- Slot1IssueE/M/W stay set, so minstret and the tracer count it.
       .StallE, .FlushE(FlushE | ~Slot1IssueD | FuseD), .FlagsE(Slot1FlagsE), .FWriteIntE(1'b0),
-      .PCSrcE(Slot1PCSrcE), .ALUSrcAE(Slot1ALUSrcAE), .ALUSrcBE(Slot1ALUSrcBE), .ALUResultSrcE(Slot1ALUResultSrcE), .ALUSelectE(Slot1ALUSelectE),
+      .PCSrcE(Slot1PCSrcRawE), .ALUSrcAE(Slot1ALUSrcAE), .ALUSrcBE(Slot1ALUSrcBE), .ALUResultSrcE(Slot1ALUResultSrcE), .ALUSelectE(Slot1ALUSelectE),
       .Funct3E(Slot1Funct3E), .Funct7E(Slot1Funct7E), .IntDivE(Slot1IntDivE), .W64E(W64_1E), .UW64E(UW64_1E), .SubArithE(Slot1SubArithE),
       .BranchD(Slot1BranchD), .BranchE(Slot1BranchE), .JumpD(Slot1JumpD), .JumpE(Slot1JumpE),
       .BranchSignedE(Slot1BranchSignedE), .BSelectE(Slot1BSelectE), .ZBBSelectE(Slot1ZBBSelectE), .BALUControlE(Slot1BALUControlE),
@@ -280,11 +285,15 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
       // happens whenever slot 1 of the target bundle reads the fall-through's destination.
       .StallM, .FlushM(FlushM | Slot0PCSrcE), .MemRWE(Slot1MemRWE), .MemRWM(Slot1MemRWRawM), .CSRReadM(), .CSRWriteM(), .PrivilegedM(), .AtomicM(), .Funct3M(Slot1Funct3M),
       .FlushDCacheM(), .InstrValidM(), .InstrValidE(), .InstrValidD(Slot1InstrValidD), .FWriteIntM(),
-      .IllegalBaseInstrM(Slot1IllegalBaseInstrRawM),
       .RegWriteM(Slot1RegWriteRawM), .RegWriteOtherM(Slot0RegWriteM),    // slot 1 forwards from slot 0
       .StallW, .FlushW, .RegWriteW(Slot1RegWriteRawW), .IntDivW(), .ResultSrcW(Slot1ResultSrcW), .CSRWriteFenceM(), .InvalidateICacheM(),
       .RegWriteOtherW(Slot0RegWriteW),
       .RdW(Slot1RdW), .RdE(Slot1RdE), .RdM(Slot1RdM), .RdOtherM(Slot0RdM), .RdOtherW(Slot0RdW), .RegWriteE(Slot1RegWriteE));
+    // A late slot 1 branch goes the way fetch went until Memory checks it, as for slot 0 above.
+    assign Slot1PCSrcE = LateBr1E ? (Slot1JumpE | Slot1BranchE & PredTakenE) : Slot1PCSrcRawE;
+    // Slot 1's illegal-instruction bit, carried to Memory for its replay, with c1's own flushes and stalls.
+    flopenrc #(1) Slot1IllegalEReg(clk, reset, FlushE | ~Slot1IssueD | FuseD, ~StallE, Slot1IllegalBaseInstrD, Slot1IllegalBaseInstrE);
+    flopenrc #(1) Slot1IllegalMReg(clk, reset, FlushM | Slot0PCSrcE, ~StallM, Slot1IllegalBaseInstrE, Slot1IllegalBaseInstrRawM);
   end else begin : noslot1ctrl
     // Single issue: there is no slot 1 to decode, so all of its control is constant.
     assign {Slot1ImmSrcD, Slot1IllegalBaseInstrD, Slot1Rs1D, Slot1Rs2D, Slot1Rs2E, Slot1MemRWD, Slot1PCSrcE, Slot1ALUSrcAE, Slot1ALUSrcBE,

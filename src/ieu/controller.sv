@@ -40,8 +40,6 @@ module controller import cvw::*; #(parameter cvw_t P, parameter OTHER_IS_YOUNGER
   // Execute stage control signals
   input  logic        StallE, FlushE,          // Stall, flush Execute stage
   input  logic [1:0]  FlagsE,                  // Comparison flags ({eq, lt})
-  input  logic        LateBrE,                 // This branch's direction is checked in Memory, by the late ALU
-  input  logic        PredTakenE,              // ... so until then it goes the way fetch went
   input  logic        FWriteIntE,              // Write integer register, coming from FPU controller
   input  logic        FCvtIntE,                // FPU convert float to int
   output logic        PCSrcE,                  // Select signal to choose next PC (for datapath and Hazard unit)
@@ -76,8 +74,6 @@ module controller import cvw::*; #(parameter cvw_t P, parameter OTHER_IS_YOUNGER
   output logic        InvalidateICacheM, FlushDCacheM, // Invalidate I$, flush D$
   output logic        InstrValidD, InstrValidE, InstrValidM, // Instruction is valid
   output logic        FWriteIntM,              // FPU controller writes integer register file
-  output logic        IllegalBaseInstrM,       // Illegal instruction, carried to Memory so a superscalar
-                                               //   slot 1 can be replayed and trap as an unpaired instruction
   output logic        RegWriteM,               // Instruction writes a register in Memory
   input  logic        RegWriteOtherM,          // The other issue slot writes a register in Memory
   // Writeback stage control signals
@@ -114,7 +110,6 @@ module controller import cvw::*; #(parameter cvw_t P, parameter OTHER_IS_YOUNGER
                                                 // MemRWD is an output port: the superscalar bundle's
                                                 // memory hazards in ieu.sv need both slots' Decode-stage
                                                 // read/write, since either slot may hold the memory op.
-  logic        IllegalBaseInstrE;               // Illegal instruction, pipelined towards Memory
   logic        ALUOpD;                         // 0 for address generation, 1 for all other operations (must use Funct3)
   logic        BaseW64D;                       // W64 for Base instructions specifically
   logic        BaseRegWriteD;                  // Indicates if Base instruction register write instruction
@@ -357,9 +352,9 @@ module controller import cvw::*; #(parameter cvw_t P, parameter OTHER_IS_YOUNGER
     logic BSubArithD;                     // TRUE for BMU ext, clr, andn, orn, xnor
     logic BALUSrcBD;                      // BMU alu src select signal
 
-    bmuctrl #(P) bmuctrl(.clk, .reset, .InstrD(InstrD), .ALUOpD,
+    bmuctrl #(P) bmuctrl(.clk, .reset, .InstrD, .ALUOpD,
       .BRegWriteD, .BALUSrcBD, .BW64D, .BUW64D, .BSubArithD, .IllegalBitmanipInstrD, .StallE, .FlushE,
-      .ALUSelectD(PreALUSelectD), .BSelectE(BSelectE), .ZBBSelectE(ZBBSelectE), .BALUControlE(BALUControlE), .BMUActiveE(BMUActiveE));
+      .ALUSelectD(PreALUSelectD), .BSelectE, .ZBBSelectE, .BALUControlE, .BMUActiveE);
     if (P.ZBA_SUPPORTED) begin
       // ALU Decoding is more comprehensive when ZBA is supported. slt and slti conflicts with sh1add, sh1add.uw
       assign sltD = (Funct3D == 3'b010 & (~(Funct7D[4]) | ~OpD[5]));
@@ -451,15 +446,9 @@ module controller import cvw::*; #(parameter cvw_t P, parameter OTHER_IS_YOUNGER
   flopenrc #(1)  controlregD(clk, reset, FlushD, ~StallD, 1'b1, InstrValidD);
 
   // Execute stage pipeline control register and logic
-  flopenrc #(46) controlregE(clk, reset, FlushE, ~StallE,
-                             {ALUSelectD, RegWriteD, ResultSrcD, MemRWD, JumpD, BranchD, ALUSrcAD, ALUSrcBD,
-                              ALUResultSrcD, CSRReadD, CSRWriteD, PrivilegedD, Funct3D, Funct7D, W64D, BUW64D,
-                              SubArithD, MDUD, AtomicD, InvalidateICacheD, FlushDCacheD, FenceD, CMOpD, IFUPrefetchD,
-                              LSUPrefetchD, CZeroD, IllegalBaseInstrD, InstrValidD},
-                             {ALUSelectE, IEURegWriteE, ResultSrcE, MemRWE, JumpE, BranchE, ALUSrcAE, ALUSrcBE,
-                              ALUResultSrcE, CSRReadE, CSRWriteE, PrivilegedE, Funct3E, Funct7E, W64E, UW64E,
-                              SubArithE, MDUE, AtomicE, InvalidateICacheE, FlushDCacheE, FenceE, CMOpE, IFUPrefetchE,
-                              LSUPrefetchE, CZeroE, IllegalBaseInstrE, InstrValidE});
+  flopenrc #(45) controlregE(clk, reset, FlushE, ~StallE,
+                             {ALUSelectD, RegWriteD, ResultSrcD, MemRWD, JumpD, BranchD, ALUSrcAD, ALUSrcBD, ALUResultSrcD, CSRReadD, CSRWriteD, PrivilegedD, Funct3D, Funct7D, W64D, BUW64D, SubArithD, MDUD, AtomicD, InvalidateICacheD, FlushDCacheD, FenceD, CMOpD, IFUPrefetchD, LSUPrefetchD, CZeroD, InstrValidD},
+                             {ALUSelectE, IEURegWriteE, ResultSrcE, MemRWE, JumpE, BranchE, ALUSrcAE, ALUSrcBE, ALUResultSrcE, CSRReadE, CSRWriteE, PrivilegedE, Funct3E, Funct7E, W64E, UW64E, SubArithE, MDUE, AtomicE, InvalidateICacheE, FlushDCacheE, FenceE, CMOpE, IFUPrefetchE, LSUPrefetchE, CZeroE, InstrValidE});
   flopenrc #(5)  Rs1EReg(clk, reset, FlushE, ~StallE, Rs1D, Rs1E);
   flopenrc #(5)  Rs2EReg(clk, reset, FlushE, ~StallE, Rs2D, Rs2E);
   flopenrc #(5)  RdEReg(clk, reset, FlushE, ~StallE, RdD, RdE);
@@ -471,14 +460,7 @@ module controller import cvw::*; #(parameter cvw_t P, parameter OTHER_IS_YOUNGER
   assign {eqE, ltE} = FlagsE;
   mux2 #(1) branchflagmux(eqE, ltE, Funct3E[2], BranchFlagE); // Funct3[2]: 0 for beq/bne, 1 for blt/bge/bltu/bgeu
   assign BranchTakenE = BranchFlagE ^ Funct3E[0];              // Funct3[0] inverts the flag for bne/bge/bgeu
-  // A late branch (see ieu.sv) cannot be resolved here: one operand is still a load, multiply or
-  // similar.  It is taken to go the way fetch already went, so it neither redirects nor updates the
-  // predictor on its direction now; the Memory stage checks it and corrects both if needed.
-  if (P.SUPERSCALAR_SUPPORTED) begin : latebr
-    assign PCSrcE = JumpE | BranchE & (LateBrE ? PredTakenE : BranchTakenE);
-  end else begin : nolatebr
-    assign PCSrcE = JumpE | BranchE & BranchTakenE;
-  end
+  assign PCSrcE = JumpE | BranchE & BranchTakenE;
 
   // Other execute stage controller signals
   assign MemReadE = MemRWE[1];
@@ -488,9 +470,9 @@ module controller import cvw::*; #(parameter cvw_t P, parameter OTHER_IS_YOUNGER
   assign IntDivE = MDUE & Funct3E[2]; // Integer division operation
 
   // Memory stage pipeline control register
-  flopenrc #(26) controlregM(clk, reset, FlushM, ~StallM,
-                             {RegWriteE, ResultSrcE, MemRWE, CSRReadE, CSRWriteE, PrivilegedE, Funct3E, FWriteIntE, AtomicE, InvalidateICacheE, FlushDCacheE, FenceE, InstrValidE, IntDivE, CMOpE, LSUPrefetchE, IllegalBaseInstrE},
-                             {RegWriteM, ResultSrcM, MemRWM, CSRReadM, CSRWriteM, PrivilegedM, Funct3M, FWriteIntM, AtomicM, InvalidateICacheM, FlushDCacheM, FenceM, InstrValidM, IntDivM, CMOpM, LSUPrefetchM, IllegalBaseInstrM});
+  flopenrc #(25) controlregM(clk, reset, FlushM, ~StallM,
+                             {RegWriteE, ResultSrcE, MemRWE, CSRReadE, CSRWriteE, PrivilegedE, Funct3E, FWriteIntE, AtomicE, InvalidateICacheE, FlushDCacheE, FenceE, InstrValidE, IntDivE, CMOpE, LSUPrefetchE},
+                             {RegWriteM, ResultSrcM, MemRWM, CSRReadM, CSRWriteM, PrivilegedM, Funct3M, FWriteIntM, AtomicM, InvalidateICacheM, FlushDCacheM, FenceM, InstrValidM, IntDivM, CMOpM, LSUPrefetchM});
   flopenrc #(5)  RdMReg(clk, reset, FlushM, ~StallM, RdE, RdM);
 
   // Writeback stage pipeline control register
