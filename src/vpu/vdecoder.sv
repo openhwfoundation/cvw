@@ -62,6 +62,7 @@ module vdecoder import cvw::*;  #(parameter cvw_t P) (
   output logic        VSubD,
   output logic        VRSubD,
   output logic        VMaxD,
+  output logic        VUnsignedD,
   output logic [2:0]  VLaneSelectD,             // vlane result: 00 valu, 01 vmul, 10 move, 11 shift
   output logic [1:0]  VShiftSelectD,            // vlane shift: 00 sll, 10 srl, 11 sra
   output logic [1:0]  VMulSelectD,              // vmul result: 00 vmul, 01 vmulh, 10 vwmul
@@ -556,15 +557,18 @@ module vdecoder import cvw::*;  #(parameter cvw_t P) (
   assign {VRegWriteD, VWriteIntD, VWriteFPD, VsetD, VALUResultSrcD, VALUSrcBD, IllegalVEncodingD} = VControlsD;
   assign IllegalVPUInstrD = IllegalVEncodingD | IllegalVOperandD;
   assign VALUOpD = (OPIVVD | OPIVXD | OPIVID);
-  assign VSubD  = ((Funct6D == 6'b000010) | (Funct6D == 6'b000101) | (Funct6D == 6'b000111)) & VALUOpD;
+  assign VSubD  = ((Funct6D == 6'b000010) | (Funct6D[5:2] == 4'b0001)) & VALUOpD;
   assign VRSubD = (Funct6D == 6'b000011) & VALUOpD;
-  assign VMaxD  = (Funct6D == 6'b000111) & VALUOpD;
+  assign VMaxD  = (Funct6D[5:1] == 5'b00011) & VALUOpD;
+  assign VUnsignedD = (Funct6D[5:2] == 4'b0001) & ~Funct6D[0] & VALUOpD;
   // VALU decoder
   always_comb begin
     VALUSelectD = 3'b000;
     if (VALUOpD)
       case (Funct6D)
+        6'b000100: VALUSelectD = 3'b010; // vminu
         6'b000101: VALUSelectD = 3'b010; // vmin
+        6'b000110: VALUSelectD = 3'b010; // vmaxu
         6'b000111: VALUSelectD = 3'b010; // vmax
         6'b001001: VALUSelectD = 3'b101; // vand
         6'b001010: VALUSelectD = 3'b011; // vor
