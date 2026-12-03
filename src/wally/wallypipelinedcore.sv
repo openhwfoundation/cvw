@@ -274,8 +274,10 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
     assign MDUIntDivE    = Slot0IntDivE;
   end
 
+  // A slot 1 memory fault is replayed, not trapped, but it is folded into the LSU's FlushW input so lsu.sv
+  // stays upstream.  The LSU therefore also flushes its D$/bus stage and in-flight walk on this fault.
   lsu #(P) lsu(
-    .clk, .reset, .StallM, .FlushM, .StallW, .FlushW, .MemFault1M(Slot1MemFaultM), .CommittedF,
+    .clk, .reset, .StallM, .FlushM, .StallW, .FlushW(FlushW | Slot1MemFaultM), .CommittedF,
     // CPU interface
     .MemRWE, .MemRWM, .Funct3M(MemFunct3M), .Funct7M(InstrM[31:25]), .AtomicM,
     .CommittedM, .DCacheMiss, .DCacheAccess, .SquashSCW,
@@ -355,10 +357,12 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   assign Slot1ReplayM    = Slot1ReplayRawM & ~LateBrWrongM;
 
   // global stall and flush control
+  // The hazard unit's CSRWriteFenceM input also carries a slot 1 replay and a late-branch redirect from
+  // Memory.  Both flush D, E and M but not W, exactly like a CSR write or fence, so hazard.sv treats them alike.
   hazard hzu(
-    .BPWrongE, .BPRedirectD, .CSRWriteFenceM, .Replay1M(Slot1ReplayM), .MemFault1M(Slot1MemFaultM), .LateBrWrongM, .RetM, .TrapM,
+    .BPWrongE, .BPRedirectD, .CSRWriteFenceM(CSRWriteFenceM | Slot1ReplayM | LateBrWrongM), .RetM, .TrapM,
     .StructuralStallD,
-    .LSUStallM, .IFUStallF,
+    .LSUStallM(LSUStallM & ~Slot1MemFaultM), .IFUStallF,
     .FPUStallD, .ExternalStall,
     .DivBusyE, .FDivBusyE,
     .WaitM,
