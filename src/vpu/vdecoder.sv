@@ -559,8 +559,8 @@ module vdecoder import cvw::*;  #(parameter cvw_t P) (
   assign VALUOpD = (OPIVVD | OPIVXD | OPIVID);
   assign VSubD  = ((Funct6D == 6'b000010) | (Funct6D[5:2] == 4'b0001)) & VALUOpD;
   assign VRSubD = (Funct6D == 6'b000011) & VALUOpD;
-  assign VMaxD  = ((Funct6D == 6'b000110) | (Funct6D == 6'b000111)) & VALUOpD;
-  assign VUnsignedD = ((Funct6D == 6'b000100) | (Funct6D == 6'b000110)) & VALUOpD;
+  assign VMaxD  = (Funct6D[5:1] == 5'b00011) & VALUOpD;
+  assign VUnsignedD = (Funct6D[5:2] == 4'b0001) & ~Funct6D[0] & VALUOpD;
   // VALU decoder
   always_comb begin
     VALUSelectD = 3'b000;
