@@ -1,22 +1,18 @@
 ///////////////////////////////////////////
-// abhmulticontroller
+// ebu.sv
 //
-// Written: Rose Thompson rose@rosethompson.net
-// Created: August 29, 2022
-// Modified: 18 January 2023
+// Written:  Rose Thompson rose@rosethompson.net 29 August 2022
+// Modified: David Harris
 //
-// Purpose: AHB multi controller interface to merge LSU and IFU controls.
-//          See ARM_HIH0033A_AMBA_AHB-Lite_SPEC 1.0
-//          Arbitrates requests from instruction and data streams
-//          Connects core to peripherals and I/O pins on SOC
-//          Bus width presently matches XLEN
+// Purpose: External bus unit: arbitrates the IFU and LSU onto one AHB-Lite bus.
+//          See ARM IHI0033A AMBA AHB-Lite Specification 1.0. Bus width presently matches XLEN.
 //
 // Documentation: RISC-V System on Chip Design
 //
 // A component of the CORE-V-WALLY configurable RISC-V project.
 // https://github.com/openhwfoundation/cvw
 //
-// Copyright (C) 2021-23 Harvey Mudd College & Oklahoma State University
+// Copyright (C) 2022-26 Harvey Mudd College & Oklahoma State University
 //
 // SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -103,7 +99,9 @@ module ebu import cvw::*; #(parameter cvw_t P) (
   assign HADDR = LSUSelect ? LSUHADDROut : IFUSelect ? IFUHADDROut : '0;
   assign HSIZE = LSUSelect ? LSUHSIZEOut : IFUSelect ? IFUHSIZEOut : '0;
   assign HBURST = LSUSelect ? LSUHBURSTOut : IFUSelect ? IFUHBURSTOut : '0; // If doing memory accesses, use LSUburst, else use Instruction burst.
-  assign HTRANS = LSUSelect ? LSUHTRANSOut : IFUSelect ? IFUHTRANSOut : '0; // SEQ if not first read or write, NONSEQ if first read or write, IDLE otherwise
+  // SEQ if not first read or write, NONSEQ if first read or write, IDLE otherwise.  Managers drive IDLE during reset
+  // (the I$ requests the reset vector before reset is released)
+  assign HTRANS = reset ? 2'b00 : LSUSelect ? LSUHTRANSOut : IFUSelect ? IFUHTRANSOut : '0;
   assign HWRITE = LSUSelect ? LSUHWRITEOut : '0;
   assign HPROT = {3'b001, LSUSelect}; // treat as privileged access of either Opcode fetch or Data access
   assign HMASTLOCK = 1'b0; // no locking supported
@@ -113,7 +111,7 @@ module ebu import cvw::*; #(parameter cvw_t P) (
   assign HWSTRB = LSUHWSTRB;
   // HRDATA is sent to all controllers at the core level.
 
-  ebufsmarb ebufsmarb(.HCLK, .HRESETn, .HBURST, .HREADY, .LSUReq, .IFUReq, .IFUSave,
+  ebufsmarb ebufsmarb(.HCLK, .HRESETn, .HREADY, .LSUReq, .IFUReq, .IFUSave,
     .IFURestore, .IFUDisable, .IFUSelect, .LSUDisable, .LSUSelect);
 
 endmodule

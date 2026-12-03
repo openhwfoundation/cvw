@@ -1,24 +1,17 @@
 ///////////////////////////////////////////
 // hptw.sv
 //
-// Written: tfleming@hmc.edu 2 March 2021
-// Modified:  david_harris@hmc.edu 18 July 2021 cleanup and simplification
-//            kmacsaigoren@hmc.edu 1 June 2021
-//            implemented SV48 on top of SV39. This included, adding a level of the FSM for the extra page number segment
-//            adding support for terapage encoding, and for setting the HPTWAdr using the new level,
-//            adding the internal SvMode signal
+// Written:  Thomas Fleming tfleming@hmc.edu 2 March 2021
+// Modified: Rose Thompson, David Harris David_Harris@hmc.edu, Kip Macsai-Goren kmacsaigoren@hmc.edu, Ayesha Anwaar, Muhammad Zain, Flavien Solt, Abdul Rafay
 //
-//            implemented SV57 on top of SV48, SV39. This included, adding a level of the FSM for the extra page number segment
-//            adding support for petapage encoding, and for setting the HPTWAdr using the new level,
-//            adding the internal SvMode signal
-// Purpose: Hardware Page Table Walker
+// Purpose: Hardware page table walker.
 //
 // Documentation: RISC-V System on Chip Design
 //
 // A component of the CORE-V-WALLY configurable RISC-V project.
 // https://github.com/openhwfoundation/cvw
 //
-// Copyright (C) 2021 Harvey Mudd College & Oklahoma State University
+// Copyright (C) 2021-26 Harvey Mudd College & Oklahoma State University
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
 // files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy,
@@ -33,7 +26,7 @@
 // OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ///////////////////////////////////////////
 
-module hptw import cvw::*;  #(parameter cvw_t P) (
+module hptw import cvw::*; #(parameter cvw_t P) (
   input  logic              clk, reset,
   input  logic [P.XLEN-1:0] SATP_REGW,              // includes SATP.MODE to determine number of levels in page table
   input  logic [P.XLEN-1:0] VSATP_REGW,             // VS-stage translation when V=1 or for HLV/HSV
@@ -61,7 +54,9 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
   input  logic              ITLBMissOrUpdateAF,
   input  logic              DTLBMissOrUpdateDAM,
   input  logic              FlushW,
+  input  logic              CommittedF,             // IFU fetch in flight: a potential trap is deferred, so hold a faulting walk until it ends
   input  logic [3:0]        CMOpM,
+  input  logic              HLVXInstrM,
   output logic [P.XLEN-1:0] TLBPTE,                 // page table entry to TLBs
   output logic [2:0]        TLBPageType,            // page type to TLBs
   output logic              ITLBWriteF, DTLBWriteM, // write TLB with new entry
@@ -79,7 +74,8 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
   input  logic              LSULoadAccessFaultM, LSUStoreAmoAccessFaultM,
   input  logic              LSULoadPageFaultM, LSUStoreAmoPageFaultM,
   output logic              LoadAccessFaultM, StoreAmoAccessFaultM, HPTWInstrAccessFaultF,
-  output logic              LoadPageFaultM, StoreAmoPageFaultM, HPTWInstrPageFaultF
+  output logic              LoadPageFaultM, StoreAmoPageFaultM, HPTWInstrPageFaultF,
+  output logic              LSUHLVXInstrM
 );
 
   typedef enum logic [4:0] {L0_ADR, L0_RD,
@@ -138,11 +134,11 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
   logic                     HPTWLoadAccessFaultDelay, HPTWStoreAmoAccessFaultDelay, HPTWInstrAccessFaultDelay;
   logic                     HPTWLoadPageFault, HPTWStoreAmoPageFault, HPTWInstrPageFault;
   logic                     HPTWLoadPageFaultDelay, HPTWStoreAmoPageFaultDelay, HPTWInstrPageFaultDelay;
-  logic                     HPTWAccessFaultDelay;
   logic                     TakeHPTWFault;
   logic                     NonLeafReservedFaultM;
   logic                     DAUFaultM;
-  logic                     NonLeafPageFaultM;
+  logic                     InvalidPTEFaultM;
+  logic                     WalkPageFaultM;
   logic                     HPTWFaultM;
   gpurposetype              GPurpose, NextGPurpose;
 
@@ -162,22 +158,26 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
   logic [P.PPN_BITS-1:0]    SPAPPN;                 // PPN of the supervisor physical address produced by the G-stage
   logic [P.PA_BITS-1:0]     SPA, SPAReg;            // supervisor physical address produced by the G-stage
   logic                     GPAUpperBitsNonzero;    // GPA is wider than the G-stage mode allows: guest-page fault
+  logic                     HPTWAccessFaultEn;
 
   // map hptw access faults onto either the original LSU load/store fault or instruction access fault
   assign LSUAccessFaultM         = LSULoadAccessFaultM | LSUStoreAmoAccessFaultM;
-  assign NonLeafPageFaultM       = NonLeafReservedFaultM | DAUFaultM;
-  assign HPTWFaultM              = LSUAccessFaultM | NonLeafPageFaultM;
+  assign WalkPageFaultM          = NonLeafReservedFaultM | DAUFaultM | InvalidPTEFaultM;
+  assign HPTWFaultM              = LSUAccessFaultM | WalkPageFaultM;
   assign HPTWLoadAccessFault     = LSUAccessFaultM & DTLBWalk & MemRWM[1] & ~MemRWM[0];
   assign HPTWStoreAmoAccessFault = LSUAccessFaultM & DTLBWalk & (MemRWM[0] | (|CMOpM));
   assign HPTWInstrAccessFault    = LSUAccessFaultM & ~DTLBWalk;
-  assign HPTWLoadPageFault       = NonLeafPageFaultM & DTLBWalk & MemRWM[1] & ~MemRWM[0];
-  assign HPTWStoreAmoPageFault   = NonLeafPageFaultM & DTLBWalk & (MemRWM[0] | (|CMOpM));
-  assign HPTWInstrPageFault      = NonLeafPageFaultM & ~DTLBWalk;
+  assign HPTWLoadPageFault       = WalkPageFaultM & DTLBWalk & MemRWM[1] & ~MemRWM[0];
+  assign HPTWStoreAmoPageFault   = WalkPageFaultM & DTLBWalk & (MemRWM[0] | (|CMOpM));
+  assign HPTWInstrPageFault      = WalkPageFaultM & ~DTLBWalk;
 
-  flopr #(6) HPTWAccesFaultReg(clk, reset, {HPTWLoadAccessFault, HPTWStoreAmoAccessFault, HPTWInstrAccessFault,
-                                            HPTWLoadPageFault, HPTWStoreAmoPageFault, HPTWInstrPageFault},
-                               {HPTWLoadAccessFaultDelay, HPTWStoreAmoAccessFaultDelay, HPTWInstrAccessFaultDelay,
-                                HPTWLoadPageFaultDelay, HPTWStoreAmoPageFaultDelay, HPTWInstrPageFaultDelay});
+  assign HPTWAccessFaultEn = WalkerState != FAULT;
+
+  // The fault registers hold while the walker waits in FAULT for a committed IFU fetch to finish.
+  flopenr #(6) HPTWAccessFaultReg(clk, reset, HPTWAccessFaultEn, {HPTWLoadAccessFault, HPTWStoreAmoAccessFault, HPTWInstrAccessFault,
+                                               HPTWLoadPageFault, HPTWStoreAmoPageFault, HPTWInstrPageFault},
+                                  {HPTWLoadAccessFaultDelay, HPTWStoreAmoAccessFaultDelay, HPTWInstrAccessFaultDelay,
+                                   HPTWLoadPageFaultDelay, HPTWStoreAmoPageFaultDelay, HPTWInstrPageFaultDelay});
 
   assign TakeHPTWFault = WalkerState != IDLE;
 
@@ -249,6 +249,9 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
   if (P.XLEN == 64) assign NonLeafReservedFaultM = ValidNonLeafPTE & (|PTE[63:54]);
   else assign NonLeafReservedFaultM = 1'b0;
   assign DAUFaultM = ValidNonLeafPTE & (|PTE[7:6] | PTE[4]);
+  // Svvptc: a walk that ends at an invalid (V=0) leaf or non-leaf PTE faults from the walker and writes nothing
+  // into the TLB, so a later change of that PTE to valid is seen by the next walk without an SFENCE.VMA.
+  assign InvalidPTEFaultM = (WalkerState == LEAF) & ~Valid;
 
   assign EffectivePrivilegeMode = DTLBWalk ? (STATUS_MPRV ? STATUS_MPP : PrivilegeModeW) : PrivilegeModeW; // DTLB uses MPP mode when MPRV is 1
 
@@ -280,7 +283,7 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
 
     assign {Dirty, Accessed} = PTE[7:6];
     assign GImplicit = InGWalk & (GPurpose == GIMPLICIT_RD);
-    assign WriteAccess = MemRWM[0] | CMOpM[3]; // implies | (|AtomicM); cbo.zero needs W and sets D, as in tlbcontrol
+    assign WriteAccess = MemRWM[0] | CMOpM[CMO_ZERO]; // implies | (|AtomicM); cbo.zero needs W and sets D, as in tlbcontrol
     assign SetDirty = ~Dirty & DTLBWalk & WriteAccess & ~GImplicit; // implicit VS-stage PTE reads leave the G-stage D bit alone
     assign ReadAccess = MemRWM[1] | (|CMOpM[2:0]); // cbo.clean/flush/inval need R (or X with MXR), as in tlbcontrol
 
@@ -333,18 +336,18 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
                       (WalkerState == G1_RD) | (WalkerState == G0_RD);
 
   assign TLBWriteNow = GActive ? (WalkerState == GLEAF & GPurpose == GFINAL & ~HPTWUpdateDA)
-                               : (WalkerState == LEAF  & ~HPTWUpdateDA);
+                               : (WalkerState == LEAF  & ~HPTWUpdateDA & ~InvalidPTEFaultM);
   assign DTLBWriteM = TLBWriteNow & DTLBWalk;
   assign ITLBWriteF = TLBWriteNow & ~DTLBWalk;
 
   // Page size implied by the level of the PTE being read, shared by the VS/single stage and the G-stage
   always_comb
     case (WalkerState)
-      L4_RD, G4_RD: LevelPageType = 3'b100; // petapage
-      L3_RD, G3_RD: LevelPageType = 3'b011; // terapage
-      L2_RD, G2_RD: LevelPageType = 3'b010; // gigapage
-      L1_RD, G1_RD: LevelPageType = 3'b001; // megapage
-      default:      LevelPageType = 3'b000; // kilopage (L0_RD, G0_RD)
+      L4_RD, G4_RD: LevelPageType = PETAPAGE; // petapage // exclusion-tag: hptw-pagetype-l4
+      L3_RD, G3_RD: LevelPageType = TERAPAGE; // terapage
+      L2_RD, G2_RD: LevelPageType = GIGAPAGE; // gigapage // exclusion-tag: hptw-pagetype-l2
+      L1_RD, G1_RD: LevelPageType = MEGAPAGE; // megapage
+      default:      LevelPageType = KILOPAGE; // kilopage (L0_RD, G0_RD)
     endcase
 
   // PageType tracks the VS/single-stage leaf size; GPageType tracks the G-stage leaf size.
@@ -477,7 +480,7 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
     assign GInitialWalkerState = G1_ADR;
     assign GPAUpperBitsNonzero = 1'b0; // Sv32x4 GPAs are 34 bits, the full width of GPAReg
     assign MegapageMisaligned = |(CurrentPPN[9:0]); // must have zero PPN0
-    assign Misaligned = ((WalkerState == LEAF) | (WalkerState == GLEAF)) & (LeafPageType == 3'b001) & MegapageMisaligned;
+    assign Misaligned = ((WalkerState == LEAF) | (WalkerState == GLEAF)) & (LeafPageType == MEGAPAGE) & MegapageMisaligned;
   end else begin
     logic PetapageMisaligned, TerapageMisaligned, GigapageMisaligned;
     assign InitialWalkerState = (P.SV57_SUPPORTED & SvMode == P.SV57) ? L4_ADR :
@@ -498,10 +501,10 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
     assign GigapageMisaligned =                    |(CurrentPPN[17:0]); // Must have zero PPN1 and PPN0
     assign MegapageMisaligned = |(CurrentPPN[8:0]);  // Must have zero PPN0
     assign Misaligned = ((WalkerState == LEAF) | (WalkerState == GLEAF)) &
-                        ((P.SV57_SUPPORTED & (LeafPageType == 3'b100) & PetapageMisaligned) |
-                         (P.SV48_SUPPORTED & (LeafPageType == 3'b011) & TerapageMisaligned) |
-                                            ((LeafPageType == 3'b010) & GigapageMisaligned) |
-                                            ((LeafPageType == 3'b001) & MegapageMisaligned));
+                        ((P.SV57_SUPPORTED & (LeafPageType == PETAPAGE) & PetapageMisaligned) |
+                         (P.SV48_SUPPORTED & (LeafPageType == TERAPAGE) & TerapageMisaligned) |
+                                            ((LeafPageType == GIGAPAGE) & GigapageMisaligned) |
+                                            ((LeafPageType == MEGAPAGE) & MegapageMisaligned));
   end
   assign LeafPageType = InGWalk ? GPageType : PageType;
 
@@ -576,7 +579,7 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
     case (WalkerState)
       IDLE:       if (AcceptReq)                                           NextWalkerState = S1Active ? InitialWalkerState : GInitialWalkerState; // If vsatp bare go straight ot G stage
                   else                                                     NextWalkerState = IDLE;
-      L4_ADR:                                                              NextWalkerState = GActive ? GInitialWalkerState : L4_RD; // First access in SV57
+      L4_ADR:                                                              NextWalkerState = GActive ? GInitialWalkerState : L4_RD; // First access in SV57 // exclusion-tag: hptw-l4-adr
       L4_RD:      if (HPTWFaultM)                                          NextWalkerState = FAULT;
                   else if (DCacheBusStallM)                                NextWalkerState = L4_RD;
                   else                                                     NextWalkerState = L3_ADR;   // Transition to level 3
@@ -591,10 +594,10 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
                   else                                                     NextWalkerState = LEAF;
       L2_RD:      if (HPTWFaultM)                                          NextWalkerState = FAULT;
                   else if (DCacheBusStallM)                                NextWalkerState = L2_RD;
-                  else                                                     NextWalkerState = L1_ADR;
-      L1_ADR:     if (HPTWFaultM)                                          NextWalkerState = FAULT;
+                  else                                                     NextWalkerState = L1_ADR; // exclusion-tag: hptw-l2-rd-next
+      L1_ADR:     if (HPTWFaultM)                                          NextWalkerState = FAULT; // exclusion-tag: hptw-l1-adr-fault
                   else if (InitialWalkerState == L1_ADR | ValidNonLeafPTE) NextWalkerState = GActive ? GInitialWalkerState : L1_RD; // First access in SV32
-                  else                                                     NextWalkerState = LEAF;
+                  else                                                     NextWalkerState = LEAF; // exclusion-tag: hptw-l1-adr-leaf
       L1_RD:      if (HPTWFaultM)                                          NextWalkerState = FAULT;
                   else if (DCacheBusStallM)                                NextWalkerState = L1_RD;
                   else                                                     NextWalkerState = L0_ADR;
@@ -606,12 +609,13 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
                   else                                                     NextWalkerState = LEAF;
       // A VS-stage A/D update writes the VS leaf PTE at the SPA saved when it was read (HPTWWriteAdr), then returns
       // to LEAF, which now holds the updated PTE and starts the G-stage walk of the final GPA.
-      LEAF:       if (P.SVADU_SUPPORTED & HPTWUpdateDA)                    NextWalkerState = UPDATE_PTE;
+      LEAF:       if (InvalidPTEFaultM)                                    NextWalkerState = FAULT;
+                  else if (P.SVADU_SUPPORTED & HPTWUpdateDA)               NextWalkerState = UPDATE_PTE;
                   else if (GActive)                                        NextWalkerState = GInitialWalkerState;
                   else if (DTLBWalk & ITLBWalkPending)                     NextWalkerState = InitialWalkerState; // DTLB walk done; chain directly to the pending ITLB walk
                   else                                                     NextWalkerState = IDLE;
       UPDATE_PTE: if (HPTWFaultM)                                          NextWalkerState = FAULT;
-                  else if (DCacheBusStallM)                                NextWalkerState = UPDATE_PTE;
+                  else if (DCacheBusStallM)                                NextWalkerState = UPDATE_PTE; // exclusion-tag: hptw-update-pte-wait
                   else                                                     NextWalkerState = LEAF;
 
       G4_ADR:     if (GPAUpperBitsNonzero)                                 NextWalkerState = FAULT;
@@ -645,12 +649,15 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
                   else                                                     NextWalkerState = GLEAF;
       GLEAF:      if (P.SVADU_SUPPORTED & HPTWUpdateDA)                    NextWalkerState = GUPDATE_PTE;
                   else if (GPurpose == GIMPLICIT_RD)                       NextWalkerState = ReturnState;   // Lx_RD
-                  else if (DTLBWalk & ITLBWalkPending)                    NextWalkerState = S1Active ? InitialWalkerState : GInitialWalkerState; // GFINAL: DTLB walk done; chain directly to the pending ITLB walk
+                  else if (DTLBWalk & ITLBWalkPending)                     NextWalkerState = S1Active ? InitialWalkerState : GInitialWalkerState; // GFINAL: DTLB walk done; chain directly to the pending ITLB walk
                   else                                                     NextWalkerState = IDLE; // GPurpose == GFINAL
       GUPDATE_PTE: if (HPTWFaultM)                                         NextWalkerState = FAULT;
                   else if (DCacheBusStallM)                                NextWalkerState = GUPDATE_PTE;
                   else                                                     NextWalkerState = GLEAF;
-      FAULT:                                                               NextWalkerState = IDLE;
+      //  A potential TrapM waits while the IFU has a committed fetch. Hold the fault rather than returning to
+      // IDLE, where the DTLB miss would start the same walk again (issue #845).
+      FAULT:      if (CommittedF)                                          NextWalkerState = FAULT;
+                  else                                                     NextWalkerState = IDLE;
       default:                                                             NextWalkerState = IDLE; // Should never be reached
     endcase // case (WalkerState)
 
@@ -681,6 +688,7 @@ module hptw import cvw::*;  #(parameter cvw_t P) (
   mux2 #(7) funct7mux(Funct7M, 7'b0, SelHPTW, LSUFunct7M);
   mux2 #(2) atomicmux(AtomicM, 2'b00, SelHPTW, LSUAtomicM);
   mux2 #(4) cmomux(CMOpM, 4'b0, SelHPTW, LSUCMOpM);
+  mux2 #(1) hlvxmux(HLVXInstrM, 1'b0, SelHPTW, LSUHLVXInstrM);
   mux2 #(1) fpmux(FpLoadStoreM, 1'b0, SelHPTW, LSUFpLoadStoreM);
   mux2 #(P.XLEN+2) lsupadrmux(IEUAdrExtM, HPTWAdrExt, SelHPTWAdr, IHAdrM);
   if (P.SVADU_SUPPORTED)

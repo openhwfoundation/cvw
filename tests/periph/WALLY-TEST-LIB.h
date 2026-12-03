@@ -41,13 +41,22 @@
 //      2: address of the failing entry
 //      3: expected value (or number of entries expected)
 //      4: actual value (or number of entries written)
+//
+//   Built with -DSELFCHECK_ALL (make SELFCHECK_ALL=1), a mismatch does not halt the test: it prints
+//   "SELFCHECK MISMATCH entry <index> expected <value> actual <value>" on the testbench console
+//   (HTIF putchar through tohost), and the test runs to the end and then fails with the first
+//   mismatch in selfcheck_record.  This lists every failing entry of a test in one run.
 // ---------------------------------------------------------------------------------------------
 
 .macro SIG_NEXT
     LREG s9, 0(a6)                // value just written to the signature
     LREG s10, 0(s11)              // expected value
     beq s9, s10, 1f
+#ifdef SELFCHECK_ALL
+    jal s9, selfcheck_report      // report the mismatch on the console and keep going
+#else
     j selfcheck_fail
+#endif
 1:
     addi s11, s11, REGBYTES
     addi t1, t1, REGBYTES
@@ -746,6 +755,7 @@ test_loop:
 //   spi_burst_send         : write the 4 bytes of t4 to SPI address t3          : none
 //   pwm_cycle_wait         : observe 2^t4 PWM periods on the GPIO pins           : number of PWM cycles seen
 //   pwm_cycle_wait_center  : same for center-aligned mode (full 16-bit period)   : number of PWM cycles seen
+//   pwm_oneshot_wait       : pwm_cycle_wait, keeping a pulse seen before the call: number of PWM cycles seen
 //   pwm_wait               : wait t4 clock cycles, leaving the PWM running        : none
 //   pwm_dumb_wait          : wait 2^t4 PWM periods, then disable the PWM         : none
 //   pwm_dumb_wait_center   : same for center-aligned mode                        : none
@@ -1002,22 +1012,37 @@ spi_burst_send: //function for loading multiple frames at once to test delays wi
 // PWM test types.  The PWM outputs are routed to GPIO pins 0-3 (iof_en), so PWM activity is observed
 // through the GPIO high_ip register.  t4 = log2 of the number of PWM periods N to observe.  The period
 // is derived from pwmcmp0 and pwmscale (or the full 16-bit count in center-aligned mode).  The routine
-// waits for the first high output, then watches for another N - 1/2 periods.  A pulse is counted when
-// its falling edge is seen, so the result is exactly N for a correct waveform regardless of software
-// timing, fewer if pulses are missing, and more if extra pulses appear.  If no output goes high within
-// N + 1 periods the result is 0.  An output still high when watching ends is given one more period to
-// fall, so a pulse that ends just past the window still counts, but one that never falls is not counted
-// and adds PWM_STUCK_HIGH to the result instead; a waveform that fails to drop is therefore
+// waits until no output is high, then for the first high output, then watches for another N - 1/2 periods.
+// A pulse is counted when its falling edge is seen, so the result is exactly N for a correct waveform
+// regardless of software timing, fewer if pulses are missing, and more if extra pulses appear.  If no
+// output goes high within N + 2 periods the result is 0.  An output still high when watching ends is given
+// one more period to fall, so a pulse that ends just past the window still counts, but one that never falls
+// is not counted and adds PWM_STUCK_HIGH to the result instead; a waveform that fails to drop is therefore
 // distinguishable from one that pulses correctly.
+// The window starts at a rise seen while polling, not at a high_ip bit set before the polling began: on a
+// slow core (wait states, or the routine missing in the I$) that rise could be most of a period earlier,
+// and the window would then take in an extra pulse.  The two polling loops share an I$ line, so the rise is
+// seen within a few cycles.
+// pwm_oneshot_wait does not wait for the outputs to go low or clear high_ip: a one-shot pulse can be over
+// before a slow core reaches the routine, so the test clears high_ip before starting the one-shot and the
+// pulse recorded since then counts.
 #define PWM_STUCK_HIGH 0x10000
 pwm_cycle_wait:
     li t2, 0x10020000 // PWM base address
     lw t3, 32(t2) // period in scaled counts: pwmcmp0
+    li a7, 1 // wait for the outputs to go low first
     j pwm_cycle_wait_common
 
 pwm_cycle_wait_center: // center-aligned mode runs the full 16-bit count
     li t2, 0x10020000 // PWM base address
     li t3, 0xFFFF // period in scaled counts: maximum count
+    li a7, 1 // wait for the outputs to go low first
+    j pwm_cycle_wait_common
+
+pwm_oneshot_wait: // like pwm_cycle_wait, keeping a pulse that high_ip recorded before the call
+    li t2, 0x10020000 // PWM base address
+    lw t3, 32(t2) // period in scaled counts: pwmcmp0
+    li a7, 0
 
 pwm_cycle_wait_common:
     lw t6, 0(t2) // pwmcfg
@@ -1027,19 +1052,30 @@ pwm_cycle_wait_common:
     sll t2, t3, t4 // N periods
     srli t6, t3, 1 // half a period
     sub a5, t2, t6 // window after the first edge: N - 1/2 periods
-    add t2, t2, t3 // N + 1 periods: limit for the first edge
+    add t2, t2, t3
+    add t2, t2, t3 // N + 2 periods: limit for the first edge, including up to a period for the outputs to go low
     rdcycle a4
     add a4, a4, t2 // time limit for the first edge
     li t4, 0x1006002C // GPIO high_ip address
     li t5, 0 // number of high intervals seen
     li t6, 0xFFFFFFFF
+    beqz a7, pwm_first_edge // one-shot: a pulse already in high_ip counts
+
+.p2align 6
+pwm_wait_idle: // clear high_ip until no output is high
     sw t6, 0(t4) // clear high_ip
+    rdcycle t3
+    bgt t3, a4, pwm_rise // no output ever went low: watch it anyway, so a stuck output is reported
+    lw t3, 0(t4)
+    bnez t3, pwm_wait_idle
 
 pwm_first_edge:
     rdcycle t3
     bgt t3, a4, pwm_over // no output went high: result 0
     lw t3, 0(t4)
     beqz t3, pwm_first_edge
+
+pwm_rise:
     rdcycle t3
     add a4, t3, a5 // end of the observation window
 
@@ -1159,6 +1195,14 @@ terminate_test:
 
     la s9, expected_signature_end
     bne s11, s9, selfcheck_length_fail // fewer or more signature entries were written than expected
+#ifdef SELFCHECK_ALL
+    la s9, selfcheck_mismatches
+    LREG s9, 0(s9)
+    beqz s9, 1f
+    li x1, (2 << 1) | 1  // tohost: fail, exit code 2 = entry mismatch (the first one is in selfcheck_record)
+    j write_tohost
+1:
+#endif
     la s9, selfcheck_record
     li s10, 1
     SREG s10, 0(s9)   // record that all signature entries matched
@@ -1180,6 +1224,119 @@ selfcheck_fail:
     SREG s9, (4*REGBYTES)(t0)  // actual value
     li x1, (2 << 1) | 1  // tohost: fail, exit code 2 = entry mismatch
     j write_tohost      // halt
+
+#ifdef SELFCHECK_ALL
+// Reached from SIG_NEXT (jal s9) when an entry does not match.  Prints the entry index, expected
+// value, and actual value on the console, records the first mismatch in selfcheck_record, and
+// returns.  Only s9 and s10 (reserved for self-checking) may be changed; everything else is saved.
+selfcheck_report:
+    la s10, selfcheck_save
+    SREG t0, 0(s10)
+    SREG t2, (1*REGBYTES)(s10)
+    SREG t3, (2*REGBYTES)(s10)
+    SREG t4, (3*REGBYTES)(s10)
+    SREG t5, (4*REGBYTES)(s10)
+    SREG ra, (5*REGBYTES)(s10)
+    SREG s9, (6*REGBYTES)(s10)       // return address
+    la t0, selfcheck_mismatches
+    LREG t2, 0(t0)
+    addi t3, t2, 1
+    SREG t3, 0(t0)
+    bnez t2, 1f                      // only the first mismatch goes in selfcheck_record
+    la t0, selfcheck_record
+    li t2, 2
+    SREG t2, 0(t0)
+    la t2, test_1_res
+    sub t2, a6, t2
+    srli t2, t2, REGSHIFT
+    SREG t2, REGBYTES(t0)
+    SREG a6, (2*REGBYTES)(t0)
+    LREG t2, 0(s11)
+    SREG t2, (3*REGBYTES)(t0)
+    LREG t2, 0(a6)
+    SREG t2, (4*REGBYTES)(t0)
+1:
+    la t3, selfcheck_msg_entry
+    jal ra, selfcheck_puts
+    la t2, test_1_res
+    sub t2, a6, t2
+    srli t3, t2, REGSHIFT
+    jal ra, selfcheck_puthex
+    la t3, selfcheck_msg_expected
+    jal ra, selfcheck_puts
+    LREG t3, 0(s11)
+    jal ra, selfcheck_puthex
+    la t3, selfcheck_msg_actual
+    jal ra, selfcheck_puts
+    LREG t3, 0(a6)
+    jal ra, selfcheck_puthex
+    li t3, 10                         // newline
+    jal ra, selfcheck_putc
+    la s10, selfcheck_save
+    LREG t0, 0(s10)
+    LREG t2, (1*REGBYTES)(s10)
+    LREG t3, (2*REGBYTES)(s10)
+    LREG t4, (3*REGBYTES)(s10)
+    LREG t5, (4*REGBYTES)(s10)
+    LREG ra, (5*REGBYTES)(s10)
+    LREG s9, (6*REGBYTES)(s10)
+    jr s9
+
+// Print the character in t3 with an HTIF console putchar (device 1, command 1) through tohost.
+// Uses t4 and t5.
+selfcheck_putc:
+    la t4, tohost
+#if __riscv_xlen == 64
+    li t5, 0x0101
+    slli t5, t5, 48
+    or t5, t5, t3
+    sd t5, 0(t4)
+#else
+    li t5, 0x01010000
+    sw t5, 4(t4)                      // upper word first: the testbench acts on the lower-word store
+    sw t3, 0(t4)
+    sw zero, 4(t4)                    // so the final result store to tohost is not taken as a putchar
+#endif
+    ret
+
+// Print the NUL-terminated string at t3.  Uses t2-t5 and t0.
+selfcheck_puts:
+    mv t0, ra
+    mv t2, t3
+2:
+    lbu t3, 0(t2)
+    beqz t3, 3f
+    jal ra, selfcheck_putc
+    addi t2, t2, 1
+    j 2b
+3:
+    mv ra, t0
+    ret
+
+// Print t3 as XLEN/4 hex digits.  Uses t0 and t2-t5.
+selfcheck_puthex:
+    mv t0, ra
+    mv t2, t3
+    li s10, __riscv_xlen - 4          // shift amount of the next digit
+4:
+    srl t3, t2, s10
+    andi t3, t3, 15
+    addi t3, t3, '0'
+    li t4, '9'
+    ble t3, t4, 5f
+    addi t3, t3, 'a' - '9' - 1
+5:
+    jal ra, selfcheck_putc
+    addi s10, s10, -4
+    bgez s10, 4b
+    mv ra, t0
+    ret
+
+selfcheck_msg_entry:    .string "SELFCHECK MISMATCH entry "
+selfcheck_msg_expected: .string " expected "
+selfcheck_msg_actual:   .string " actual "
+.align 2
+#endif
 
 // Reached from terminate_test when the number of signature entries written differs from the number expected.
 // s9 = expected_signature_end, s11 = expected pointer, a6 = signature pointer
@@ -1234,6 +1391,12 @@ rvtest_sig_end:
 .globl selfcheck_record
 selfcheck_record:
     .fill 8, REGBYTES, 0
+#ifdef SELFCHECK_ALL
+selfcheck_mismatches:  // number of mismatching entries
+    .fill 1, REGBYTES, 0
+selfcheck_save:        // registers saved by selfcheck_report
+    .fill 8, REGBYTES, 0
+#endif
 
 
 

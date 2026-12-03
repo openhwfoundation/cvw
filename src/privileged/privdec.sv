@@ -1,18 +1,17 @@
 ///////////////////////////////////////////
 // privdec.sv
 //
-// Written: David_Harris@hmc.edu 9 January 2021
-// Modified:
+// Written:  David Harris David_Harris@hmc.edu 9 January 2021
+// Modified: Rose Thompson, Jinghe Yu, Domenico Ottolia, Katherine Parry
 //
-// Purpose: Decode Privileged & related instructions
-//          See RISC-V Privileged Mode Specification 20190608 3.1.10-11
+// Purpose: Privileged instruction decoder.
 //
 // Documentation: RISC-V System on Chip Design
 //
 // A component of the CORE-V-WALLY configurable RISC-V project.
 // https://github.com/openhwfoundation/cvw
 //
-// Copyright (C) 2021-23 Harvey Mudd College & Oklahoma State University
+// Copyright (C) 2021-26 Harvey Mudd College & Oklahoma State University
 //
 // SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -25,7 +24,7 @@ module privdec import cvw::*; #(parameter cvw_t P) (
   input  logic         IllegalIEUFPUInstrM,                 // Not a legal IEU instruction
   input  logic         IllegalCSRAccessM,                   // Not a legal CSR access
   input  logic         VirtualCSRAccessM,                   // CSR access that should trap as virtual instruction
-  input  logic         VirtualCMOInstrM,                    // CBO instruction that should trap as virtual instruction
+  input  logic         VirtualCMOInstrM,                    // cbo.* at V=1 that menvcfg allows; virtual instruction if also illegal
   input  logic         HLVHSVInstrM,                        // Valid HLV/HLVX/HSV system-instruction encoding
   input  logic         HLVHSVBareM,                         // VS-stage and G-stage translation are both Bare for HLV/HSV
   input  logic [1:0]   PrivilegeModeW,                      // current privilege level
@@ -138,7 +137,7 @@ module privdec import cvw::*; #(parameter cvw_t P) (
     flopr #(P.WFI_TIMEOUT_BIT+1) waitcountreg(clk, reset, WaitCountNext, WaitCount);
     // With H, the limit also applies in VS-mode when hstatus.VTW=1; at V=1 with mstatus.TW=0
     // it raises a virtual instruction exception instead (see virtinstr below).
-    assign TWTimeoutM = wfiM & ((STATUS_TW & PrivilegeModeW != P.M_MODE) |
+    assign TWTimeoutM = wfiM & ((STATUS_TW & PrivilegeModeW != P.M_MODE) | // exclusion-tag: pmd-tw-timeout
                                 (P.H_SUPPORTED & VirtModeW & PrivilegeModeW == P.S_MODE & HSTATUS_VTW) |
                                 (P.S_SUPPORTED & PrivilegeModeW == P.U_MODE)) &
                         WaitCount[P.WFI_TIMEOUT_BIT];
@@ -169,7 +168,6 @@ module privdec import cvw::*; #(parameter cvw_t P) (
     logic is_sret, WFIShouldTrapVirtM;
     logic VSTSRFault, VTVMFault, HVFenceFault, HLVHSVFault, CMOFault;
     logic VUWfiFault, VSWfiFault, VUSupFault;
-    logic SatpCSRM;
 
     assign is_sret = (InstrM[31:20] == 12'b000100000010) & rs1zeroM;
 
@@ -188,9 +186,9 @@ module privdec import cvw::*; #(parameter cvw_t P) (
     assign VUSupFault = PrivilegedM & VirtModeW & (PrivilegeModeW == P.U_MODE) &
                         (is_sret | vmaM | fenceinvalM);
 
-    assign SatpCSRM = (PrivilegeModeW == P.S_MODE) & (InstrM[31:20] == 12'h180) & (|InstrM[13:12]);
-    // In VS-mode, satp and SFENCE/SINVAL are virtualized when hstatus.VTVM=1.
-    assign VTVMFault = VirtModeW & HSTATUS_VTVM & (SatpCSRM | (PrivilegedM & vmaM));
+    // In VS-mode, SFENCE.VMA/SINVAL.VMA are virtualized when hstatus.VTVM=1.
+    // VS satp accesses under VTVM are handled in csrhvirt.
+    assign VTVMFault = VirtModeW & HSTATUS_VTVM & PrivilegedM & vmaM;
     // CBO/envcfg cases are classified in csr.sv, which owns the envcfg state.
     assign CMOFault = IllegalIEUFPUInstrM & VirtualCMOInstrM;
 

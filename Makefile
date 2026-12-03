@@ -6,9 +6,9 @@ MAKEFLAGS += --output-sync --no-print-directory
 
 SIM = ${WALLY}/sim
 
-.PHONY: all act periph testfloat zsbl coverage sim_bp deriv clean
+.PHONY: all act periph testfloat coverfloat zsbl coverage sim_bp deriv clean
 
-all: act periph testfloat zsbl coverage sim_bp deriv
+all: act periph testfloat coverfloat zsbl coverage sim_bp deriv
 
 # act builds the riscv-arch-test suite for every cvw configuration that has an ACT test-generation
 # configuration (config/<cfg>/act/test_config.yaml, owned by cvw; see bin/actconfig-sync)
@@ -35,12 +35,17 @@ periph:
 testfloat:
 	$(MAKE) -C ${WALLY}/tests/fp vectors
 
+# coverfloat generates the cover-float floating-point vectors (addins/cover-float) for testbench_fp
+coverfloat:
+	$(MAKE) -C ${WALLY}/tests/fp coverfloat
+
 zsbl:
 	$(MAKE) -C ${WALLY}/fpga/zsbl
 
 coverage:
-	$(MAKE) -C tests/coverage
-	$(MAKE) -C tests/coverage32
+	$(MAKE) -C tests/coverage64gc
+	$(MAKE) -C tests/coverage32gc
+	$(MAKE) -C tests/coverage32imc
 
 deriv:
 	derivgen.pl
@@ -58,7 +63,8 @@ breker:
 clean:
 	$(MAKE) clean -C ${WALLY}/tests/fp
 	$(MAKE) clean -C ${WALLY}/fpga/zsbl
-	$(MAKE) clean -C ${WALLY}/tests/coverage
-	$(MAKE) clean -C ${WALLY}/tests/coverage32
+	$(MAKE) clean -C ${WALLY}/tests/coverage64gc
+	$(MAKE) clean -C ${WALLY}/tests/coverage32gc
+	$(MAKE) clean -C ${WALLY}/tests/coverage32imc
 	$(MAKE) clean -C ${WALLY}/tests/periph
 	rm -rf $(ACT_WORKDIRS)

@@ -1,19 +1,17 @@
 ///////////////////////////////////////////
 // ebufsmarb.sv
 //
-// Written: Rose Thompson rose@rosethompson.net
-// Created: 23 January 2023
-// Modified: 23 January 2023
+// Written:  Rose Thompson rose@rosethompson.net 23 January 2023
+// Modified: David Harris
 //
-// Purpose: Arbitrates requests from instruction and data streams
-//          LSU has priority.
+// Purpose: Arbitrates the AHB bus between the IFU and LSU, LSU first.
 //
 // Documentation: RISC-V System on Chip Design
 //
 // A component of the CORE-V-WALLY configurable RISC-V project.
 // https://github.com/openhwfoundation/cvw
 //
-// Copyright (C) 2021-23 Harvey Mudd College & Oklahoma State University
+// Copyright (C) 2023-26 Harvey Mudd College & Oklahoma State University
 //
 // SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -21,8 +19,6 @@
 module ebufsmarb (
   input  logic       HCLK,
   input  logic       HRESETn,
-  input  logic [2:0] HBURST,     // AHB burst length
-
   input  logic       HREADY,
 
   input  logic       LSUReq,
@@ -35,31 +31,27 @@ module ebufsmarb (
   output logic       LSUDisable,
   output logic       LSUSelect);
 
-  typedef enum       logic [1:0] {IDLE, ARBITRATE} statetype;
+  typedef enum logic [1:0] {IDLE, ARBITRATE} statetype;
   statetype          CurrState, NextState;
 
   logic              both;                       // Both the LSU and IFU request at the same time
   logic              IFUReqDelay;                // 1 cycle delayed IFU request. Part of arbitration
-  logic              FinalBeat, FinalBeatD;      // Indicates the last beat of a burst
-  logic              BeatCntEn;
-  logic [3:0]        BeatCount;                  // Position within a burst transfer
-  logic              BeatCntReset;
-  logic [3:0]        Threshold;                  // Number of beats derived from HBURST
 
   ////////////////////////////////////////////////////////////////////////////////////////////////////
   // Arbitration scheme
-  // FSM decides if arbitration needed.  Arbitration is held until the last beat of
-  // a burst is completed.
+  // FSM decides if arbitration needed.  Arbitration is held until the LSU stops requesting: the LSU never
+  // drives IDLE inside a burst, so the first ready cycle with no LSU request is the data phase of its last
+  // transfer (or later), and the IFU's saved address phase can be issued alongside it.
   ////////////////////////////////////////////////////////////////////////////////////////////////////
 
   assign both = LSUReq & IFUReq;
   flopenl #(.TYPE(statetype)) busreg(HCLK, ~HRESETn, 1'b1, NextState, IDLE, CurrState);
   always_comb
     case (CurrState)
-      IDLE:      if (both)                                      NextState = ARBITRATE;
+      IDLE:      if (both)                                      NextState = ARBITRATE; // exclusion-tag: arb-idle
                  else                                           NextState = IDLE;
-      ARBITRATE: if (HREADY & FinalBeatD & ~both)               NextState = IDLE;
-                 else                                           NextState = ARBITRATE;
+      ARBITRATE: if (HREADY & ~both)                            NextState = IDLE; // exclusion-tag: arb-arbitrate-exit
+                 else                                           NextState = ARBITRATE; // exclusion-tag: arb-arbitrate-hold
       default:                                                  NextState = IDLE;
     endcase
 
@@ -69,7 +61,7 @@ module ebufsmarb (
   assign IFUSave = CurrState == IDLE & both;
   assign IFURestore = CurrState == ARBITRATE;
   assign IFUDisable = IFURestore;
-  assign IFUSelect = (NextState == ARBITRATE) ? 1'b0 : IFUReq;
+  assign IFUSelect = (NextState == ARBITRATE) ? 1'b0 : IFUReq; // exclusion-tag: arb-ifuselect
   // Controller 1 (LSU)
   // When both the IFU and LSU request at the same time, the FSM will go into the arbitrate state.
   // Once the LSU request is done the fsm returns to IDLE.  To prevent the LSU from regaining
@@ -78,32 +70,6 @@ module ebufsmarb (
   // and the LSU memory request will still be active.
   flopr #(1) ifureqreg(HCLK, ~HRESETn, IFUReq, IFUReqDelay);
   assign LSUDisable = (CurrState != ARBITRATE) & IFUReqDelay;
-  assign LSUSelect = (NextState == ARBITRATE) ? 1'b1 : LSUReq;
+  assign LSUSelect = (NextState == ARBITRATE) ? 1'b1 : LSUReq; // exclusion-tag: arb-lsuselect
 
-  ////////////////////////////////////////////////////////////////////////////////////////////////////
-  // Burst mode logic
-  ////////////////////////////////////////////////////////////////////////////////////////////////////
-
-  assign BeatCntReset = NextState == IDLE;
-  assign FinalBeat = (BeatCount == Threshold); // Detect when we are waiting on the final access.
-  // Counting the beats in the EBU is only necessary when both the LSU and IFU request concurrently.
-  // LSU has priority. HREADY serves double duty during a burst transaction.  It indicates when the
-  // beat completes and when the transaction finishes.  However there is nothing external to
-  // differentiate them.  The EBU counts the HREADY beats so it knows when to switch to the IFU's
-  // request.
-  assign BeatCntEn = (NextState == ARBITRATE) & HREADY;
-  counter #(4) BeatCounter(HCLK, ~HRESETn | BeatCntReset | FinalBeat, BeatCntEn, BeatCount);
-
-  // Used to store data from data phase of AHB.
-  flopenr #(1) FinalBeatReg(HCLK, ~HRESETn | BeatCntReset, BeatCntEn, FinalBeat, FinalBeatD);
-
-  // unlike the bus fsm in lsu/ifu, we need to derive the number of beats from HBURST, Threshold = num beats - 1.
-  //  HBURST[2:1] Beats  threshold
-  //  00          1      0
-  //  01          4      3
-  //  10          8      7
-  //  11          16     15
-  always_comb
-    if (HBURST[2:1] == 2'b00) Threshold = 4'b0000;
-    else                      Threshold = ('d2 << HBURST[2:1]) - 'd1;
 endmodule

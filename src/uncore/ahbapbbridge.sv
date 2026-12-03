@@ -1,16 +1,17 @@
 ///////////////////////////////////////////
 // ahbapbbridge.sv
 //
-// Written: David_Harris@hmc.edu & Nic Lucio 7 June 2022
+// Written:  David Harris David_Harris@hmc.edu, Lucio 7 June 2022
+// Modified:
 //
-// Purpose: AHB to APB bridge
+// Purpose: AHB to APB bridge.
 //
 // Documentation: RISC-V System on Chip Design
 //
 // A component of the CORE-V-WALLY configurable RISC-V project.
 // https://github.com/openhwfoundation/cvw
 //
-// Copyright (C) 2021-23 Harvey Mudd College & Oklahoma State University
+// Copyright (C) 2022-26 Harvey Mudd College & Oklahoma State University
 //
 // SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -63,7 +64,9 @@ module ahbapbbridge import cvw::*; #(parameter cvw_t P,
 
   // AHB Data phase signal doesn't need delay.  Note that they are guaranteed to remain stable until READY is asserted
   assign PWDATA = HWDATA;
-  assign PSTRB  = HWSTRB;
+  // APB requires all strobes low on reads.  PWRITE is aligned with the AHB data phase; HWRITE
+  // can already describe the next transfer while this APB transfer is active.
+  assign PSTRB  = HWSTRB & {(P.XLEN/8){PWRITE}};
 
   // enable logic: goes high a cycle after initTrans, then back low on cycle after desired PREADY is asserted
   // cycle1: AHB puts HADDR, HWRITE, HSEL on bus.  initTrans is 1, and these are captured

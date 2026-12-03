@@ -1,17 +1,17 @@
 ///////////////////////////////////////////
 // wallypipelinedcore.sv
 //
-// Written: David_Harris@hmc.edu 9 January 2021
-// Modified:
+// Written:  David Harris David_Harris@hmc.edu 9 January 2021
+// Modified: Rose Thompson, Katherine Parry, Ben Bracker, Thomas Fleming, Kip Macsai-Goren, Lucio
 //
-// Purpose: Pipelined RISC-V Processor
+// Purpose: Five-stage pipelined RISC-V core.
 //
 // Documentation: RISC-V System on Chip Design
 //
 // A component of the CORE-V-WALLY configurable RISC-V project.
 // https://github.com/openhwfoundation/cvw
 //
-// Copyright (C) 2021-23 Harvey Mudd College & Oklahoma State University
+// Copyright (C) 2021-26 Harvey Mudd College & Oklahoma State University
 //
 // SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -78,9 +78,9 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   logic [3:0]                    CMOpM;                           // 1: cbo.inval; 2: cbo.clean; 4: cbo.flush; 8: cbo.zero
   logic                          IFUPrefetchE, LSUPrefetchM;      // instruction / data prefetch hints
   logic                          HLVHSVInstrM;                    // Valid HLV/HLVX/HSV encoding in Memory stage
+  logic                          HLVXInstrM;                      // Valid HLVX encoding in Memory stage
   logic                          HLVHSVLegalM;                    // HLV/HLVX/HSV may issue its LSU access
   logic                          HSTATUS_SPVP;                    // HLV/HLVX/HSV effective privilege
-  logic                          VirtModeW;                       // current virtualization mode V
   logic                          MSTATUS_MPV;                     // mstatus.MPV
 
   // floating point unit signals
@@ -103,6 +103,8 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   logic                          ITLBMissOrUpdateAF;
   logic [P.XLEN-1:0]             SATP_REGW;
   logic [P.XLEN-1:0]             VSATP_REGW, HGATP_REGW;          // VS-stage and G-stage address translation CSRs
+  logic                          VirtModeW;                       // current V
+  logic                          DataVirtModeW;                   // loads/stores translate as V=1: SATP_REGW is vsatp
   logic                          STATUS_MXR, STATUS_SUM, STATUS_MPRV;
   logic [1:0]                    STATUS_MPP, STATUS_FS;
   logic [1:0]                    PrivilegeModeW;
@@ -145,7 +147,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   logic                          LSUHWRITE;
   logic                          LSUHREADY;
 
-  logic                          BPWrongE, BPWrongM;
+  logic                          BPWrongE, BPWrongM, BPRedirectD;
   logic                          BPDirWrongM;
   logic                          BTAWrongM;
   logic                          RASPredPCWrongM;
@@ -178,7 +180,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
     .IFUStallF, .IFUHBURST, .IFUHTRANS, .IFUHSIZE, .IFUHREADY, .IFUHWRITE,
     .ICacheAccess, .ICacheMiss,
     // Execute
-    .PCLinkE, .PCSrcE, .IEUAdrE, .IEUAdrM, .PCE, .BPWrongE, .BPWrongM,
+    .PCLinkE, .PCSrcE, .IEUAdrE, .IEUAdrM, .PCE, .BPWrongE, .BPRedirectD, .BPWrongM,
     // Mem
     .CommittedF, .EPCM, .TrapVectorM, .RetM, .TrapM, .InvalidateICacheM, .CSRWriteFenceM,
     .InstrD, .InstrM, .InstrOrigM, .PCM, .PCSpillM, .IClassM, .BPDirWrongM,
@@ -215,13 +217,13 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
     // hazards
     .StallD, .StallE, .StallM, .StallW, .FlushD, .FlushE, .FlushM, .FlushW,
     .StructuralStallD, .LoadStallD, .StoreStallD, .PCSrcE,
-    .CSRReadM, .CSRWriteM, .PrivilegedM, .CSRWriteFenceM, .InvalidateICacheM, .HLVHSVInstrM);
+    .CSRReadM, .CSRWriteM, .PrivilegedM, .CSRWriteFenceM, .InvalidateICacheM, .HLVHSVInstrM, .HLVXInstrM);
 
   lsu #(P) lsu(
-    .clk, .reset, .StallM, .FlushM, .StallW, .FlushW,
+    .clk, .reset, .StallM, .FlushM, .StallW, .FlushW, .CommittedF,
     // CPU interface
     .MemRWE, .MemRWM, .Funct3M, .Funct7M(InstrM[31:25]), .AtomicM, .HLVHSVInstrM, .HLVHSVLegalM,
-    .CommittedM, .DCacheMiss, .DCacheAccess, .SquashSCW,
+    .CommittedM, .DCacheMiss, .DCacheAccess, .SquashSCW, .HLVXInstrM,
     .FpLoadStoreM, .FWriteDataM, .IEUAdrE, .IEUAdrM, .WriteDataM,
     .ReadDataW, .FlushDCacheM, .CMOpM, .LSUPrefetchM,
     // connected to ahb (all stay the same)
@@ -235,6 +237,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
     .SATP_REGW,                   // from csr
     .VSATP_REGW,                  // from csr
     .HGATP_REGW,                  // from csr
+    .DataVirtModeW,               // from csr
     .STATUS_MXR,                  // from csr
     .STATUS_SUM,                  // from csr
     .STATUS_MPRV,                 // from csr
@@ -277,7 +280,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
 
   // global stall and flush control
   hazard hzu(
-    .BPWrongE, .CSRWriteFenceM, .RetM, .TrapM,
+    .BPWrongE, .BPRedirectD, .CSRWriteFenceM, .RetM, .TrapM,
     .StructuralStallD,
     .LSUStallM, .IFUStallF,
     .FPUStallD, .ExternalStall,
@@ -306,18 +309,18 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
       .MTimerInt, .MExtInt, .SExtInt, .MSwInt,
       .MTIME_CLINT, .HGEIPIn, .IEUAdrxTvalM, .SetFflagsM,
       .InstrAccessFaultF, .HPTWInstrAccessFaultF(HPTWInstrAccessFaultHeldF), .HPTWInstrPageFaultF(HPTWInstrPageFaultHeldF), .LoadAccessFaultM, .StoreAmoAccessFaultM, .SelHPTW,
-      .PrivilegeModeW, .SATP_REGW, .VSATP_REGW, .HGATP_REGW,
+      .PrivilegeModeW, .SATP_REGW, .VSATP_REGW, .HGATP_REGW, .VirtModeW, .DataVirtModeW,
       .STATUS_MXR, .STATUS_SUM, .STATUS_MPRV, .STATUS_MPP, .STATUS_FS,
-      .HSTATUS_SPVP, .VirtModeW, .MSTATUS_MPV, .HLVHSVLegalM,
+      .HSTATUS_SPVP, .MSTATUS_MPV, .HLVHSVLegalM,
       .PMPCFG_ARRAY_REGW, .PMPADDR_ARRAY_REGW,
       .FRM_REGW, .ENVCFG_CBE, .ENVCFG_PBMTE, .ENVCFG_ADUE, .WaitM, .BigEndianM);
   end else begin
     assign {CSRReadValW, PrivilegeModeW,
-            SATP_REGW, VSATP_REGW, HGATP_REGW, STATUS_MXR, STATUS_SUM, STATUS_MPRV, STATUS_MPP, STATUS_FS, FRM_REGW,
+            SATP_REGW, VSATP_REGW, HGATP_REGW, VirtModeW, DataVirtModeW, STATUS_MXR, STATUS_SUM, STATUS_MPRV, STATUS_MPP, STATUS_FS, FRM_REGW,
             // PMPCFG_ARRAY_REGW, PMPADDR_ARRAY_REGW,
             ENVCFG_CBE, ENVCFG_PBMTE, ENVCFG_ADUE,
             EPCM, TrapVectorM, RetM, TrapM,
-            sfencevmaM, sfencevmaAllM, HSTATUS_SPVP, VirtModeW, MSTATUS_MPV, HLVHSVLegalM, BigEndianM, WaitM} = '0;
+            sfencevmaM, sfencevmaAllM, HSTATUS_SPVP, MSTATUS_MPV, HLVHSVLegalM, BigEndianM, WaitM} = '0;
   end
 
   // multiply/divide unit

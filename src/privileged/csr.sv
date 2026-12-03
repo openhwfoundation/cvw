@@ -1,19 +1,17 @@
 ///////////////////////////////////////////
 // csr.sv
 //
-// Written: David_Harris@hmc.edu 9 January 2021
-// Modified:
-//          dottolia@hmc.edu 7 April 2021
+// Written:  David Harris David_Harris@hmc.edu 9 January 2021
+// Modified: Rose Thompson, Ben Bracker, Domenico Ottolia dottolia@hmc.edu, Udeema Shakya, Katherine Parry, Jordan Carlin
 //
-// Purpose: Counter Control and Status Registers
-//          See RISC-V Privileged Mode Specification 20190608
+// Purpose: Control and status registers.
 //
 // Documentation: RISC-V System on Chip Design
 //
 // A component of the CORE-V-WALLY configurable RISC-V project.
 // https://github.com/openhwfoundation/cvw
 //
-// Copyright (C) 2021-23 Harvey Mudd College & Oklahoma State University
+// Copyright (C) 2021-26 Harvey Mudd College & Oklahoma State University
 //
 // SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -68,6 +66,7 @@ module csr import cvw::*; #(parameter cvw_t P) (
   // outputs from CSRs
   output logic [1:0]               STATUS_MPP,
   output logic                     MSTATUS_MPV,
+  output logic                     DataVirtModeW,             // loads/stores translate as V=1: V=1, or MPRV=1 with MPV=1
   output logic                     STATUS_SPP, STATUS_TSR, STATUS_TVM,
   output logic                     HSTATUS_SPV,
   output logic                     HSTATUS_SPVP,
@@ -99,7 +98,7 @@ module csr import cvw::*; #(parameter cvw_t P) (
   output logic [P.XLEN-1:0]        CSRReadValW,               // value read from CSR
   output logic                     IllegalCSRAccessM,         // Illegal CSR access: CSR doesn't exist or is inaccessible at this privilege level
   output logic                     VirtualCSRAccessM,         // CSR access that raises a virtual-instruction exception
-  output logic                     VirtualCMOInstrM,          // CBO instruction that raises a virtual-instruction exception
+  output logic                     VirtualCMOInstrM,          // cbo.* at V=1 that menvcfg allows; virtual instruction if also illegal
   output logic                     HLVHSVBareM,               // VS-stage and G-stage translation are both Bare for HLV/HSV
   output logic                     BigEndianM                 // memory access is big-endian based on privilege mode and STATUS register endian fields
 );
@@ -126,7 +125,7 @@ module csr import cvw::*; #(parameter cvw_t P) (
   logic                    UngatedCSRMWriteM;
   logic                    WriteFRMM, SetOrWriteFFLAGSM;
   logic [P.XLEN-1:0]       UnalignedNextEPCM, NextEPCM, NextXtvalM;
-  logic [P.XLEN-1:0]       NextHtvalM; // Value for htval on trap
+  logic [P.XLEN-1:0]       NextFaultHtvalM; // Value for htval on trap
   logic [5:0]              NextCauseM;
   logic [11:0]             CSRAdrM_In, CSRAdrM;
   logic                    IllegalCSRCAccessM, IllegalCSRMAccessM, IllegalCSRSAccessM, IllegalCSRUAccessM;
@@ -147,17 +146,17 @@ module csr import cvw::*; #(parameter cvw_t P) (
   logic [P.XLEN-1:0]       SENVCFG_REGW;
   logic [P.XLEN-1:0]       SATP_REGW_INT; // Internal SATP
   logic                    TrapGVAM;
-  logic                    TrapWritesVAToTvalM;
   logic                    VSSTATUS_SUM, VSSTATUS_MXR, VSSTATUS_UBE;
   logic [1:0]              VSSTATUS_FS;
   logic                    HSTATUS_VSBE;
   logic [31:0]             HCOUNTEREN_REGW;
   logic [11:0]             HVIP_REGW;
   logic [15:0]             HIP_MIP_REGW;
-  logic [63:0]             HTIMEDELTA_REGW;
+  logic [63:0]             TimeVirt, TimeM;   // mtime + htimedelta from csrh; time CSR value for the current V
   logic [P.XLEN-1:0]       CSRHReadValM;
   logic                    IllegalCSRHAccessM;
   logic                    WriteHIEM, WriteVSIEM;
+  logic                    DataVirtM; // current Load/store is to guest address
 
   // only valid unflushed instructions can access CSRs
   assign InstrValidNotFlushedM = InstrValidM & ~StallW & ~FlushW;
@@ -169,27 +168,32 @@ module csr import cvw::*; #(parameter cvw_t P) (
   always_comb
     if (InterruptM)           NextFaultXtvalM = '0;
     else case (CauseM)
-      12, 1, 20:              NextFaultXtvalM = PCSpillM;  // Instruction page/access/guest-page faults report the faulting half of a spilled fetch
+      12, 1, 20:              NextFaultXtvalM = PCSpillM;  // Instruction page/access/guest-page faults report the faulting half of a spilled fetch // exclusion-tag: xtval-instr-fault
       3:                      NextFaultXtvalM = PCM;       // Breakpoint reports the address of the ebreak itself, not the second half of a spilled fetch
       2, 22:                  NextFaultXtvalM = {{(P.XLEN-32){1'b0}}, InstrOrigM}; // Illegal/virtual instruction fault
-      0, 4, 6, 13, 15, 5, 7, 21, 23: NextFaultXtvalM = IEUAdrxTvalM; // Instruction misaligned, Load/Store Misaligned/page/access/guest-page faults
+      0, 4, 6, 13, 15, 5, 7, 21, 23: NextFaultXtvalM = IEUAdrxTvalM; // Instruction misaligned, Load/Store Misaligned/page/access/guest-page faults // exclusion-tag: xtval-data-fault
       default:                NextFaultXtvalM = '0; // Ecall, interrupts
     endcase
 
-  if (P.H_SUPPORTED) begin: trapwritesva
-    // Identify traps that write a virtual address to tval.
-    // Cause 3 (breakpoint) is included because this implementation writes PC
-    // for [C.]EBREAK (also permitted by spec) and address breakpoints write VA.
-    // Guest-page-fault causes are included for future two-stage support.
+  if (P.H_SUPPORTED) begin: gva
+    // Explicit loads/stores use the VS-level translation regime (vsatp, vsstatus.SUM/MXR, VS endianness) at V=1
+    // and in M-mode with MPRV=1, MPV=1, MPP != M (norm:mstatus_mpv_op).  MPRV=1 only in M-mode, so this differs
+    // from VirtModeW only in M-mode, where fetches are not translated.
+    assign DataVirtModeW = VirtModeW | (STATUS_MPRV & MSTATUS_MPV & (STATUS_MPP != P.M_MODE));
+    // Explicit loads/stores are guest accesses in that regime and for HLV/HSV
+    assign DataVirtM = DataVirtModeW | HLVHSVLegalM;
+    // GVA (mstatus/hstatus): the trap writes a guest virtual address to tval
     always_comb
-      case (CauseM)
-        5'd0, 5'd1, 5'd3, 5'd4, 5'd5, 5'd6, 5'd7, 5'd12, 5'd13, 5'd15, 5'd20, 5'd21, 5'd23:
-          TrapWritesVAToTvalM = 1'b1;
-        default:
-          TrapWritesVAToTvalM = 1'b0;
+      if (InterruptM) TrapGVAM = 1'b0; // interrupts write no address to tval
+      else case (CauseM)
+        5'd0, 5'd1, 5'd3, 5'd12, 5'd20:                    TrapGVAM = VirtModeW; // fetch address or PC (guest address if V = 1)
+        5'd4, 5'd5, 5'd6, 5'd7, 5'd13, 5'd15, 5'd21, 5'd23: TrapGVAM = DataVirtM; // load/store address
+        default:                                            TrapGVAM = 1'b0;
       endcase
-  end else begin: no_trapwritesva
-    assign TrapWritesVAToTvalM = 1'b0;
+  end else begin: gva
+    assign DataVirtModeW = 1'b0;
+    assign DataVirtM = 1'b0;
+    assign TrapGVAM  = 1'b0;
   end
 
   if (P.H_SUPPORTED) begin: trapcause_h
@@ -262,9 +266,9 @@ module csr import cvw::*; #(parameter cvw_t P) (
     else                                 CSRReadVal2M = CSRReadValM;
 
     // Compute AND/OR modification
-    CSRRWM =   CSRSrcM;
-    CSRRSM =   CSRReadVal2M | CSRSrcM;
-    CSRRCM =   CSRReadVal2M & ~CSRSrcM;
+    CSRRWM = CSRSrcM;
+    CSRRSM = CSRReadVal2M | CSRSrcM;
+    CSRRCM = CSRReadVal2M & ~CSRSrcM;
     case (InstrM[13:12]) // funct3[1:0]: 01 = csrrw(i), 10 = csrrs(i), 11 = csrrc(i)
       2'b01:   CSRWriteValM = CSRRWM;
       2'b10:   CSRWriteValM = CSRRSM;
@@ -279,13 +283,12 @@ module csr import cvw::*; #(parameter cvw_t P) (
 
   assign CSRAdrM_In = InstrM[31:20];
   if (P.H_SUPPORTED) begin: csradr_h
-    csrhvirt #(P) csrhvirt(.CSRAdrM_In, .CSRReadM, .CSRWriteM, .TrapM, .ExceptionM,
+    csrhvirt #(P) csrhvirt(.CSRAdrM_In, .CSRReadM, .CSRWriteM,
       .VirtModeW, .PrivilegeModeW, .MCOUNTEREN_REGW, .HCOUNTEREN_REGW, .HENVCFG_REGW,
-      .VirtualCSRCAccessM, .TrapWritesVAToTvalM, .HLVHSVLegalM, .MENVCFG_STCE(MENVCFG_REGW[63]), .CSRAdrM, .VirtualCSRAccessM, .TrapGVAM);
+      .VirtualCSRCAccessM, .MENVCFG_STCE(MENVCFG_REGW[63]), .HSTATUS_VTVM, .CSRAdrM, .VirtualCSRAccessM);
   end else begin: csradr_noh
     assign CSRAdrM = CSRAdrM_In;
     assign VirtualCSRAccessM = 1'b0;
-    assign TrapGVAM = 1'b0;
   end
   assign UnalignedNextEPCM = TrapM ? PCM : CSRWriteValM;
   assign NextEPCM = P.ZCA_SUPPORTED ? {UnalignedNextEPCM[P.XLEN-1:1], 1'b0} : {UnalignedNextEPCM[P.XLEN-1:2], 2'b00}; // 3.1.15 alignment
@@ -366,13 +369,13 @@ module csr import cvw::*; #(parameter cvw_t P) (
       .MENVCFG_STCE(MENVCFG_REGW[63]), .MENVCFG_PBMTE(MENVCFG_REGW[62]), .MENVCFG_ADUE(MENVCFG_REGW[61]),
       // update the H trap CSRs, hstatus and vsstatus only when the trap or sret is taken, like mstatus
       .TrapToM(TrapToM & ~StallW), .TrapToHSM(TrapToHSM & ~StallW), .TrapToVSM(TrapToVSM & ~StallW),
-      .sretM(sretM & ~StallW), .InstrM, .InstrOrigM,
-      .NextEPCM, .NextCauseM, .NextTvalM(NextXtvalM), .NextHtvalM, .HIE_REGW,
+      .sretM(sretM & ~StallW & ~TrapM), .InstrM, .InstrOrigM,
+      .NextEPCM, .NextCauseM, .NextTvalM(NextXtvalM), .NextFaultHtvalM, .HIE_REGW,
       .CSRHReadValM, .IllegalCSRHAccessM,
       .HSTATUS_SPV, .HSTATUS_VTSR, .HSTATUS_VTW, .HSTATUS_VTVM,
       .HSTATUS_SPVP, .HSTATUS_HU,
       .HSTATUS_VSBE, .VSSTATUS_SPP, .VSSTATUS_SIE, .VSSTATUS_SUM, .VSSTATUS_MXR, .VSSTATUS_UBE, .VSSTATUS_FS,
-      .HEDELEG_REGW, .HIDELEG_REGW, .WriteHIEM, .WriteVSIEM, .HGEIE_REGW, .HCOUNTEREN_REGW, .HVIP_REGW, .HIP_MIP_REGW, .HTIMEDELTA_REGW, .HENVCFG_REGW,
+      .HEDELEG_REGW, .HIDELEG_REGW, .WriteHIEM, .WriteVSIEM, .HGEIE_REGW, .HCOUNTEREN_REGW, .HVIP_REGW, .HIP_MIP_REGW, .TimeVirt, .HENVCFG_REGW,
       .VSTVEC_REGW, .VSEPC_REGW, .VSATP_REGW, .HGATP_REGW);
   end else begin: no_csrh
     assign CSRHReadValM = '0;
@@ -398,7 +401,7 @@ module csr import cvw::*; #(parameter cvw_t P) (
     assign HCOUNTEREN_REGW = '0;
     assign HVIP_REGW = '0;
     assign HIP_MIP_REGW = '0;
-    assign HTIMEDELTA_REGW = '0;
+    assign TimeVirt = '0;
     assign HENVCFG_REGW = '0;
     assign VSTVEC_REGW = '0;
     assign VSEPC_REGW = '0;
@@ -406,15 +409,19 @@ module csr import cvw::*; #(parameter cvw_t P) (
     assign HGATP_REGW = '0;
   end
 
+  // time CSR: VS/VU read mtime + htimedelta (one adder, shared with the vstimecmp compare in csrh)
+  assign TimeM = (P.H_SUPPORTED & VirtModeW) ? TimeVirt : MTIME_CLINT;
+
   // SATP Mux
   if (P.H_SUPPORTED) begin: satp_mux
-      mux2 #(P.XLEN) satpmux(SATP_REGW_INT, VSATP_REGW, VirtModeW, SATP_REGW);
+      // Select vsatp when the effective virtualization mode for data accesses is V=1
+      mux2 #(P.XLEN) satpmux(SATP_REGW_INT, VSATP_REGW, DataVirtModeW, SATP_REGW);
   end else begin: satp_nomux
       assign SATP_REGW = SATP_REGW_INT;
   end
 
   // Until two-stage translation is integrated, htval trap writes stay zero.
-  assign NextHtvalM = '0;
+  assign NextFaultHtvalM = '0;
 
   if (P.H_SUPPORTED & P.VIRTMEM_SUPPORTED) begin: hlsv_bare
     if (P.XLEN == 64) begin: hlsv_bare64
@@ -426,11 +433,12 @@ module csr import cvw::*; #(parameter cvw_t P) (
     assign HLVHSVBareM = 1'b1;
   end
 
-  // Effective status bits for VS-mode
+  // Effective status bits for VS-level loads/stores.  HS-level sstatus.MXR stays in effect alongside vsstatus.MXR,
+  // which overrides only VS-stage protection: a G-stage walk must use STATUS_MXR_INT alone (norm:sstatus_mxr_vm).
   if (P.H_SUPPORTED) begin: status_vs
-    assign STATUS_MXR = VirtModeW ? VSSTATUS_MXR : STATUS_MXR_INT;
-    assign STATUS_SUM = VirtModeW ? VSSTATUS_SUM : STATUS_SUM_INT;
-    assign STATUS_FS  = VirtModeW ? VSSTATUS_FS : STATUS_FS_INT;
+    assign STATUS_MXR = STATUS_MXR_INT | (DataVirtModeW & VSSTATUS_MXR);
+    assign STATUS_SUM = DataVirtModeW ? VSSTATUS_SUM : STATUS_SUM_INT;
+    assign STATUS_FS  = VirtModeW ? ((STATUS_FS_INT == 2'b00) ? 2'b00 : VSSTATUS_FS) : STATUS_FS_INT;
   end else begin: status_noh
     assign STATUS_MXR = STATUS_MXR_INT;
     assign STATUS_SUM = STATUS_SUM_INT;
@@ -439,11 +447,13 @@ module csr import cvw::*; #(parameter cvw_t P) (
 
   if (P.BIGENDIAN_SUPPORTED) begin: endian
     if (P.H_SUPPORTED) begin: endian_h
-      logic BigEndianVirtM, BigEndianHLVHSVM, BigEndianVirtSelM;
-      assign BigEndianVirtM = (PrivilegeModeW == P.S_MODE) ? HSTATUS_VSBE : VSSTATUS_UBE;
-      assign BigEndianHLVHSVM = HSTATUS_SPVP ? HSTATUS_VSBE : VSSTATUS_UBE;
-      mux2 #(1) bigendianvirtmux(BigEndianM_Int, BigEndianVirtM, VirtModeW & ~SelHPTW, BigEndianVirtSelM);
-      mux2 #(1) bigendianhlsvmux(BigEndianVirtSelM, BigEndianHLVHSVM, HLVHSVLegalM, BigEndianM);
+      // VS-level accesses use hstatus.VSBE, including VS-stage page-table walks (norm:hstatus_vsbe_op), and VU-level
+      // accesses use vsstatus.UBE.  A walk belongs to the translation regime; a load/store is VS-level at V=1, for
+      // HLV/HSV (by hstatus.SPVP), and with MPRV=1, MPV=1 (by mstatus.MPP).  Other accesses use csrsr's choice.
+      logic VirtAccessM, VSLevelM;
+      assign VirtAccessM = SelHPTW ? DataVirtModeW : DataVirtM;
+      assign VSLevelM    = SelHPTW | (HLVHSVLegalM ? HSTATUS_SPVP : ((VirtModeW ? PrivilegeModeW : STATUS_MPP) == P.S_MODE));
+      assign BigEndianM  = VirtAccessM ? (VSLevelM ? HSTATUS_VSBE : VSSTATUS_UBE) : BigEndianM_Int;
     end else begin: endian_noh
       assign BigEndianM = BigEndianM_Int;
     end
@@ -473,7 +483,7 @@ module csr import cvw::*; #(parameter cvw_t P) (
     .InterruptM, .TrapM, .InvalidateICacheM, .ICacheStallF, .DCacheStallM, .DivBusyE, .FDivBusyE,
     .CSRAdrM, .PrivilegeModeW, .VirtModeW, .CSRWriteValM,
     .MCOUNTINHIBIT_REGW, .MCOUNTEREN_REGW, .SCOUNTEREN_REGW, .HCOUNTEREN_REGW,
-    .MTIME_CLINT, .HTIMEDELTA_REGW, .CSRCReadValM, .IllegalCSRCAccessM, .VirtualCSRCAccessM);
+    .TimeM, .CSRCReadValM, .IllegalCSRCAccessM, .VirtualCSRCAccessM);
 
   csrenv #(P) csrenv(.InstrM, .PrivilegeModeW, .VirtModeW, .MENVCFG_REGW, .HENVCFG_REGW,
     .SENVCFG_REGW, .ENVCFG_CBE, .ENVCFG_PBMTE, .ENVCFG_ADUE, .VirtualCMOInstrM);

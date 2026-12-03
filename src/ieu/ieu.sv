@@ -1,22 +1,22 @@
 ///////////////////////////////////////////
 // ieu.sv
 //
-// Written: David_Harris@hmc.edu 9 January 2021
-// Modified:
+// Written:  David Harris David_Harris@hmc.edu 9 January 2021
+// Modified: Rose Thompson, Katherine Parry, Kevin Kim, James Stine, Ben Bracker
 //
-// Purpose: Integer Execution Unit: datapath and controller
+// Purpose: Integer execution unit.
 //
 // Documentation: RISC-V System on Chip Design
 //
 // A component of the CORE-V-WALLY configurable RISC-V project.
 // https://github.com/openhwfoundation/cvw
 //
-// Copyright (C) 2021-23 Harvey Mudd College & Oklahoma State University
+// Copyright (C) 2021-26 Harvey Mudd College & Oklahoma State University
 //
 // SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-module ieu import cvw::*;  #(parameter cvw_t P) (
+module ieu import cvw::*; #(parameter cvw_t P) (
   input  logic              clk, reset,
   // Decode stage signals
   input  logic [31:0]       InstrD,                           // Instruction
@@ -68,7 +68,8 @@ module ieu import cvw::*;  #(parameter cvw_t P) (
   output logic              StoreStallD,                      // load after store hazard
   output logic              CSRReadM, CSRWriteM, PrivilegedM, // CSR read, CSR write, is privileged instruction
   output logic              CSRWriteFenceM,                   // CSR write or fence instruction needs to flush subsequent instructions
-  output logic              HLVHSVInstrM                      // Valid HLV/HLVX/HSV encoding in Memory stage
+  output logic              HLVHSVInstrM,                     // Valid HLV/HLVX/HSV encoding in Memory stage
+  output logic              HLVXInstrM                        // Valid HLVX encoding in Memory stage
 );
 
   logic [2:0] ImmSrcD;                                        // Select type of immediate extension
@@ -108,7 +109,7 @@ module ieu import cvw::*;  #(parameter cvw_t P) (
     .StallM, .FlushM, .MemRWE, .MemRWM, .CSRReadM, .CSRWriteM, .PrivilegedM, .AtomicM, .Funct3M,
     .FlushDCacheM, .InstrValidM, .InstrValidE, .InstrValidD, .FWriteIntM,
     .StallW, .FlushW, .RegWriteW, .IntDivW, .ResultSrcW, .CSRWriteFenceM, .InvalidateICacheM,
-    .RdW, .RdE, .RdM, .HLVHSVInstrM);
+    .RdW, .RdE, .RdM, .HLVHSVInstrM, .HLVXInstrM);
 
   datapath #(P) dp(
     .clk, .reset, .ImmSrcD, .InstrD, .Rs1D, .Rs2D, .Rs2E, .StallE, .FlushE, .ForwardAE, .ForwardBE, .W64E, .UW64E, .SubArithE,

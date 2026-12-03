@@ -28,18 +28,15 @@
 module csrhvirt import cvw::*;  #(parameter cvw_t P) (
   input  logic [11:0]       CSRAdrM_In,
   input  logic              CSRReadM, CSRWriteM,
-  input  logic              TrapM, ExceptionM,
   input  logic              VirtModeW,
   input  logic [1:0]        PrivilegeModeW,
   input  logic [31:0]       MCOUNTEREN_REGW, HCOUNTEREN_REGW,
   input  logic [63:0]       HENVCFG_REGW,
   input  logic              VirtualCSRCAccessM,
-  input  logic              TrapWritesVAToTvalM,
-  input  logic              HLVHSVLegalM,
   input  logic              MENVCFG_STCE,
+  input  logic              HSTATUS_VTVM,
   output logic [11:0]       CSRAdrM,
-  output logic              VirtualCSRAccessM,
-  output logic              TrapGVAM
+  output logic              VirtualCSRAccessM
 );
 
   localparam SSTATUS    = 12'h100;
@@ -85,7 +82,7 @@ module csrhvirt import cvw::*;  #(parameter cvw_t P) (
   localparam VSTIMECMPH = 12'h25D;
 
   logic HasVSCSR, HSQualifiedSCSRAccessM, HSQualifiedHCSRAccessM, HSQualifiedVSCSRAccessM;
-  logic VirtualSCSRAccessM, VirtualHCSRAccessM, VirtualVSCSRAccessM, VirtualVSTimecmpAccessM;
+  logic VirtualSCSRAccessM, VirtualHCSRAccessM, VirtualVSCSRAccessM, VirtualVSTimecmpAccessM, VirtualSatpAccessM;
   logic MapVSCSR;
 
   // H spec norm:H_vscsrs_sub substitutes only S CSRs with matching VS CSRs.
@@ -164,11 +161,11 @@ module csrhvirt import cvw::*;  #(parameter cvw_t P) (
                                    ((CSRAdrM_In == STIMECMP) | ((P.XLEN == 32) & (CSRAdrM_In == STIMECMPH))) & // accessing vstimecmp
                                    ~(HCOUNTEREN_REGW[1] & HENVCFG_REGW[63]) &
                                    (MCOUNTEREN_REGW[1] & MENVCFG_STCE); // not illegal instruction fault
+  // VS access to satp raises a virtual-instruction exception when hstatus.VTVM=1. Uses CSRAdrM_In, the
+  // address in the instruction, because satp is remapped to vsatp. SFENCE/SINVAL.VMA are checked in privdec.
+  assign VirtualSatpAccessM = VirtModeW & (PrivilegeModeW == P.S_MODE) & HSTATUS_VTVM &
+                              P.VIRTMEM_SUPPORTED & (CSRAdrM_In == SATP);
   assign VirtualCSRAccessM = CSRReadM & (VirtualSCSRAccessM | VirtualHCSRAccessM | VirtualVSCSRAccessM |
-                                         VirtualVSTimecmpAccessM | VirtualCSRCAccessM);
+                                         VirtualVSTimecmpAccessM | VirtualCSRCAccessM | VirtualSatpAccessM);
 
-  // GVA gets set when traps from virtualized execution write a VA to tval.
-  // H spec hstatus.GVA note: HLV/HLVX/HSV address faults write guest virtual
-  // addresses even though V=0 for the executing hypervisor instruction.
-  assign TrapGVAM = TrapM & ExceptionM & (VirtModeW | HLVHSVLegalM) & TrapWritesVAToTvalM;
 endmodule

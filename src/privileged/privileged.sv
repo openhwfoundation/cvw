@@ -1,18 +1,17 @@
 ///////////////////////////////////////////
 // privileged.sv
 //
-// Written: David_Harris@hmc.edu 5 January 2021
-// Modified:
+// Written:  David Harris David_Harris@hmc.edu 5 January 2021
+// Modified: Rose Thompson, Thomas Fleming, Ben Bracker, Kip Macsai-Goren
 //
-// Purpose: Implements the CSRs, Exceptions, and Privileged operations
-//          See RISC-V Privileged Mode Specification 20190608
+// Purpose: Privileged unit.
 //
 // Documentation: RISC-V System on Chip Design
 //
 // A component of the CORE-V-WALLY configurable RISC-V project.
 // https://github.com/openhwfoundation/cvw
 //
-// Copyright (C) 2021 Harvey Mudd College & Oklahoma State University
+// Copyright (C) 2021-26 Harvey Mudd College & Oklahoma State University
 //
 // Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation
 // files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy,
@@ -82,12 +81,13 @@ module privileged import cvw::*; #(parameter cvw_t P) (
   output logic [P.XLEN-1:0] CSRReadValW,                                    // Value read from CSR
   output logic [1:0]        PrivilegeModeW,                                 // current privilege mode
   output logic [P.XLEN-1:0] SATP_REGW,                                      // supervisor address translation register
-  output  logic [P.XLEN-1:0]       VSATP_REGW,                // vsatp: VS-stage translation when V=1 or for HLV/HSV
-  output  logic [P.XLEN-1:0]       HGATP_REGW,                // hgatp: G-stage translation when V=1 or for HLV/HSV
+  output logic [P.XLEN-1:0] VSATP_REGW,                                     // vsatp: VS-stage translation when V=1 or for HLV/HSV
+  output logic [P.XLEN-1:0] HGATP_REGW,                                     // hgatp: G-stage translation when V=1 or for HLV/HSV
+  output logic              VirtModeW,                                      // current V
+  output logic              DataVirtModeW,                                  // loads/stores translate as V=1: SATP_REGW is vsatp
   output logic              STATUS_MXR, STATUS_SUM, STATUS_MPRV,            // status register bits
   output logic [1:0]        STATUS_MPP, STATUS_FS,                          // status register bits
   output logic              HSTATUS_SPVP,                                   // HLV/HLVX/HSV effective privilege
-  output logic              VirtModeW,                                      // current virtualization mode V
   output logic              MSTATUS_MPV,                                    // mstatus.MPV: previous V, effective V for MPRV data accesses
   output var logic [7:0]    PMPCFG_ARRAY_REGW[P.PMP_ENTRIES-1:0],           // PMP configuration entries to MMU
   output var logic [P.PA_BITS-3:0] PMPADDR_ARRAY_REGW [P.PMP_ENTRIES-1:0],  // PMP address entries to MMU
@@ -119,7 +119,7 @@ module privileged import cvw::*; #(parameter cvw_t P) (
   logic                     sretM, mretM;                                   // supervisor / machine return instruction
   logic                     IllegalCSRAccessM;                              // Illegal access to CSR
   logic                     VirtualCSRAccessM;                              // CSR access that raises virtual-instruction
-  logic                     VirtualCMOInstrM;                               // CBO instruction that raises virtual-instruction
+  logic                     VirtualCMOInstrM;                               // cbo.* at V=1 that menvcfg allows; virtual instruction if also illegal
   logic                     IllegalIEUFPUInstrM;                            // Illegal IEU or FPU instruction, delayed to Mem stage
   logic                     InstrPageFaultM;                                // Instruction page fault, delayed to Mem stage
   logic                     InstrAccessFaultM;                              // Instruction access fault, delayed to Mem stage
@@ -170,7 +170,7 @@ module privileged import cvw::*; #(parameter cvw_t P) (
     .sfencevmaM, .ExceptionM, .InvalidateICacheM, .ICacheStallF, .DCacheStallM, .DivBusyE, .FDivBusyE,
     .IClassWrongM, .IClassM, .DCacheMiss, .DCacheAccess, .ICacheMiss, .ICacheAccess,
     .NextPrivilegeModeM, .PrivilegeModeW, .VirtModeW, .HLVHSVLegalM, .CauseM, .SelHPTW,
-    .STATUS_MPP, .MSTATUS_MPV, .STATUS_SPP, .STATUS_TSR, .STATUS_TVM,
+    .STATUS_MPP, .MSTATUS_MPV, .DataVirtModeW, .STATUS_SPP, .STATUS_TSR, .STATUS_TVM,
     .STATUS_MIE, .STATUS_SIE, .STATUS_MXR, .STATUS_SUM, .STATUS_MPRV, .STATUS_TW, .STATUS_FS,
     .HSTATUS_SPV, .HSTATUS_SPVP, .HSTATUS_VTSR, .HSTATUS_VTW, .HSTATUS_VTVM, .HSTATUS_HU, .VSSTATUS_SPP, .VSSTATUS_SIE,
     .MEDELEG_REGW, .HEDELEG_REGW, .HIDELEG_REGW, .HIE_REGW, .HGEIE_REGW, .MIP_REGW, .MIE_REGW, .MIDELEG_REGW,

@@ -1,18 +1,17 @@
 ///////////////////////////////////////////
 // csrc.sv
 //
-// Written: David_Harris@hmc.edu 9 January 2021
-// Modified:
+// Written:  David Harris David_Harris@hmc.edu 9 January 2021
+// Modified: Shreya Sanghai, Rose Thompson, Ben Bracker, Abdul Rafay
 //
-// Purpose: Counter CSRs
-//          See RISC-V Privileged Mode Specification 20190608 3.1.10-11
+// Purpose: Counter CSRs.
 //
 // Documentation: RISC-V System on Chip Design
 //
 // A component of the CORE-V-WALLY configurable RISC-V project.
 // https://github.com/openhwfoundation/cvw
 //
-// Copyright (C) 2021-23 Harvey Mudd College & Oklahoma State University
+// Copyright (C) 2021-26 Harvey Mudd College & Oklahoma State University
 //
 // SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -47,8 +46,7 @@ module csrc import cvw::*; #(parameter cvw_t P) (
   input  logic [P.XLEN-1:0] CSRWriteValM,
   input  logic [31:0]       MCOUNTINHIBIT_REGW, MCOUNTEREN_REGW, SCOUNTEREN_REGW,
   input  logic [31:0]       HCOUNTEREN_REGW,
-  input  logic [63:0]       MTIME_CLINT,
-  input  logic [63:0]       HTIMEDELTA_REGW,
+  input  logic [63:0]       TimeM,                                     // time CSR value: mtime, plus htimedelta when V=1
   output logic [P.XLEN-1:0] CSRCReadValM,
   output logic              IllegalCSRCAccessM,
   output logic              VirtualCSRCAccessM
@@ -69,7 +67,7 @@ module csrc import cvw::*; #(parameter cvw_t P) (
 
   logic [4:0]              CounterNumM;
   logic                    CounterEnM, SCounterEnM, HCounterEnM;
-  logic                    CounterAllowedM;
+  logic                    CounterAllowedM, UserCounterCSRM;
   logic [P.XLEN-1:0]       HPMCOUNTER_REGW[P.COUNTERS-1:0];
   logic [P.XLEN-1:0]       HPMCOUNTERH_REGW[P.COUNTERS-1:0];
   logic [P.XLEN-1:0]       MHPMEVENT_REGW[HPMEVENTTOP:3];
@@ -84,18 +82,9 @@ module csrc import cvw::*; #(parameter cvw_t P) (
   logic [P.XLEN-1:0]       NextHPMCOUNTERHM[P.COUNTERS-1:0];
   logic [P.XLEN-1:0]       NextHPMCOUNTERM[P.COUNTERS-1:0];
   logic [P.XLEN-1:0]       NextMHPMEVENTM[HPMEVENTTOP:3];
-  logic [63:0]             TimeVirt;
-  logic                    UseTimeVirtM;
   genvar                   i;
 
   // Interface signals
-  if (P.H_SUPPORTED) begin: timevirt_h
-    assign TimeVirt = MTIME_CLINT + HTIMEDELTA_REGW;
-    assign UseTimeVirtM = VirtModeW;
-  end else begin: timevirt_noh
-    assign TimeVirt = '0;
-    assign UseTimeVirtM = 1'b0;
-  end
   flopenrc #(1) LoadStallEReg(.clk, .reset, .clear(1'b0), .en(~StallE), .d(LoadStallD), .q(LoadStallE));  // don't flush the load stall during a load stall.
   flopenrc #(1) LoadStallMReg(.clk, .reset, .clear(FlushM), .en(~StallM), .d(LoadStallE), .q(LoadStallM));
 
@@ -140,7 +129,7 @@ module csrc import cvw::*; #(parameter cvw_t P) (
   // Counter update and write logic
   for (i = 0; i < P.COUNTERS; i = i + 1) begin : cntr
     assign WriteHPMCOUNTERM[i] = CSRMWriteM & (CSRAdrM == MHPMCOUNTERBASE + i); // coverage tag: MTIME traps
-    assign NextHPMCOUNTERM[i][P.XLEN-1:0] = WriteHPMCOUNTERM[i] ? CSRWriteValM : HPMCOUNTERPlusM[i][P.XLEN-1:0];
+    assign NextHPMCOUNTERM[i][P.XLEN-1:0] = WriteHPMCOUNTERM[i] ? CSRWriteValM : HPMCOUNTERPlusM[i][P.XLEN-1:0]; // exclusion-tag: next-hpmcounter
     if (i < 3) assign CounterInc[i] = CounterEvent[i] & ~MCOUNTINHIBIT_REGW[i]; // MCYCLE, CYCLE, and MINSTRET are always incremented if not inhibited
     else       assign CounterInc[i] = CounterEvent[i] & ~MCOUNTINHIBIT_REGW[i] & (MHPMEVENT_REGW[i] != 0); // user-defined counters are incremented only if the event is enabled
     always_ff @(posedge clk)
@@ -150,7 +139,7 @@ module csrc import cvw::*; #(parameter cvw_t P) (
     if (P.XLEN == 32) begin // write high and low separately
       assign HPMCOUNTERPlusM[i] = {HPMCOUNTERH_REGW[i], HPMCOUNTER_REGW[i]} + {63'b0, CounterInc[i]};
       assign WriteHPMCOUNTERHM[i] = CSRMWriteM & (CSRAdrM == MHPMCOUNTERHBASE + i);
-      assign NextHPMCOUNTERHM[i] = WriteHPMCOUNTERHM[i] ? CSRWriteValM : HPMCOUNTERPlusM[i][63:32];
+      assign NextHPMCOUNTERHM[i] = WriteHPMCOUNTERHM[i] ? CSRWriteValM : HPMCOUNTERPlusM[i][63:32]; // exclusion-tag: next-hpmcounterh
       always_ff @(posedge clk)
         if (reset) HPMCOUNTERH_REGW[i][P.XLEN-1:0] <= '0;
         else       HPMCOUNTERH_REGW[i][P.XLEN-1:0] <= NextHPMCOUNTERHM[i];
@@ -180,106 +169,66 @@ module csrc import cvw::*; #(parameter cvw_t P) (
   assign CounterEnM = MCOUNTEREN_REGW[CounterNumM];
   assign SCounterEnM = SCOUNTEREN_REGW[CounterNumM];
   assign HCounterEnM = HCOUNTEREN_REGW[CounterNumM];
-  if (P.H_SUPPORTED) begin: counterreadable_h
-    always_comb begin
-      if (PrivilegeModeW == P.M_MODE)
-        CounterAllowedM = 1'b1;
-      else if (VirtModeW) begin
-        // In VS/VU, hcounteren further gates counter access.
-        if (PrivilegeModeW == P.S_MODE)
-          CounterAllowedM = CounterEnM & HCounterEnM;
-        else
-          CounterAllowedM = CounterEnM & HCounterEnM & SCounterEnM;
-      end else
-        CounterAllowedM = CounterEnM & (PrivilegeModeW == P.S_MODE | SCounterEnM);
-    end
-  end else begin: counterreadable_noh
-    always_comb begin
-      if (PrivilegeModeW == P.M_MODE)
-        CounterAllowedM = 1'b1;
-      else
-        CounterAllowedM = CounterEnM & (!P.S_SUPPORTED | PrivilegeModeW == P.S_MODE | SCounterEnM);
-    end
-  end
-
-  // In V modes, counter access denials caused by hcounteren/scounteren are
-  // virtual-instruction traps when mcounteren would otherwise permit access.
-  if (P.H_SUPPORTED) begin: virtualcounter_h
-    logic CounterExistsM;
-
-    if (P.XLEN == 64) begin: counterexists64
-      assign CounterExistsM = (CSRAdrM == TIME) |
-                              (CSRAdrM >= HPMCOUNTERBASE & CSRAdrM < HPMCOUNTERBASE+P.COUNTERS);
-    end else begin: counterexists32
-      assign CounterExistsM = (CSRAdrM == TIME) | (CSRAdrM == TIMEH) |
-                              (CSRAdrM >= HPMCOUNTERBASE & CSRAdrM < HPMCOUNTERBASE+P.COUNTERS) |
-                              (CSRAdrM >= HPMCOUNTERHBASE & CSRAdrM < HPMCOUNTERHBASE+P.COUNTERS);
-    end
-
-    always_comb begin
-      VirtualCSRCAccessM = 1'b0;
-      if (VirtModeW & CounterExistsM & ~CSRWriteM & CounterEnM) begin
-        if (PrivilegeModeW == P.S_MODE)
-          VirtualCSRCAccessM = ~HCounterEnM;
-        else if (PrivilegeModeW == P.U_MODE)
-          VirtualCSRCAccessM = ~HCounterEnM | ~SCounterEnM;
-      end
-    end
-  end else begin: virtualcounter_noh
-    assign VirtualCSRCAccessM = 1'b0;
-  end
+  // M-mode reads every counter; other modes need mcounteren, plus scounteren in U/VU and hcounteren in VS/VU
+  assign CounterAllowedM = (PrivilegeModeW == P.M_MODE) |
+                           CounterEnM & (!P.S_SUPPORTED | PrivilegeModeW == P.S_MODE | SCounterEnM) &
+                           (~(P.H_SUPPORTED & VirtModeW) | HCounterEnM);
+  // At V=1, a counter read that mcounteren allows but hcounteren or scounteren blocks is a virtual-instruction fault.
+  // CounterEnM implies the counter exists, since mcounteren bits are writable only for implemented counters.
+  assign UserCounterCSRM    = (CSRAdrM[11:5] == HPMCOUNTERBASE[11:5]) | ((P.XLEN == 32) & (CSRAdrM[11:5] == HPMCOUNTERHBASE[11:5]));
+  assign VirtualCSRCAccessM = P.H_SUPPORTED & VirtModeW & UserCounterCSRM & ~CSRWriteM & CounterEnM & ~CounterAllowedM;
 
   always_comb begin
     CSRCReadValM = '0; // default value
     IllegalCSRCAccessM = 1'b0;
     if (PrivilegeModeW == P.M_MODE & (CSRAdrM >= MHPMEVENTBASE & CSRAdrM <= MHPMEVENTLAST)) begin
       if (CSRAdrM < MHPMEVENTBASE+P.COUNTERS-3) CSRCReadValM = MHPMEVENT_REGW[CounterNumM];
-      else CSRCReadValM = '0; // unused event selectors are read-only zero
+      else CSRCReadValM = '0; // unused event selectors are read-only zero // exclusion-tag: unused-event-zero
     end
     else if (CounterAllowedM) begin
       // The branch conditions below guarantee CounterNumM < P.COUNTERS before it indexes the
       // counter arrays, but Verilator sizes the index from the array bound, so it warns whenever
-      // P.COUNTERS < 32.  This region also covers the MTIME_CLINT reads, which Verilator does not
+      // P.COUNTERS < 32.  This region also covers the TimeM reads, which Verilator does not
       // realize happen only at one XLEN.
       /* verilator lint_off WIDTH */
       if (P.XLEN == 64) begin // 64-bit counter reads
         // Veri lator doesn't realize this only occurs for XLEN=64
-        if      (CSRAdrM == TIME & ~CSRWriteM & P.ZICNTR_SUPPORTED)  CSRCReadValM = UseTimeVirtM ? TimeVirt : MTIME_CLINT; // TIME register is a shadow of the memory-mapped MTIME from the CLINT
+        if      (CSRAdrM == TIME & ~CSRWriteM & P.ZICNTR_SUPPORTED)  CSRCReadValM = TimeM; // TIME register is a shadow of the memory-mapped MTIME from the CLINT
         else if (CSRAdrM >= MHPMCOUNTERBASE & CSRAdrM < MHPMCOUNTERBASE+P.COUNTERS & CSRAdrM != MTIME)
                 CSRCReadValM = HPMCOUNTER_REGW[CounterNumM];
         else if (CSRAdrM >= MHPMCOUNTERBASE+P.COUNTERS & CSRAdrM < MHPMCOUNTERBASE+32)
                 CSRCReadValM = '0; // unused counters are read-only zero
-        else if (CSRAdrM >= HPMCOUNTERBASE  & CSRAdrM  < HPMCOUNTERBASE+3 & ~CSRWriteM & P.ZICNTR_SUPPORTED)  // read-only
+        else if (CSRAdrM >= HPMCOUNTERBASE & CSRAdrM < HPMCOUNTERBASE+3 & ~CSRWriteM & P.ZICNTR_SUPPORTED) // read-only
                 CSRCReadValM = HPMCOUNTER_REGW[CounterNumM];
-        else if (CSRAdrM >= HPMCOUNTERBASE+3  & CSRAdrM  < HPMCOUNTERBASE+P.COUNTERS & ~CSRWriteM & P.ZIHPM_SUPPORTED)  // read-only
+        else if (CSRAdrM >= HPMCOUNTERBASE+3 & CSRAdrM < HPMCOUNTERBASE+P.COUNTERS & ~CSRWriteM & P.ZIHPM_SUPPORTED) // read-only
                 CSRCReadValM = HPMCOUNTER_REGW[CounterNumM];
-        else if (CSRAdrM >= HPMCOUNTERBASE+P.COUNTERS  & CSRAdrM  < HPMCOUNTERBASE+32 & ~CSRWriteM & P.ZIHPM_SUPPORTED)  // read-only
+        else if (CSRAdrM >= HPMCOUNTERBASE+P.COUNTERS & CSRAdrM < HPMCOUNTERBASE+32 & ~CSRWriteM & P.ZIHPM_SUPPORTED) // read-only
                 CSRCReadValM = '0;
         else IllegalCSRCAccessM = 1'b1;  // requested CSR doesn't exist
       end else begin // 32-bit counter reads
         // Veril ator doesn't realize this only occurs for XLEN=32
-        if      (CSRAdrM == TIME & ~CSRWriteM & P.ZICNTR_SUPPORTED)  CSRCReadValM = UseTimeVirtM ? TimeVirt[31:0] : MTIME_CLINT[31:0]; // TIME register is a shadow of the memory-mapped MTIME from the CLINT
-        else if (CSRAdrM == TIMEH & ~CSRWriteM & P.ZICNTR_SUPPORTED) CSRCReadValM = UseTimeVirtM ? TimeVirt[63:32] : MTIME_CLINT[63:32];
-        else if (CSRAdrM >= MHPMCOUNTERBASE  & CSRAdrM < MHPMCOUNTERBASE+P.COUNTERS & CSRAdrM != MTIME)
+        if      (CSRAdrM == TIME & ~CSRWriteM & P.ZICNTR_SUPPORTED)  CSRCReadValM = TimeM[31:0]; // TIME register is a shadow of the memory-mapped MTIME from the CLINT
+        else if (CSRAdrM == TIMEH & ~CSRWriteM & P.ZICNTR_SUPPORTED) CSRCReadValM = TimeM[63:32];
+        else if (CSRAdrM >= MHPMCOUNTERBASE & CSRAdrM < MHPMCOUNTERBASE+P.COUNTERS & CSRAdrM != MTIME)
                 CSRCReadValM = HPMCOUNTER_REGW[CounterNumM];
-        else if (CSRAdrM >= MHPMCOUNTERBASE+P.COUNTERS & CSRAdrM < MHPMCOUNTERBASE+32)
-                CSRCReadValM = '0; // unused counters are read-only zero
-        else if (CSRAdrM >= HPMCOUNTERBASE   & CSRAdrM < HPMCOUNTERBASE+3  & ~CSRWriteM & P.ZICNTR_SUPPORTED)    // read-only
+        else if (CSRAdrM >= MHPMCOUNTERBASE+P.COUNTERS & CSRAdrM < MHPMCOUNTERBASE+32) // exclusion-tag: unused-mhpmcounter-range
+                CSRCReadValM = '0; // unused counters are read-only zero // exclusion-tag: unused-mhpmcounter-zero
+        else if (CSRAdrM >= HPMCOUNTERBASE & CSRAdrM < HPMCOUNTERBASE+3 & ~CSRWriteM & P.ZICNTR_SUPPORTED) // read-only
                 CSRCReadValM = HPMCOUNTER_REGW[CounterNumM];
-        else if (CSRAdrM >= HPMCOUNTERBASE+3   & CSRAdrM < HPMCOUNTERBASE+P.COUNTERS  & ~CSRWriteM & P.ZIHPM_SUPPORTED)    // read-only
+        else if (CSRAdrM >= HPMCOUNTERBASE+3 & CSRAdrM < HPMCOUNTERBASE+P.COUNTERS & ~CSRWriteM & P.ZIHPM_SUPPORTED) // read-only
                 CSRCReadValM = HPMCOUNTER_REGW[CounterNumM];
-        else if (CSRAdrM >= HPMCOUNTERBASE+P.COUNTERS   & CSRAdrM < HPMCOUNTERBASE+32  & ~CSRWriteM & P.ZIHPM_SUPPORTED)    // read-only
-                CSRCReadValM = '0; // unused counters are read-only zero
+        else if (CSRAdrM >= HPMCOUNTERBASE+P.COUNTERS & CSRAdrM < HPMCOUNTERBASE+32 & ~CSRWriteM & P.ZIHPM_SUPPORTED) // read-only // exclusion-tag: unused-hpmcounter-range
+                CSRCReadValM = '0; // unused counters are read-only zero // exclusion-tag: unused-hpmcounter-zero
         else if (CSRAdrM >= MHPMCOUNTERHBASE & CSRAdrM < MHPMCOUNTERHBASE+P.COUNTERS & CSRAdrM != MTIMEH)
                 CSRCReadValM = HPMCOUNTERH_REGW[CounterNumM];
-        else if (CSRAdrM >= MHPMCOUNTERHBASE+P.COUNTERS & CSRAdrM < MHPMCOUNTERHBASE+32)
-                CSRCReadValM = '0; // unused counters are read-only zero
-        else if (CSRAdrM >= HPMCOUNTERHBASE   & CSRAdrM < HPMCOUNTERHBASE+3  & ~CSRWriteM & P.ZICNTR_SUPPORTED)   // read-only
+        else if (CSRAdrM >= MHPMCOUNTERHBASE+P.COUNTERS & CSRAdrM < MHPMCOUNTERHBASE+32) // exclusion-tag: unused-mhpmcounterh-range
+                CSRCReadValM = '0; // unused counters are read-only zero // exclusion-tag: unused-mhpmcounterh-zero
+        else if (CSRAdrM >= HPMCOUNTERHBASE & CSRAdrM < HPMCOUNTERHBASE+3 & ~CSRWriteM & P.ZICNTR_SUPPORTED) // read-only
                 CSRCReadValM = HPMCOUNTERH_REGW[CounterNumM];
         else if (CSRAdrM >= HPMCOUNTERHBASE+3 & CSRAdrM < HPMCOUNTERHBASE+P.COUNTERS & ~CSRWriteM & P.ZIHPM_SUPPORTED)   // read-only
                 CSRCReadValM = HPMCOUNTERH_REGW[CounterNumM];
-        else if (CSRAdrM >= HPMCOUNTERHBASE+P.COUNTERS & CSRAdrM < HPMCOUNTERHBASE+32 & ~CSRWriteM & P.ZIHPM_SUPPORTED)   // read-only
-                CSRCReadValM = '0;
+        else if (CSRAdrM >= HPMCOUNTERHBASE+P.COUNTERS & CSRAdrM < HPMCOUNTERHBASE+32 & ~CSRWriteM & P.ZIHPM_SUPPORTED)   // read-only // exclusion-tag: unused-hpmcounterh-range
+                CSRCReadValM = '0; // exclusion-tag: unused-hpmcounterh-zero
         else    IllegalCSRCAccessM = 1'b1; // requested CSR doesn't exist
       end
       /* verilator lint_on WIDTH */
