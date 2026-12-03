@@ -275,7 +275,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   end
 
   lsu #(P) lsu(
-    .clk, .reset, .StallM, .FlushM, .StallW, .FlushW, .MemFault1M(Slot1MemFaultM), .CommittedF,
+    .clk, .reset, .StallM, .FlushM, .StallW, .FlushW(FlushW | Slot1MemFaultM), .CommittedF,
     // CPU interface
     .MemRWE, .MemRWM, .Funct3M(MemFunct3M), .Funct7M(InstrM[31:25]), .AtomicM,
     .CommittedM, .DCacheMiss, .DCacheAccess, .SquashSCW,
@@ -356,9 +356,9 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
 
   // global stall and flush control
   hazard hzu(
-    .BPWrongE, .BPRedirectD, .CSRWriteFenceM, .Replay1M(Slot1ReplayM), .MemFault1M(Slot1MemFaultM), .LateBrWrongM, .RetM, .TrapM,
+    .BPWrongE, .BPRedirectD, .CSRWriteFenceM(CSRWriteFenceM | Slot1ReplayM | LateBrWrongM), .RetM, .TrapM,
     .StructuralStallD,
-    .LSUStallM, .IFUStallF,
+    .LSUStallM(LSUStallM & ~Slot1MemFaultM), .IFUStallF,
     .FPUStallD, .ExternalStall,
     .DivBusyE, .FDivBusyE,
     .WaitM,
