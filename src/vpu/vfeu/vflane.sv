@@ -36,7 +36,7 @@ module vflane import cvw::*, fpu_pkg::*; #(parameter cvw_t P, parameter fpu_t FP
 );
 
   logic [FP.FMTBITS-1:0] Vs2Fmt, Vs1Fmt, OutFmt, XFmt, YFmt, ZFmt, YSrcFmt, ZSrcFmt;
-  logic [P.ELEN-1:0]    X, Y, Z;
+  logic [P.ELEN-1:0]     X, Y, Z;
 
   logic                 FmaAddSubE;                                  // OpCtrl == 110 (add) or 111 (sub)
   logic                 FmaMulE;                                     // OpCtrl == 100 (mul)
@@ -94,8 +94,8 @@ module vflane import cvw::*, fpu_pkg::*; #(parameter cvw_t P, parameter fpu_t FP
   end
 
 
-  logic              VReductionM;                                    // a reduction element is in the M stage
-  logic [FP.FLEN-1:0] AccReg;                                         // result of the last completed reduction element
+  logic               VReductionM;                                   // a reduction element is in the M stage
+  logic [FP.FLEN-1:0] AccReg;                                        // result of the last completed reduction element
   logic [FP.FLEN-1:0] Accumulated;
 
   assign Accumulated = VReductionStartE ? Z : (VReductionM ? VfResM : AccReg);
@@ -121,15 +121,15 @@ module vflane import cvw::*, fpu_pkg::*; #(parameter cvw_t P, parameter fpu_t FP
   end
 
   // Unpack all three per-operand format
-  logic              XEnE, YEnE, ZEnE;                               // operand is used by the current operation
-  logic              XsE, YsE, ZsE;
+  logic               XEnE, YEnE, ZEnE;                              // operand is used by the current operation
+  logic               XsE, YsE, ZsE;
   logic [FP.NE-1:0]   XeE, YeE, ZeE;
   logic [FP.NF:0]     XmE, YmE, ZmE;
-  logic              XNaNE, YNaNE, ZNaNE;
-  logic              XSNaNE, YSNaNE, ZSNaNE;
-  logic              XZeroE, YZeroE, ZZeroE;
-  logic              XInfE, YInfE, ZInfE;
-  logic              XSubnormE;
+  logic               XNaNE, YNaNE, ZNaNE;
+  logic               XSNaNE, YSNaNE, ZSNaNE;
+  logic               XZeroE, YZeroE, ZZeroE;
+  logic               XInfE, YInfE, ZInfE;
+  logic               XSubnormE;
   logic [FP.FLEN-1:0] XPostBoxE;
 
   assign XEnE = ~IntToFpE;                                           // integer input to convert is not a float
@@ -162,7 +162,7 @@ module vflane import cvw::*, fpu_pkg::*; #(parameter cvw_t P, parameter fpu_t FP
   ///////////////////////////////////////////////////////////////////////////////
 
   // vfma
-  logic                          AsE, PsE, SsE, FmaAStickyE;
+  logic                           AsE, PsE, SsE, FmaAStickyE;
   logic [FP.NE+1:0]               SeE;
   logic [FP.FMALEN-1:0]           SmE;
   logic [$clog2(FP.FMALEN+1)-1:0] SCntE;
@@ -178,16 +178,14 @@ module vflane import cvw::*, fpu_pkg::*; #(parameter cvw_t P, parameter fpu_t FP
   );
 
   // vfdivsqrt
-  logic [FP.NE-2:0]      BiasE;                                       // bias of the result format
-  logic [FP.LOGFLEN-1:0] NfE;                                         // number of fraction bits in the result format
-  logic                 DivStartE;                                   // start a divide or square root
-  logic                 IFDivStartE;                                 // divider starting this cycle
-  logic                 SqrtM;                                       // square root rather than divide in the M stage
-  logic                 DivStickyM;                                  // divider sticky bit
-  logic [FP.NE+1:0]      UeM;                                         // divsqrt exponent
-  logic [FP.DIVb:0]      UmM;                                         // divsqrt significand
-  logic [P.ELEN-1:0]    FIntDivResultM;
-
+  logic [FP.NE-2:0]      BiasE;                                      // bias of the result format
+  logic [FP.LOGFLEN-1:0] NfE;                                        // number of fraction bits in the result format
+  logic                  DivStartE;                                  // start a divide or square root
+  logic                  IFDivStartE;                                // divider starting this cycle
+  logic                  SqrtM;                                      // square root rather than divide in the M stage
+  logic                  DivStickyM;                                 // divider sticky bit
+  logic [FP.NE+1:0]      UeM;                                        // divsqrt exponent
+  logic [FP.DIVb:0]      UmM;                                        // divsqrt significand
   assign DivStartE = FDivStartE & FPUActiveE & DivOpE;
 
   fmtparams #(FP) fmtparams (.Fmt(OutFmt), .Bias(BiasE), .Nf(NfE));
@@ -196,13 +194,13 @@ module vflane import cvw::*, fpu_pkg::*; #(parameter cvw_t P, parameter fpu_t FP
     .XInfE, .YInfE, .XZeroE, .YZeroE, .XNaNE, .YNaNE, .BiasE, .NfE, .FDivStartE(DivStartE), .IDivStartE(1'b0), .XsE,
     .ForwardedSrcAE('0), .ForwardedSrcBE('0), .Funct3E(3'b000), .Funct3M(3'b000), .IntDivE(1'b0), .W64E(1'b0),
     .StallM, .FlushE, .DivStickyM, .FDivBusyE, .IFDivStartE, .FDivDoneE, .UeM,
-    .UmM, .FIntDivResultM);
+    .UmM, .FIntDivResultM());
 
   // vfcvt
-  logic [2:0]             VfcvtOpCtrlE;
+  logic [2:0]              VfcvtOpCtrlE;
   logic [FP.NE:0]          CeE;
   logic [FP.LOGCVTLEN-1:0] CvtShiftAmtE;
-  logic                   CvtResSubnormUfE, CsE, IntZeroE;
+  logic                    CvtResSubnormUfE, CsE, IntZeroE;
   logic [FP.CVTLEN-1:0]    CvtLzcInE;
 
   // OpCtrl[1:0] interpreted as Fmt for fp->fp conversion
@@ -215,11 +213,11 @@ module vflane import cvw::*, fpu_pkg::*; #(parameter cvw_t P, parameter fpu_t FP
   );
 
   // compare: min/max and compare, the reduction compares against the accumulator
-  logic [FP.FLEN-1:0] CmpFpResE;                                      // min/max result
-  logic              CmpNVE;                                         // compare invalid flag
-  logic [P.ELEN-1:0] CmpIntResE;                                     // compare result
-  logic [2:0]        CmpOpCtrlE;                                     // fcmp has no not equal
-  logic              CmpMaskE;                                       // compare result bit
+  logic [FP.FLEN-1:0] CmpFpResE;                                     // min/max result
+  logic               CmpNVE;                                        // compare invalid flag
+  logic [P.ELEN-1:0]  CmpIntResE;                                    // compare result
+  logic [2:0]         CmpOpCtrlE;                                    // fcmp has no not equal
+  logic               CmpMaskE;                                      // compare result bit
 
   assign CmpOpCtrlE = CmpNeE ? 3'b010 : OpCtrlE;
   assign CmpMaskE   = CmpIntResE[0] ^ CmpNeE;
@@ -254,7 +252,7 @@ module vflane import cvw::*, fpu_pkg::*; #(parameter cvw_t P, parameter fpu_t FP
 
   // reciprocal and reciprocal square root
   logic [FP.FLEN-1:0] VfrecResE;
-  logic [4:0]        VfrecFlgE;
+  logic [4:0]         VfrecFlgE;
 
   vfrecrsqrt7 #(FP) vfrecrsqrt7 (
     .IsSqrt(OpCtrlE[0]), .Xs(XsE), .XNaN(XNaNE), .XSNaN(XSNaNE), .XZero(XZeroE), .XInf(XInfE), .XSubnorm(XSubnormE),
@@ -263,9 +261,9 @@ module vflane import cvw::*, fpu_pkg::*; #(parameter cvw_t P, parameter fpu_t FP
   );
 
   // select the results that finish in the E stage
-  logic [FP.FLEN-1:0] PreFpResE;                                      // sign injection, min/max, or rec7/rsqrt7 result
-  logic [P.ELEN-1:0] PreIntResE;                                     // classify or compare result
-  logic [4:0]        PreFlgE;                                        // flags of the above
+  logic [FP.FLEN-1:0] PreFpResE;                                     // sign injection, min/max, or rec7/rsqrt7 result
+  logic [P.ELEN-1:0]  PreIntResE;                                    // classify or compare result
+  logic [4:0]         PreFlgE;                                       // flags of the above
 
   assign PreFpResE  = SgnOpE ? SgnResE : (RecOpE ? VfrecResE : CmpFpResE);
   assign PreIntResE = ClassOpE ? {{(P.ELEN-10){1'b0}}, ClassResE[9:0]} : {{(P.ELEN-1){1'b0}}, CmpMaskE};
@@ -286,26 +284,26 @@ module vflane import cvw::*, fpu_pkg::*; #(parameter cvw_t P, parameter fpu_t FP
   // E to M pipe registers
   ///////////////////////////////////////////////////////////////////////////////
 
-  logic                          StallUnpackedM;
+  logic                           StallUnpackedM;
   logic [FP.NF:0]                 XmM, YmM, ZmM;
-  logic                          XsM, YsM, XZeroM, YZeroM, XInfM, YInfM, ZInfM;
-  logic                          XNaNM, YNaNM, ZNaNM, XSNaNM, YSNaNM, ZSNaNM;
+  logic                           XsM, YsM, XZeroM, YZeroM, XInfM, YInfM, ZInfM;
+  logic                           XNaNM, YNaNM, ZNaNM, XSNaNM, YSNaNM, ZSNaNM;
   logic [FP.FLEN-1:0]             PreFpResM, PostProcResM;
-  logic [P.ELEN-1:0]             PreIntResM, FCvtIntResM;
-  logic [4:0]                    PreFlgM, PostProcFlgM;
+  logic [P.ELEN-1:0]              PreIntResM, FCvtIntResM;
+  logic [4:0]                     PreFlgM, PostProcFlgM;
   logic [FP.FMALEN-1:0]           SmM;
-  logic                          AsM, PsM, SsM, FmaAStickyM;
+  logic                           AsM, PsM, SsM, FmaAStickyM;
   logic [FP.NE+1:0]               SeM;
   logic [$clog2(FP.FMALEN+1)-1:0] SCntM;
   logic [FP.NE:0]                 CeM;
   logic [FP.LOGCVTLEN-1:0]        CvtShiftAmtM;
-  logic                          CvtResSubnormUfM, CsM, IntZeroM;
+  logic                           CvtResSubnormUfM, CsM, IntZeroM;
   logic [FP.CVTLEN-1:0]           CvtLzcInM;
-  logic [1:0]                    PostProcSelM;
-  logic [2:0]                    PostOpCtrlM;
+  logic [1:0]                     PostProcSelM;
+  logic [2:0]                     PostOpCtrlM;
   logic [FP.FMTBITS-1:0]          FmtM;
-  logic [2:0]                    FrmM;
-  logic                          FpToIntM, UsePostProcM, ActiveM, IntSelM;
+  logic [2:0]                     FrmM;
+  logic                           FpToIntM, UsePostProcM, ActiveM, IntSelM;
 
   assign StallUnpackedM = StallM | (FDivBusyE & ~IFDivStartE | FDivDoneE); // stall during divsqrt
 

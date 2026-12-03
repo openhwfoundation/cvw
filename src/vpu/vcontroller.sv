@@ -36,6 +36,7 @@ module vcontroller import cvw::*;  #(parameter cvw_t P) (
   input logic [31:0]                  InstrD,                     // Instruction in Decode stage
   input logic                         VectorD,                    // This instruction is a vector
   // CSR state
+  input logic [1:0]                   STATUS_FS,                  // floating-point (FS) field in status register
   input logic [1:0]                   STATUS_VS,                  // vector (VS) field in status register
   input logic [P.XLEN-1:0]            VTYPED,                     // vtype, forwarded from an older vset still in flight
 
@@ -57,6 +58,15 @@ module vcontroller import cvw::*;  #(parameter cvw_t P) (
   output logic                        VMaxD,
   output logic [2:0]                  VLaneSelectD,               // vlane result: 00 valu, 01 vmul, 10 move, 11 shift
   output logic [1:0]                  VShiftSelectD,              // vlane shift: 00 sll, 10 srl, 11 sra
+  output logic [2:0]                  VFUnitD, VFOpCtrlD,         // vflane unit and op control
+  output logic                        VFToIntD,                   // convert to integer
+  output logic [1:0]                  VFOperandOrderD,            // vflane operand order
+  output logic                        VFStaticRmD,                // VFRmD replaces frm (true for cvt)
+  output logic [2:0]                  VFRmD,                      // rounding mode of vfcvt.rtz and vfncvt.rod
+  output logic                        VFMoveD, VFMergeD,          // instr is vfmv/vfmerge, vfmerge
+  output logic                        VScalarMoveD,               // element 0 only
+  output logic                        VReductionD,                // instr is a reduction op
+  output logic [2:0]                  Vs2EEWD, Vs1EEWD,           // log2(EEW) of Vs2/Vs1, 000 = 1b (mask)
   output logic [1:0]                  VMulSelectD,                // vmul result: 00 vmul, 01 vmulh, 10 vwmul
   output logic [1:0]                  VMulSignD,                  // vmul signedness: {vs1 signed, vs2 signed}
   output logic                        IllegalVPUInstrD,
@@ -98,11 +108,10 @@ module vcontroller import cvw::*;  #(parameter cvw_t P) (
   logic [2:0]  VEUTypeD;                  // type of EU an instruction needs (INT, FP, LSU)
   logic [4:0]  VOpClassD;                 // execution block requirement for EU
   logic [6:0]  VLSModeD;                  // addressing modes for load/store
-  logic        VReductionD;               // instr is a reduction op
+  logic        FflagsCSRD;                // csr instruction reads/writes fflags/fcsr
   logic        Vs1EnD, Vs2EnD;            // vs1/vs2 field is a vector register, not scalar or imm
   logic        DirectReadD;               // vector instr requiring direct bank access (e.g. vrgather/vcompress)
   logic        DirectStallD;              // direct access stall (wait for bank drain or direct micro-op end)
-  logic [2:0]  Vs2EEWD, Vs1EEWD;          // log2(EEW) of Vs2/Vs1, 000 = 1b (mask)
 
   // Micro-ops from LMUL in vtype; fractional LMUL fits in one register
   always_comb
@@ -115,12 +124,14 @@ module vcontroller import cvw::*;  #(parameter cvw_t P) (
 
 
   vdecoder #(P) vdecoder(.clk, .reset, .VectorStallD, .VectorFlushD,
-                         .InstrD, .STATUS_VS, .VTYPED, .Vs1D, .Vs2D, .VdD, .VMD,
+                         .InstrD, .STATUS_FS, .STATUS_VS, .VTYPED, .Vs1D, .Vs2D, .VdD, .VMD,
                          .Funct6D, .Funct3D, .VWriteIntD, .VWriteFPD, .VRegWriteD,
                          .VEUTypeD, .VOpClassD, .VLSModeD, .VReductionD, .Vs1EnD, .Vs2EnD, .DirectReadD,
                          .VdEEWD, .Vs2EEWD, .Vs1EEWD, .VMaskedD, .VWriteElementsD,
                          .VALUSrcAD, .VALUSrcBD, .VALUResultSrcD, .VALUSelectD, .VSubD, .VRSubD, .VMaxD, .VLaneSelectD,
-                         .VShiftSelectD, .VMulSelectD, .VMulSignD, .IllegalVPUInstrD,
+                         .VShiftSelectD, .VMulSelectD, .VMulSignD,
+                         .VFUnitD, .VFOpCtrlD, .VFToIntD, .VFOperandOrderD, .VFStaticRmD, .VFRmD,
+                         .VFMoveD, .VFMergeD, .VScalarMoveD, .IllegalVPUInstrD,
                          .VsetD, .VsetvlD, .VsetivliD, .VTYPEImmD, .VMemRWD);
 
   // Only dispatch a vector instruction that will actually execute.  A flushed (wrong-path) or illegal instruction in
@@ -162,7 +173,11 @@ module vcontroller import cvw::*;  #(parameter cvw_t P) (
 
   assign CommitW = HeadCompleteW & ~InstrOrderQueueEmptyD & ~StallW;
 
-  assign VPUFrontEndBusyD = InstrOrderQueueFullD | MicroOpNotLastD | (VWriteIntD & ~VsetD & ~InstrOrderQueueEmptyD) | VHazardStallD | DirectStallD | EUBusyStallD; // *** add other terms here, ie if the dispatcher cannot an issue instruction and it stalls decoder stage
+  // fflags and fcsr accesses, wait for older vector fp instr to set their flags
+  assign FflagsCSRD = (InstrD[6:0] == 7'b1110011) & (InstrD[14:12] != 3'b000) & (InstrD[31:20] == 12'h001 | InstrD[31:20] == 12'h003);
+
+  assign VPUFrontEndBusyD = InstrOrderQueueFullD | MicroOpNotLastD | (VWriteIntD & ~VsetD & ~InstrOrderQueueEmptyD) | VHazardStallD | DirectStallD | EUBusyStallD |
+                            (FflagsCSRD & ~InstrOrderQueueEmptyD); // *** add other terms here, ie if the dispatcher cannot an issue instruction and it stalls decoder stage
 
 
 endmodule
