@@ -219,7 +219,7 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
                    .ControllerValidD(ControllerValidD[i]), .ExecutionUnitReadyD(ExecutionUnitReadyD[i]), .VMD, .Funct3D, .Funct6D,
                    .VdFinalD, .RegWriteD(VWriteIntD), .VRegWriteD, .VALUSrcAD, .VALUResultSrcD, .VSEWD(VTYPED[5:3]), .VALUSelectD, .VSubD, .VRSubD, .VMaxD, .VUnsignedD,
                    .VLaneSelectD, .VShiftSelectD, .VMulSelectD, .VMulSignD, .VLD(VLD[$clog2(P.VLEN):0]),
-                   .VRD1D(EUVRD1D[i]), .VRD2D(EUVRD2D[i]), .VRD3D(EUVRD3D[i]), .v0D, .R1D, .VIEUResultToScalarW(VIEUResultToScalarW[i]),
+                   .VRD1D(EUVRD1D[i]), .VRD2D(EUVRD2D[i]), .VRD3D(EUVRD3D[i]), .v0D, .MicroOpIndexD, .R1D, .VIEUResultToScalarW(VIEUResultToScalarW[i]),
                    .VIEUResultW(VIEUResultW[i]), .VIEURegWriteW(VIEURegWriteW[i]), .VIEUVRegWriteW(VIEUVRegWriteW[i]), .VIEUByteMaskW(VIEUByteMaskW[i]),
                    .VIEUBeatValidW(VIEUBeatValidW[i]), .VIEUBeatW(VIEUBeatW[i]), .VIEUVdFinalW(VIEUVdFinalW[i]));
   end
