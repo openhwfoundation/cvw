@@ -55,7 +55,7 @@ module lmulsequencer
   logic [4:0]  Vs1P1QD, Vs2P1QD, VdP1QD;
   logic [3:0]  lmulCntrD, lmulCntrP1;
   logic        lmulCntrDone, lmulCntrLoad;
-  logic        lmulCntrFirstCaptureD;
+  logic        IncrRegsD;            // micro-op after the first, take incremented register numbers
 
   typedef enum logic {STATE_BEGIN, STATE_INCR} statetype;
   statetype CurrState, NextState;
@@ -64,21 +64,21 @@ module lmulsequencer
 
   assign VectorStartD  = VectorD & ~(CurrState == STATE_BEGIN & VHazardD);
   assign VHazardStallD = VectorD &  (CurrState == STATE_BEGIN & VHazardD);
-  assign lmulCntrFirstCaptureD = lmulCntrD > 1;
+  assign IncrRegsD = lmulCntrD > 1;
   assign MicroOpIndexD = 3'(lmulCntrD - 4'd1);
 
   assign Vs1P1D = Vs1FinalD + 5'b00001;
   flopenr #(5) Vs1IncrReg (clk, reset, IncrD, Vs1P1D, Vs1P1QD);
   // scalar or imm in the vs1/vs2 field (.vx, .vi, ...) stays the same for every micro-op
-  mux2 #(5) Vs1Mux (Vs1D, Vs1P1QD, lmulCntrFirstCaptureD & Vs1EnD, Vs1FinalD);
+  mux2 #(5) Vs1Mux (Vs1D, Vs1P1QD, IncrRegsD & Vs1EnD, Vs1FinalD);
 
   assign Vs2P1D = Vs2FinalD + 5'b00001;
   flopenr #(5) Vs2IncrReg (clk, reset, IncrD, Vs2P1D, Vs2P1QD);
-  mux2 #(5) Vs2Mux (Vs2D, Vs2P1QD, lmulCntrFirstCaptureD & Vs2EnD, Vs2FinalD);
+  mux2 #(5) Vs2Mux (Vs2D, Vs2P1QD, IncrRegsD & Vs2EnD, Vs2FinalD);
 
   assign VdP1D = VdFinalD + 5'b00001;
   flopenr #(5) VdIncrReg  (clk, reset, IncrD, VdP1D,  VdP1QD);
-  mux2 #(5) VdMux (VdD, VdP1QD, lmulCntrFirstCaptureD, VdFinalD);
+  mux2 #(5) VdMux (VdD, VdP1QD, IncrRegsD, VdFinalD);
 
 
   flopenl #(4) counter (clk, lmulCntrLoad | reset, IncrD, lmulCntrP1, 4'b0001, lmulCntrD);

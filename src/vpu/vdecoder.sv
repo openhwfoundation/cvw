@@ -52,6 +52,7 @@ module vdecoder import cvw::*;  #(parameter cvw_t P) (
   output logic        VReductionD,              // instr is a reduction op
   output logic        Vs1EnD, Vs2EnD,           // vs1/vs2 field is a vector register, not scalar or imm
   output logic        DirectReadD,              // vector instr requiring direct bank access (e.g. vrgather/vcompress)
+  output logic        PinD,                     // every micro-op of the instr runs on the same EU
   output logic [2:0]  VdEEWD, Vs2EEWD, Vs1EEWD, // log2(EEW) of Vd/Vs2/Vs1: 000 1b (mask), 011 8b ... 110 64b
   output logic        VMaskedD,                 // v0 masks the vd write (vm=0 and v0 is not an operand)
   output logic [1:0]  VWriteElementsD,          // vd elements written: 00 below vl, 01 element 0, 10 mask result, 11 whole register
@@ -618,6 +619,11 @@ module vdecoder import cvw::*;  #(parameter cvw_t P) (
   assign VScalarMoveD = (OPMVXD | OPFVFD) & (Funct6D == 6'b010000) | VUnaryWriteIntD | VUnaryWriteFPD;
   assign VWholeRegD   = OPIVID & (Funct6D == 6'b100111) | VLSModeD[6];
   assign DirectReadD  = (VOpClassD == VOPCLASS_GATHER) | (VOpClassD == VOPCLASS_COMPRESS);
+  // micro-ops that needs EU pinning across register group
+  // reductions, mask results (one vd for the group), slides (elements cross registers), gather/compress, mask ops
+  // *** narrowing is pinned whole for now, might not need pin depending on micro-op design, will think about it more
+  assign PinD         = VReductionD | (VdEEWD == 3'b000) | DirectReadD | (VOpClassD == VOPCLASS_NARROW) |
+                        (VOpClassD == VOPCLASS_SLIDE) | (VOpClassD == VOPCLASS_MASK);
   assign VdNoOverlapD = (VOpClassD == VOPCLASS_GATHER) | (VOpClassD == VOPCLASS_COMPRESS) |
                         (VOpClassD == VOPCLASS_MASK) | (VOpClassD == VOPCLASS_SLIDE) & ~Funct6D[0];   // slideups
 

@@ -102,6 +102,7 @@ module vcontroller import cvw::*;  #(parameter cvw_t P) (
   logic        VReductionD;               // instr is a reduction op
   logic        Vs1EnD, Vs2EnD;            // vs1/vs2 field is a vector register, not scalar or imm
   logic        DirectReadD;               // vector instr requiring direct bank access (e.g. vrgather/vcompress)
+  logic        PinD;                      // every micro-op of the instr runs on the same EU
   logic        DirectStallD;              // direct access stall (wait for bank drain or direct micro-op end)
   logic [2:0]  Vs2EEWD, Vs1EEWD;          // log2(EEW) of Vs2/Vs1, 000 = 1b (mask)
 
@@ -118,7 +119,7 @@ module vcontroller import cvw::*;  #(parameter cvw_t P) (
   vdecoder #(P) vdecoder(.clk, .reset, .VectorStallD, .VectorFlushD,
                          .InstrD, .STATUS_VS, .VTYPED, .Vs1D, .Vs2D, .VdD, .VMD,
                          .Funct6D, .Funct3D, .VWriteIntD, .VWriteFPD, .VRegWriteD,
-                         .VEUTypeD, .VOpClassD, .VLSModeD, .VReductionD, .Vs1EnD, .Vs2EnD, .DirectReadD,
+                         .VEUTypeD, .VOpClassD, .VLSModeD, .VReductionD, .Vs1EnD, .Vs2EnD, .DirectReadD, .PinD,
                          .VdEEWD, .Vs2EEWD, .Vs1EEWD, .VMaskedD, .VWriteElementsD,
                          .VALUSrcAD, .VALUSrcBD, .VALUResultSrcD, .VALUSelectD, .VSubD, .VRSubD, .VMaxD, .VUnsignedD, .VLaneSelectD,
                          .VShiftSelectD, .VMulSelectD, .VMulSignD, .IllegalVPUInstrD,
@@ -132,7 +133,7 @@ module vcontroller import cvw::*;  #(parameter cvw_t P) (
 
   vdispatcher #(P) vdispatcher(.clk, .reset, .VectorStallD, .VectorFlushD,
                                .VectorD(DispatchVectorD), .Vs1D, .Vs2D, .VdD, .Vs1EnD, .Vs2EnD, .VEUTypeD, .VOpClassD, .VLSModeD,
-                               .DirectReadD, .BanksDrainedD, .DirectAccessD, .DirectStallD,
+                               .DirectReadD, .BanksDrainedD, .DirectAccessD, .DirectStallD, .PinD,
                                .ControllerValidD, .ExecutionUnitReadyD,
                                .MicroVectorD, .Vs1FinalD, .Vs2FinalD, .VdFinalD, .MicroOpsD,
                                .MicroOpNotLastD, .MicroOpIndexD, .VHazardD(~InstrOrderQueueEmptyD), .VHazardStallD, .EUBusyStallD);
