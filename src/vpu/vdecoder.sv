@@ -50,7 +50,7 @@ module vdecoder import cvw::*;  #(parameter cvw_t P) (
   output logic [4:0]  VOpClassD,                // execution block requirement for EU, VOPCLASS_* below
   output logic [6:0]  VLSModeD,                 // addressing modes for load/store
   output logic        VReductionD,              // instr is a reduction op
-  output logic        Vs1EnD, Vs2EnD,           // vs1/vs2 field is a vector register, not scalar or imm
+  output logic        VdGroupD, Vs2GroupD, Vs1GroupD, // operand is a vector register group (one register per micro-op)
   output logic        DirectReadD,              // vector instr requiring direct bank access (e.g. vrgather/vcompress)
   output logic        PinD,                     // every micro-op of the instr runs on the same EU
   output logic [2:0]  VdEEWD, Vs2EEWD, Vs1EEWD, // log2(EEW) of Vd/Vs2/Vs1: 000 1b (mask), 011 8b ... 110 64b
@@ -607,10 +607,11 @@ module vdecoder import cvw::*;  #(parameter cvw_t P) (
   assign VMulSignD = (VMulOpD & (Funct6D[5:2] == 4'b1001)) ? {Funct6D[1] & Funct6D[0], Funct6D[1]} : 2'b00;
 
   // Reserved operands: element width, group size and alignment, and overlap
-  logic VdEnD;                                     // a vector register is used as an operand
-  logic VScalarMoveD;                              // vmv.s.x, vfmv.s.f, vmv.x.s, vfmv.f.s: element 0 only
-  logic VWholeRegD;                                // vmv<nr>r.v, vl<nr>r.v, vs<nr>r.v
-  logic VdNoOverlapD;                              // vd may not overlap a source, nor v0 when masked
+  logic VdEnD, Vs2EnD, Vs1EnD;                      // a vector register is used as an operand
+  logic VdSingleRegD, Vs2SingleRegD, Vs1SingleRegD; // one register regardless of LMUL
+  logic VScalarMoveD;                               // vmv.s.x, vfmv.s.f, vmv.x.s, vfmv.f.s: element 0 only
+  logic VWholeRegD;                                 // vmv<nr>r.v, vl<nr>r.v, vs<nr>r.v
+  logic VdNoOverlapD;                               // vd may not overlap a source, nor v0 when masked
 
   assign VdEnD  = VRegWriteD | (OpD == 7'b0100111);                                 // written, or store data
   assign Vs2EnD = VLoadStoreD ? MopD[0] :                                           // load/store: only the index
@@ -638,7 +639,12 @@ module vdecoder import cvw::*;  #(parameter cvw_t P) (
 
   vreserved #(P) vreserved(.SewD, .VlmulD(VTYPED[2:0]), .VdD, .Vs2D, .Vs1D, .VdEEWD, .Vs2EEWD, .Vs1EEWD,
     .VdEnD, .Vs2EnD, .Vs1EnD, .VReductionD, .VScalarMoveD, .VWholeRegD, .NfD(VLoadStoreD ? NfD : Vs1D[2:0]),
-    .VLSModeD, .VMD, .VRegWriteD, .VdNoOverlapD, .IllegalVOperandD);
+    .VLSModeD, .VMD, .VRegWriteD, .VdNoOverlapD, .VdSingleRegD, .Vs2SingleRegD, .Vs1SingleRegD, .IllegalVOperandD);
+
+  // scalar/immediate in the vs1/vs2 field and a mask/element 0 operand are the same register in every micro-op
+  assign VdGroupD  = ~VdSingleRegD;
+  assign Vs2GroupD = Vs2EnD & ~Vs2SingleRegD;
+  assign Vs1GroupD = Vs1EnD & ~Vs1SingleRegD;
 
   // load/store runs in LSU; arithmetic categories set by class above
   assign VEUTypeD = VLoadStoreD       ? VEUTYPE_MEM :

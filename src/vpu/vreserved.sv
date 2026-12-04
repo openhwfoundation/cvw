@@ -43,13 +43,13 @@ module vreserved import cvw::*;  #(parameter cvw_t P) (
   input  logic       VMD,                         // 0 = masked by v0
   input  logic       VRegWriteD,                  // vd is written; otherwise vd is store data
   input  logic       VdNoOverlapD,                // vd may not overlap a source, nor v0 when masked
+  output logic       VdSingleRegD, Vs2SingleRegD, Vs1SingleRegD,  // one register regardless of LMUL
   output logic       IllegalVOperandD
 );
 
   localparam logic [2:0] LOG_ELEN = 3'($clog2(P.ELEN));
 
   // Register group of each operand
-  logic              VdSingleRegD, Vs2SingleRegD, Vs1SingleRegD;  // one register regardless of LMUL
   logic signed [3:0] VdEMULD, Vs2EMULD, Vs1EMULD;                 // log2(EMUL) = log2(LMUL) + log2(EEW) - log2(SEW)
   logic [1:0]        VdGroupSizeD, Vs2GroupSizeD, Vs1GroupSizeD;  // log2 of the registers in the group
   logic [1:0]        WholeRegSizeD;                               // log2(nf+1), nf is 0, 1, 3 or 7
