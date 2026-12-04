@@ -35,7 +35,7 @@ module vdispatcher import cvw::*;  #(parameter cvw_t P) (
   input  logic        VectorD,                 // This instruction is a vector
   input  logic        VHazardD,                // an older vector instruction has not written back yet
   input  logic [4:0]  Vs1D, Vs2D, VdD,
-  input  logic        Vs1EnD, Vs2EnD,          // vs1/vs2 field is a vector register, not scalar or imm
+  input  logic        VdGroupD, Vs2GroupD, Vs1GroupD, // operand is a vector register group (one register per micro-op)
   input  logic [3:0]  MicroOpsD,
   // EU requirements
   input  logic [2:0]  VEUTypeD,                // type of EU an instruction needs (INT, FP, LSU)
@@ -46,6 +46,7 @@ module vdispatcher import cvw::*;  #(parameter cvw_t P) (
   input  logic        BanksDrainedD,           // no older vrf read request left in banks
   output logic        DirectAccessD,           // a direct micro-op owns the banks
   output logic        DirectStallD,            // direct access stall (wait for bank drain or direct micro-op end)
+  input  logic        PinD,                    // every micro-op of the instr runs on the same EU
   // hand shaking controls
   output logic [P.VPU_EU-1:0] ControllerValidD,
   input  logic [P.VPU_EU-1:0] ExecutionUnitReadyD,
@@ -63,7 +64,8 @@ module vdispatcher import cvw::*;  #(parameter cvw_t P) (
   logic        DirectDispatchD;         // a direct micro-op is dispatched
   logic        DirectEUReadyD;          // EU running the direct micro-op is ready again
   logic        DirectAccessNextD;
-  logic [P.VPU_EU-1:0] DirectEUD;       // EU running the direct micro-op
+  logic        PinnedD;                 // micro-op (not first) of a pinned instr, should work on the same EU as the first
+  logic [P.VPU_EU-1:0] LastEUD;         // EU running the latest micro-op
 
   //input  logic        SelectedControllerValidD,
 
@@ -87,9 +89,12 @@ module vdispatcher import cvw::*;  #(parameter cvw_t P) (
   logic                AnyExecutionUnitReadyD;
   genvar               i;
 
+  // micro-ops of one instr dispatch consecutively, so the EU of the latest micro-op is the EU of the earlier ones
+  assign PinnedD = PinD & (MicroOpIndexD != 3'd0);
+
   for (i = 0; i < P.VPU_EU; i++) begin : eligibility
     assign EligibleD[i] = |(VEUTypeD & VEU_TYPES[i]) & VEU_CLASSES[i][VOpClassD] &
-                          ((VLSModeD & ~VEU_MODES[i]) == 7'b0);
+                          ((VLSModeD & ~VEU_MODES[i]) == 7'b0) & (~PinnedD | LastEUD[i]);
   end
 
   // Selection mechanism is currently priority encoder.  Should be round robin. *** fix me later.
@@ -103,14 +108,15 @@ module vdispatcher import cvw::*;  #(parameter cvw_t P) (
   assign DirectStallD   = VectorD & (DirectAccessD | (DirectReadD & ~BanksDrainedD));
   assign DispatchStallD = VectorStallD | DirectStallD;
 
-  assign DirectDispatchD = DirectReadD & |ControllerValidD;
-  flopenr #(P.VPU_EU) DirectEUReg(clk, reset, DirectDispatchD, SelectedD, DirectEUD);
-  assign DirectEUReadyD    = |(DirectEUD & ExecutionUnitReadyD);
+  // no micro-op dispatches during a direct access, so the latest EU is the one running the direct micro-op
+  flopenr #(P.VPU_EU) LastEUReg(clk, reset, |ControllerValidD, SelectedD, LastEUD);
+  assign DirectDispatchD   = DirectReadD & |ControllerValidD;
+  assign DirectEUReadyD    = |(LastEUD & ExecutionUnitReadyD);
   assign DirectAccessNextD = DirectDispatchD | (DirectAccessD & ~DirectEUReadyD);
   flopr #(1) DirectAccessReg(clk, reset, DirectAccessNextD, DirectAccessD);
 
   lmulsequencer lmulsequencer(.clk, .reset, .VectorStallD(DispatchStallD), .VectorFlushD,
-                                   .VectorD, .Vs1D, .Vs2D, .VdD, .Vs1EnD, .Vs2EnD, .MicroOpsD,
+                                   .VectorD, .Vs1D, .Vs2D, .VdD, .VdGroupD, .Vs2GroupD, .Vs1GroupD, .MicroOpsD,
                                    .AnyExecutionUnitReadyD, .Vs1FinalD, .Vs2FinalD, .VdFinalD,
                               .MicroVectorD, .MicroOpNotLastD, .MicroOpIndexD, .VHazardD, .VHazardStallD, .EUBusyStallD);
 

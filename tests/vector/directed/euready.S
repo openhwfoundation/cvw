@@ -1,7 +1,8 @@
 // euready.S
-// Micro-ops of an LMUL > 1 group must dispatch only when an EU takes them. vslidedown runs one extra beat, so at
-// LMUL 4 the third micro-op reaches Decode while both integer EUs are busy. Also runs vl = 0, which must not hang
-// or write. Self-checking: tohost = 1 pass, (check << 1) | 1 fail.
+// Micro-ops of an LMUL > 1 group must dispatch only when an EU takes them. vslidedown is pinned to one EU and runs
+// one extra beat, so each later micro-op reaches Decode while that EU is busy and the other is free. The vadd that
+// follows is not pinned and alternates EUs. Also runs vl = 0, which must not hang or write.
+// Self-checking: tohost = 1 pass, (check << 1) | 1 fail.
 //
 // SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 
