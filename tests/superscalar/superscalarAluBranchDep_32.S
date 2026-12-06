@@ -1,17 +1,17 @@
 ///////////////////////////////////////////
-// superscalarFuseAluBr_32.S
+// superscalarAluBranchDep_32.S
 //
-// Purpose: Self-checking RV32 test for ALU op + branch macro-op fusion (issue.sv): a branch that compares
-//          slot 0's result is fused with it, and slot 1's comparator takes that result straight from slot
-//          0's ALU in the same cycle (datapath.sv).  Each case runs a fused pair over a table of operand
-//          values chosen for the edges -- signed overflow, unsigned wrap to 0, negatives, equal values --
-//          and checks it against a reference: the same two instructions with a nop between them, which
-//          keeps them from fusing.  The branch direction and the ALU result must both agree.  Covered:
+// Purpose: Self-checking RV32 test for a slot 1 branch that depends on slot 0's ALU result.  The pair
+//          issues together through the late ALU, which resolves the branch in Memory (issue.sv).  Each
+//          case runs a dependent pair over a table of operand values chosen for the edges -- signed
+//          overflow, unsigned wrap to 0, negatives, equal values -- and checks it against a reference:
+//          the same two instructions with a nop between them, which keeps them from pairing.  The
+//          branch direction and the ALU result must both agree.  Covered:
 //            - add, sub, xor, and, or, slli, slt, addi, andi, li, lui in slot 0
 //            - beq, bne, blt, bge, bltu, bgeu, with slot 0's result as rs1, as rs2, as both, and against x0
 //            - compressed c.mv, c.addi, c.andi, c.li with c.beqz/c.bnez
-//          Each fused pair starts a bundle at an 8-byte-aligned jump target.  The simulation's "fusion:"
-//          line reports how many pairs fused.  A failing check stores (index << 1) | 1 to tohost.
+//          Each dependent pair starts a bundle at an 8-byte-aligned jump target.  A failing check
+//          stores (index << 1) | 1 to tohost.
 //
 // A component of the CORE-V-WALLY configurable RISC-V project.
 // https://github.com/openhwfoundation/cvw
@@ -61,7 +61,7 @@ fail:
 
 // One case: "op t0, srcs" in slot 0 and "br" on t0 in slot 1, run over every row {a1, a2, a3} of vec.
 //   ord 0: br t0, a3     ord 1: br a3, t0     ord 2: br t0, t0     ord 3: br t0, zero
-// t2 = 1 if the fused branch was taken, t3 = 1 if the reference branch was.
+// t2 = 1 if the paired branch was taken, t3 = 1 if the reference branch was.
 .macro FB index, op, srcs, br, ord
     la   s0, vec
     li   s2, NVEC
@@ -72,7 +72,7 @@ fail:
     li   t3, 0
     j    3f
     .align 3
-3:  \op  t0, \srcs                  // slot 0 \  fused
+3:  \op  t0, \srcs                  // slot 0 \  paired
   .if \ord == 0                     // slot 1 /
     \br  t0, a3, 2f
   .elseif \ord == 1
@@ -104,7 +104,7 @@ fail:
     bnez s2, 7b                     // 7, not 1: FAILIF defines its own 1
 .endm
 
-// The compressed form: slot 0 and the branch are 16-bit, on a0 (fused) and a4 (reference), both in x8-x15.
+// The compressed form: slot 0 and the branch are 16-bit, on a0 (paired) and a4 (reference), both in x8-x15.
 // a0 and a4 start as a1, for the forms that read their own rd (c.addi, c.andi).
 .macro FBC index, op, srcs0, srcs4, br
     la   s0, vec
@@ -116,7 +116,7 @@ fail:
     li   t3, 0
     j    3f
     .align 3
-3:  \op  a0, \srcs0                 // slot 0 \  fused
+3:  \op  a0, \srcs0                 // slot 0 \  paired
     \br  a0, 2f                     // slot 1 /
     c.nop
     c.j  4f
