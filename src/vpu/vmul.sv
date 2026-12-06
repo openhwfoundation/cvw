@@ -34,6 +34,8 @@ module vmul import cvw::*; #(parameter cvw_t P)
   // Each element is split into 8-, 16- and 32-bit chunks multiplied by vmulblocks.  Only the top chunk of an
   // element carries its sign, so a chunk is signed when it is the top of its element at the current SEW and
   // the instruction treats that operand as signed.
+  // *** potential restructuring: build the multiplier recursively using a SEW-wide multiplier block made of four
+  // SEW/2 submultipliers down to 8 bits, instead of the list of vmulblocks and adder tree below
 
   // Top byte of each element at the current SEW
   logic [7:0] TopByte;                    // byte i of an operand is the top byte of its element
@@ -184,6 +186,8 @@ module vmul import cvw::*; #(parameter cvw_t P)
   assign Sig_32_40E = ASByte[7] | BSByte[3];
 
   // Pipeline registers
+  // *** potential optimization (see PR #2158, scalar multiply moved to Memory): register SrcA and SrcB (128 bits)
+  // instead of the ~2k partial-product bits below, and do the whole multiply in Memory
   flopenrc #(1024) PP8Reg(clk, reset, FlushM, ~StallM,
     {PP_8_00E, PP_8_01E, PP_8_10E, PP_8_11E, PP_8_22E, PP_8_23E, PP_8_32E, PP_8_33E, PP_8_44E, PP_8_45E,
      PP_8_54E, PP_8_55E, PP_8_66E, PP_8_67E, PP_8_76E, PP_8_77E},

@@ -33,6 +33,8 @@
 //
 // A read request enters bank 0 and moves one bank per cycle, so bank i handles the request issued i cycles ago
 // and a register streams out one beat per cycle.
+// The request carries the EU that took the micro-op, and each EU gets the beat from the bank holding its request.
+// An EU takes a new micro-op only after the last beat of its previous one leaves the banks, so one bank matches.
 // One micro-op issues per cycle, so two requests should not collide in the same bank.
 // Commit writes the whole register to all banks.
 //
@@ -49,6 +51,7 @@ module vregfile import cvw::*; #(parameter cvw_t P) (
   input  logic [4:0]                      Vs1D, Vs2D, VdD,               // registers to read
   input  logic                            OldVdD,                        // vd read fills the micro-op's sVRF entry
   input  logic [P.VPU_QUEUEDEPTH-1:0]     OrderD,                        // order tag of the micro-op
+  input  logic [P.VPU_EU-1:0]             EUD,                           // EU that takes the micro-op
   // direct read for vrgather / vcompress
   input  logic                            DirectAccessD,                 // every bank reads the direct registers
   input  logic [4:0]                      DirectVs1D, DirectVs2D,
@@ -57,6 +60,10 @@ module vregfile import cvw::*; #(parameter cvw_t P) (
   output logic [P.VPU_BLEN-1:0]           VRD1 [P.VPU_BANKS-1:0],
   output logic [P.VPU_BLEN-1:0]           VRD2 [P.VPU_BANKS-1:0],
   output logic [P.VPU_BLEN-1:0]           VRD3 [P.VPU_BANKS-1:0],        // vd, also the old vd beat to the sVRF
+  // beat of each EU's own request
+  output logic [P.VPU_BLEN-1:0]           EUVRD1 [P.VPU_EU-1:0],
+  output logic [P.VPU_BLEN-1:0]           EUVRD2 [P.VPU_EU-1:0],
+  output logic [P.VPU_BLEN-1:0]           EUVRD3 [P.VPU_EU-1:0],
   output logic [P.VPU_BANKS-1:0]          OldVdValid,                    // VRD3 of this bank fills an sVRF entry
   output logic [P.VPU_QUEUEDEPTH-1:0]     OldVdOrder [P.VPU_BANKS-1:0],
   output logic [P.VLEN-1:0]               V0,                            // mask, on its own port
@@ -68,16 +75,17 @@ module vregfile import cvw::*; #(parameter cvw_t P) (
 );
 
   localparam BYTES   = P.VPU_BLEN/8;
-  localparam REQBITS = 16 + P.VPU_QUEUEDEPTH;
+  localparam REQBITS = 16 + P.VPU_QUEUEDEPTH + P.VPU_EU;
 
-  logic [REQBITS-1:0] Request [P.VPU_BANKS-1:0];  // {vs1, vs2, vd, old vd, order} at each bank
+  logic [REQBITS-1:0]  Request [P.VPU_BANKS-1:0];  // {vs1, vs2, vd, old vd, order, EU} at each bank
+  logic [P.VPU_EU-1:0] RequestEU [P.VPU_BANKS-1:0]; // EU of the request at each bank
 
-  genvar bank;
+  genvar bank, eu;
 
-  assign Request[0] = {Vs1D, Vs2D, VdD, OldVdD, OrderD};
+  assign Request[0] = {Vs1D, Vs2D, VdD, OldVdD, OrderD, EUD};
 
   // every dispatched micro-op fills old vd so OldVdValid can also act as request valid
-  assign BanksDrainedD = ~|(OldVdValid >> 1);
+  assign BanksDrainedD = ~|(OldVdValid[P.VPU_BANKS-1:1]);
 
   for (bank = 0; bank < P.VPU_BANKS; bank++) begin : banks
     logic [P.VPU_BLEN-1:0]      Regs [31:0];
@@ -88,7 +96,7 @@ module vregfile import cvw::*; #(parameter cvw_t P) (
     // request moves to the next bank one cycle later
     if (bank > 0) flopenr #(REQBITS) requestreg(clk, reset, ~VectorStallE, Request[bank-1], Request[bank]);
 
-    assign {StreamVs1, StreamVs2, Vd, OldVdValid[bank], OldVdOrder[bank]} = Request[bank];
+    assign {StreamVs1, StreamVs2, Vd, OldVdValid[bank], OldVdOrder[bank], RequestEU[bank]} = Request[bank];
     mux2 #(5) vs1mux(StreamVs1, DirectVs1D, DirectAccessD, Vs1);
     mux2 #(5) vs2mux(StreamVs2, DirectVs2D, DirectAccessD, Vs2);
 
@@ -105,6 +113,18 @@ module vregfile import cvw::*; #(parameter cvw_t P) (
       else if (VRegWriteW)
         for (int b = 0; b < BYTES; b++)
           if (ByteMaskBankW[b]) Regs[VdW][b*8 +: 8] <= DataBankW[b*8 +: 8];
+  end
+
+  for (eu = 0; eu < P.VPU_EU; eu++) begin : eubeat
+    logic [P.VPU_BLEN-1:0] Match1 [P.VPU_BANKS-1:0], Match2 [P.VPU_BANKS-1:0], Match3 [P.VPU_BANKS-1:0];
+    for (bank = 0; bank < P.VPU_BANKS; bank++) begin : match
+      assign Match1[bank] = VRD1[bank] & {P.VPU_BLEN{RequestEU[bank][eu]}};
+      assign Match2[bank] = VRD2[bank] & {P.VPU_BLEN{RequestEU[bank][eu]}};
+      assign Match3[bank] = VRD3[bank] & {P.VPU_BLEN{RequestEU[bank][eu]}};
+    end
+    or_rows #(P.VPU_BANKS, P.VPU_BLEN) or1(Match1, EUVRD1[eu]);
+    or_rows #(P.VPU_BANKS, P.VPU_BLEN) or2(Match2, EUVRD2[eu]);
+    or_rows #(P.VPU_BANKS, P.VPU_BLEN) or3(Match3, EUVRD3[eu]);
   end
 
 endmodule

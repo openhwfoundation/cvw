@@ -58,16 +58,17 @@ module vieu import cvw::*;  #(parameter cvw_t P)
   input logic [2:0]                   VALUSelectD,
   input logic                         VSubD,
   input logic                         VRSubD,
+  input logic                         VMaxD,
+  input logic                         VUnsignedD,
   input logic [2:0]                   VLaneSelectD,                   // vlane result: 00 valu, 01 vmul, 10 move, 11 shift
   input logic [1:0]                   VShiftSelectD,                  // vlane shift: 00 sll, 10 srl, 11 sra
   input logic [1:0]                   VMulSelectD,                    // vmul result: 00 vmul, 01 vmulh, 10 vwmul
   input logic [1:0]                   VMulSignD,                      // vmul signedness: {vs1 signed, vs2 signed}
   input logic [$clog2(P.VLEN):0]      VLD,
-   // datapath from VRF banks, bank i holds beat i of reg read i cycles after dispatch
+   // datapath from the VRF: the beat of this EU's request, one per cycle
   // *** banks are shared by int and float EUs and vieu should take one bank per beat while VPU_BLEN = VPU_INT_BLEN
-  input logic [P.VPU_BLEN-1:0]        VRD1D [P.VPU_BANKS-1:0],
-  input logic [P.VPU_BLEN-1:0]        VRD2D [P.VPU_BANKS-1:0],
-  input logic [P.VPU_BLEN-1:0]        VRD3D [P.VPU_BANKS-1:0],        // vd as an operand (vmacc, vslideup)
+  input logic [P.VPU_BLEN-1:0]        VRD1D, VRD2D,
+  input logic [P.VPU_BLEN-1:0]        VRD3D,                          // vd as an operand (vmacc, vslideup)
   input logic [P.VLEN-1:0]            v0D,                            // v0 as an operand (vmerge, vadc), whole register
    //
   // from/to the scalar core
@@ -84,10 +85,10 @@ module vieu import cvw::*;  #(parameter cvw_t P)
   // might have to bring back notconsummedW and the localStall back when later making svrf entries less than EU number
 
   localparam BEATBITLEN = $clog2((P.VLEN/P.ELEN) + 1);
-  localparam BEATSELBITS = (P.VPU_INT_MAX_BEATS > 1) ? $clog2(P.VPU_INT_MAX_BEATS) : 1;  // selects a beat of the register
   //localparam VLBITLEN = $clog2(P.VLEN);
   localparam XLENTOINTLANES = P.VPU_INT_BLEN / P.XLEN;
 
+  logic       VME;
   logic [5:0] Funct6E;
   logic [2:0] Funct3E;
   logic       RegWriteE;
@@ -98,6 +99,8 @@ module vieu import cvw::*;  #(parameter cvw_t P)
   logic [2:0] VALUSelectE;
   logic       VSubE;
   logic       VRSubE;
+  logic       VMaxE;
+  logic       VUnsignedE;
   logic [2:0] VLaneSelectE;
   logic [1:0] VShiftSelectE;
   logic [1:0] VMulSelectE;
@@ -120,12 +123,14 @@ module vieu import cvw::*;  #(parameter cvw_t P)
   logic [P.VPU_QUEUEDEPTH-1:0] ExecutionUnitOrderE, ExecutionUnitOrderM;
 
   logic [P.XLEN-1:0]         R1E;                 // scalar rs1 captured with the micro-op
-  logic [BEATSELBITS-1:0]    ReadBankD;           // bank holding the beat Execute computes next
   logic [P.VPU_INT_BLEN-1:0] VRD1E, VRD2E, VRD3E; // operand beat in Execute
-  logic [P.VLEN-1:0]         v0E;                 // v0 read once per micro-op
+  logic [P.VLEN-1:0]         v0E;                 // v0 from the first element of the current beat
+  logic [P.VLEN-1:0]         V0NextE;             // v0 from the first element of the next beat
+  logic [P.VLEN-1:0]         V0LoadD;             // v0 of a new micro-op, or v0E shifted to the next beat
   logic                      BeatValidE, BeatValidM;
 
   logic [P.VPU_INT_BLEN-1:0] VImmE;
+  logic [8*P.VPU_INT_LANES-1:0] LaneV0E;          // v0 bits of each lane's elements, 8 per lane
 
   logic [P.VPU_INT_BLEN-1:0] VSrcAE, VSrcBE, VSrcCE;
   logic [P.VPU_INT_BLEN-1:0] VALUResultE, VALUResultM;
@@ -155,36 +160,61 @@ module vieu import cvw::*;  #(parameter cvw_t P)
 
   flopenrc #(P.XLEN) R1EReg  (clk, reset, VectorFlushE, ~VectorStallE & CaptureD, R1D,   R1E);
   flopenrc #($clog2(P.VLEN)+1) VEReg(clk, reset, VectorFlushE, ~VectorStallE & CaptureD, VLD, VLE);
-  // *** select the mask bits of the beat for vmerge / vadc / vmadc
-  flopenrc #(P.VLEN) v0EReg  (clk, reset, VectorFlushE, ~VectorStallE & CaptureD, v0D,   v0E);
+
+  // v0 is vector register 0, which holds the mask, with bit i being the mask bit of element i, one bit per element at any
+  // SEW.  Most instructions use it only to decide which elements to write.
+  // vmerge (and vadc, vmadc, vsbc, vmsbc) instead use it as an operand that changes the result of every element.
+  // vmerge picks vs1 or vs2, so the lanes need the mask bits of their own elements here in Execute.
+  // v0 is loaded with the micro-op and shifts right by one beat of elements (BLEN/SEW bits) after each beat,
+  // so the mask bit of the current beat's first element is always v0E[0] (vmerge, vadc, vmadc, vsbc, vmsbc)
+  // *** currently supports LMUL = 1 only
+  always_comb
+    case (VSEWE)
+      3'b000:  V0NextE = v0E >> (P.VPU_INT_BLEN/8);
+      3'b001:  V0NextE = v0E >> (P.VPU_INT_BLEN/16);
+      3'b010:  V0NextE = v0E >> (P.VPU_INT_BLEN/32);
+      default: V0NextE = v0E >> (P.VPU_INT_BLEN/64);   // 64 (1xx is reserved)
+    endcase
+  mux2 #(P.VLEN) v0mux(V0NextE, v0D, CaptureD, V0LoadD);
+  flopenrc #(P.VLEN) v0EReg  (clk, reset, VectorFlushE, ~VectorStallE & (CaptureD | BeatValidE), V0LoadD, v0E);
 
   // take one beat per cycle from the stream
   // not cleared by flush
   // stream holds while Execute stalls
-  assign ReadBankD = CaptureD ? '0 : BeatD[BEATSELBITS-1:0];
-  flopenr #(P.VPU_INT_BLEN) VRD1EReg(clk, reset, ~VectorStallE, VRD1D[ReadBankD], VRD1E);
-  flopenr #(P.VPU_INT_BLEN) VRD2EReg(clk, reset, ~VectorStallE, VRD2D[ReadBankD], VRD2E);
-  flopenr #(P.VPU_INT_BLEN) VRD3EReg(clk, reset, ~VectorStallE, VRD3D[ReadBankD], VRD3E);
+  flopenr #(P.VPU_INT_BLEN) VRD1EReg(clk, reset, ~VectorStallE, VRD1D, VRD1E);
+  flopenr #(P.VPU_INT_BLEN) VRD2EReg(clk, reset, ~VectorStallE, VRD2D, VRD2E);
+  flopenr #(P.VPU_INT_BLEN) VRD3EReg(clk, reset, ~VectorStallE, VRD3D, VRD3E);
 
   // unlike the integer controller and datapath, the controller must be pipelined inside the vieu, because the
   // controll is routed to different EUs.
 
-  flopenrc #(36+P.VPU_QUEUEDEPTH) contrlregE
+  flopenrc #(39+P.VPU_QUEUEDEPTH) contrlregE
     (clk, reset, VectorFlushE, ~VectorStallE & CaptureD,
-     {ExecutionUnitOrderD, VdFinalD, Funct6D, Funct3D, RegWriteD, VRegWriteD, VALUSrcAD, VALUResultSrcD,
-      VSEWD, VALUSelectD, VSubD, VRSubD, VLaneSelectD, VShiftSelectD, VMulSelectD, VMulSignD},
-     {ExecutionUnitOrderE, VdFinalE, Funct6E, Funct3E, RegWriteE, VRegWriteE, VALUSrcAE, VALUResultSrcE,
-      VSEWE, VALUSelectE, VSubE, VRSubE, VLaneSelectE, VShiftSelectE, VMulSelectE, VMulSignE});
+     {VMD, ExecutionUnitOrderD, VdFinalD, Funct6D, Funct3D, RegWriteD, VRegWriteD, VALUSrcAD, VALUResultSrcD,
+      VSEWD, VALUSelectD, VSubD, VRSubD, VMaxD, VUnsignedD, VLaneSelectD, VShiftSelectD, VMulSelectD, VMulSignD},
+     {VME, ExecutionUnitOrderE, VdFinalE, Funct6E, Funct3E, RegWriteE, VRegWriteE, VALUSrcAE, VALUResultSrcE,
+      VSEWE, VALUSelectE, VSubE, VRSubE, VMaxE, VUnsignedE, VLaneSelectE, VShiftSelectE, VMulSelectE, VMulSignE});
 
   flopenrc #(P.XLEN) pcereg(clk, reset, VectorFlushE, ~VectorStallE & CaptureD, PCD, PCE);
   flopenrc #(32) instrereg(clk, reset, VectorFlushE, ~VectorStallE & CaptureD, InstrD, InstrE);
 
   mux3 #(P.VPU_INT_BLEN) vscramux(VRD1E, VImmE, {XLENTOINTLANES{R1E}}, VALUSrcAE, VSrcAE);
 
+  genvar l;
+  for (l = 0; l < P.VPU_INT_LANES; l++) begin : lanev0
+    always_comb
+      case (VSEWE)
+        3'b000:  LaneV0E[8*l +: 8] = v0E[8*l +: 8];
+        3'b001:  LaneV0E[8*l +: 8] = {4'b0, v0E[4*l +: 4]};
+        3'b010:  LaneV0E[8*l +: 8] = {6'b0, v0E[2*l +: 2]};
+        default: LaneV0E[8*l +: 8] = {7'b0, v0E[l]};      // 64 (1xx is reserved)
+      endcase
+  end
+
   assign VSrcBE = VRD2E;
   assign VSrcCE = VRD3E; // *** to the lanes for vmacc
 
-  vlane #(P) vlane[P.VPU_INT_LANES-1:0] (.clk, .reset, .StallM, .FlushM(VectorFlushM), .SrcA(VSrcAE), .SrcB(VSrcBE), .VSEWE, .VALUSelectE, .VSubE, .VRSubE,
+  vlane #(P) vlane[P.VPU_INT_LANES-1:0] (.clk, .reset, .StallM, .FlushM(VectorFlushM), .SrcA(VSrcAE), .SrcB(VSrcBE), .V0E(LaneV0E), .VME, .VSEWE, .VALUSelectE, .VSubE, .VRSubE, .VMaxE, .VUnsignedE,
                                          .VLaneSelectE(VLaneSelectE[1:0]), .VShiftSelectE, .VMulSelectE, .VMulSignE, .LaneResultE(VALUResultE), .ProductM(VProductM));
   vslide #(P) vslide(.clk, .reset, .NextBeat(BeatValidE & ~VectorStallE), .VSrcB(VSrcBE), .SrcA(R1E), .Imm(InstrE[19:15]), .Funct3(Funct3E), .Down(Funct6E[0]),
                                           .SEW(VSEWE[1:0]), .Vl(VLE), .Beat(BeatE), .VSlideResult(VSlideResultE), .VSlideBeat(VSlideBeatE), .VSlideByteMask(VSlideByteMaskE));
