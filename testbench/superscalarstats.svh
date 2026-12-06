@@ -288,14 +288,14 @@
         // The divider acts as soon as it starts, so a slot 1 divide must never share Execute with a
         // slot 0 branch that resolves taken: the divide would run for an instruction that is then
         // squashed.  issue.sv refuses that pair; this catches anyone relaxing the rule.
-        if (dut.core.ieusuper.ieu.Slot1MduE & dut.core.ieusuper.ieu.Slot1IntDivE & dut.core.Slot0PCSrcE) begin
+        if (dut.core.ieusuper.ieu.Slot1MduE & dut.core.ieusuper.ieu.Slot1IntDivE & dut.core.PCSrcE) begin
           Slot1KilledDiv <= Slot1KilledDiv + 1;
           $error("slot 1 divide in Execute beside a taken slot 0 branch");
         end
         if (dut.core.ieusuper.ieu.BundleStoreStallD & ~dut.core.StallE)  BundleStore <= BundleStore + 1;
         if (dut.core.Slot1ReplayM & ~dut.core.StallM & dut.core.ieusuper.ieu.Slot1MemRWM[1]) Replay1Ld <= Replay1Ld + 1;
         if (dut.core.Slot1ReplayM & ~dut.core.StallM & dut.core.ieusuper.ieu.Slot1MemRWM[0]) Replay1St <= Replay1St + 1;
-        if (dut.core.Slot0PCSrcE & (|dut.core.ieusuper.ieu.Slot1MemRWE) & ~dut.core.StallE)   BrWithMem1 <= BrWithMem1 + 1;
+        if (dut.core.PCSrcE & (|dut.core.ieusuper.ieu.Slot1MemRWE) & ~dut.core.StallE)   BrWithMem1 <= BrWithMem1 + 1;
         // A replayed slot 1 store must never reach memory: it is refetched and traps, so the handler has to
         // find state unmodified.  A replay withholds FlushW so slot 0 can commit.  A TLB fault cancels the
         // write through LSUFlushW (SelfFaultM in lsu.sv).  A walker-reported fault never presents the store,
