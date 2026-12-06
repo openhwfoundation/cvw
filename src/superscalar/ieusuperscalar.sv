@@ -77,6 +77,8 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
   output logic              Slot0JumpD, Slot0JumpE,
   output logic              Slot1BranchD, Slot1BranchE,               // Slot 1 is a conditional branch (Slot1BranchD before the issue decision)
   output logic              Slot1JumpD, Slot1JumpE,                   // ... or a jal
+  output logic              Slot1BranchM, Slot1JumpM,                 // Slot 1's branch / jal in Memory, for the HPM branch and jump counters
+  output logic              Slot0BranchM, Slot0JumpM,                 // Slot 0's branch / jump in Memory; the bundle class bit cannot separate the two slots
   output logic              Slot1PCSrcE,                          // ... that resolved taken (always, for a jal)
   output logic [P.XLEN-1:0] Slot1IEUAdrE,                         // ... to this target
   input  logic [P.XLEN-1:0] Slot1PCLinkE,                         // Slot 1's link address, written by a slot 1 jal
@@ -333,6 +335,9 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
     // Slot 1's illegal-instruction bit, carried to Memory for its replay, with c1's own flushes and stalls.
     flopenrc #(1) Slot1IllegalEReg(clk, reset, FlushE | ~Slot1IssueD | FuseD, ~StallE, Slot1IllegalBaseInstrD, Slot1IllegalBaseInstrE);
     flopenrc #(1) Slot1IllegalMReg(clk, reset, FlushM | Slot0PCSrcE, ~StallM, Slot1IllegalBaseInstrE, Slot1IllegalBaseInstrRawM);
+    // Slot 1's branch and jal flags follow it into Memory so the HPM counters can count it there.
+    flopenrc #(2) Slot1ClassMReg(clk, reset, FlushM, ~StallM, {Slot1BranchE, Slot1JumpE}, {Slot1BranchM, Slot1JumpM});
+    flopenrc #(2) Slot0ClassMReg(clk, reset, FlushM, ~StallM, {Slot0BranchE, Slot0JumpE}, {Slot0BranchM, Slot0JumpM});
   end else begin : noslot1ctrl
     // Single issue: there is no slot 1 to decode, so all of its control is constant.
     assign {Slot1ImmSrcD, Slot1IllegalBaseInstrD, Slot1Rs1D, Slot1Rs2D, Slot1Rs2E, Slot1MemRWD, Slot1PCSrcE, Slot1ALUSrcAE, Slot1ALUSrcBE,

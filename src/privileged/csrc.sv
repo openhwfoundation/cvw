@@ -22,6 +22,8 @@ module csrc import cvw::*; #(parameter cvw_t P) (
   input  logic              FlushM,
   input  logic              InstrValidNotFlushedM, LoadStallD, StoreStallD,
   input  logic              Issue1M,                  // A second instruction retires with this one (superscalar)
+  input  logic              Branch0M, Jump0M,         // Slot 0 is a branch or jump (jump and not return); exact per slot
+  input  logic              Branch1M, Jump1M,         // Slot 1 is a branch or jal (superscalar; zero otherwise)
   input  logic              CSRMWriteM, CSRWriteM,
   input  logic              BPDirWrongM,
   input  logic              BTAWrongM,
@@ -75,6 +77,8 @@ module csrc import cvw::*; #(parameter cvw_t P) (
   logic [31:0]             CounterEvent; // keep all events here even if P.COUNTERS < 32
   logic [P.COUNTERS-1:0]   CounterInc;
   logic                    Instr1RetireM;    // A second instruction retired this cycle (superscalar slot 1)
+  logic                    Branch1RetireM, Jump1RetireM; // Slot 1 retired as a branch / jal this cycle
+  logic [P.COUNTERS-1:0]   Instr1ClassInc;   // Extra increment from slot 1 for the branch and jump counters
   logic [63:0]             HPMCOUNTERPlusM[P.COUNTERS-1:0];
   logic [P.XLEN-1:0]       NextHPMCOUNTERHM[P.COUNTERS-1:0];
   logic [P.XLEN-1:0]       NextHPMCOUNTERM[P.COUNTERS-1:0];
@@ -98,11 +102,18 @@ module csrc import cvw::*; #(parameter cvw_t P) (
   // ungated second retirement would let minstret drift upward.  Only minstret is affected -- slot 1
   // is restricted to ALU operations, so it is never a branch, jump, load, store or CSR access.
   assign Instr1RetireM      = Issue1M & InstrValidNotFlushedM & ~MCOUNTINHIBIT_REGW[2];
+  // Slot 1's branch or jal retires with slot 0.  CounterEvent[3] and [4] count slot 0 only, so slot 1
+  // adds its own increment through Instr1ClassInc below.
+  // Not gated by the MINSTRET inhibit: each counter applies its own inhibit in the loop below.
+  assign Branch1RetireM     = Branch1M & Issue1M & InstrValidNotFlushedM;
+  assign Jump1RetireM       = Jump1M & Issue1M & InstrValidNotFlushedM;
   if (P.COUNTERS > 3) begin : cevent                                                   // User-defined counters
     // Ideally all events would be counted in the M stage, but the pipelining is costly. The counters may
     // count an event in a previous pipeline stage.
-    assign CounterEvent[3]  = IClassM[0] & InstrValidNotFlushedM;                        // branch instruction
-    assign CounterEvent[4]  = IClassM[1] & ~IClassM[2] & InstrValidNotFlushedM;          // jump and not return instructions
+    // Slot 0 uses its own flags, not IClassM: the bundle class bit is set once for a pair of branches and for
+    // any slot 1 branch, so slot 1 is counted by its own term below.
+    assign CounterEvent[3]  = Branch0M & InstrValidNotFlushedM;                          // branch instruction (slot 0)
+    assign CounterEvent[4]  = Jump0M & ~IClassM[2] & InstrValidNotFlushedM;              // jump and not return instructions (slot 0); slot 1 is never a return
     assign CounterEvent[5]  = IClassM[2] & InstrValidNotFlushedM;                        // return instructions
     assign CounterEvent[6]  = BPWrongM & InstrValidNotFlushedM;                          // branch predictor wrong
     assign CounterEvent[7]  = BPDirWrongM & InstrValidNotFlushedM;                       // Branch predictor wrong direction
@@ -135,19 +146,23 @@ module csrc import cvw::*; #(parameter cvw_t P) (
     assign NextHPMCOUNTERM[i][P.XLEN-1:0] = WriteHPMCOUNTERM[i] ? CSRWriteValM : HPMCOUNTERPlusM[i][P.XLEN-1:0]; // exclusion-tag: next-hpmcounter
     if (i < 3) assign CounterInc[i] = CounterEvent[i] & ~MCOUNTINHIBIT_REGW[i]; // MCYCLE, CYCLE, and MINSTRET are always incremented if not inhibited
     else       assign CounterInc[i] = CounterEvent[i] & ~MCOUNTINHIBIT_REGW[i] & (MHPMEVENT_REGW[i] != 0); // user-defined counters are incremented only if the event is enabled
+    // Slot 1's branch / jump event, with the same inhibit and enable checks as its slot 0 counterpart.
+    if (i == 3)      assign Instr1ClassInc[i] = Branch1RetireM & ~MCOUNTINHIBIT_REGW[i] & (MHPMEVENT_REGW[i] != 0);
+    else if (i == 4) assign Instr1ClassInc[i] = Jump1RetireM & ~MCOUNTINHIBIT_REGW[i] & (MHPMEVENT_REGW[i] != 0);
+    else             assign Instr1ClassInc[i] = 1'b0;
     always_ff @(posedge clk)
       if (reset) HPMCOUNTER_REGW[i][P.XLEN-1:0] <= '0;
       else       HPMCOUNTER_REGW[i][P.XLEN-1:0] <= NextHPMCOUNTERM[i];
 
     if (P.XLEN == 32) begin // write high and low separately
-      assign HPMCOUNTERPlusM[i] = {HPMCOUNTERH_REGW[i], HPMCOUNTER_REGW[i]} + {63'b0, CounterInc[i]} + {63'b0, Instr1RetireM & (i == 2)};
+      assign HPMCOUNTERPlusM[i] = {HPMCOUNTERH_REGW[i], HPMCOUNTER_REGW[i]} + {63'b0, CounterInc[i]} + {63'b0, Instr1RetireM & (i == 2)} + {63'b0, Instr1ClassInc[i]};
       assign WriteHPMCOUNTERHM[i] = CSRMWriteM & (CSRAdrM == MHPMCOUNTERHBASE + i);
       assign NextHPMCOUNTERHM[i] = WriteHPMCOUNTERHM[i] ? CSRWriteValM : HPMCOUNTERPlusM[i][63:32]; // exclusion-tag: next-hpmcounterh
       always_ff @(posedge clk)
         if (reset) HPMCOUNTERH_REGW[i][P.XLEN-1:0] <= '0;
         else       HPMCOUNTERH_REGW[i][P.XLEN-1:0] <= NextHPMCOUNTERHM[i];
     end else begin // XLEN=64; write entire register
-      assign HPMCOUNTERPlusM[i] = HPMCOUNTER_REGW[i] + {63'b0, CounterInc[i]} + {63'b0, Instr1RetireM & (i == 2)};
+      assign HPMCOUNTERPlusM[i] = HPMCOUNTER_REGW[i] + {63'b0, CounterInc[i]} + {63'b0, Instr1RetireM & (i == 2)} + {63'b0, Instr1ClassInc[i]};
       assign HPMCOUNTERH_REGW[i] = '0; // disregard for RV64
     end
   end

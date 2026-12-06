@@ -181,6 +181,8 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   logic                          CommittedF;
   logic                          Slot0BranchD, Slot0BranchE, Slot0JumpD, Slot0JumpE;
   logic                          Slot1BranchD, Slot1BranchE, Slot1JumpD, Slot1JumpE, Slot1PCSrcE; // slot 1 conditional branch or jal, and its outcome
+  logic                          Slot1BranchM, Slot1JumpM; // slot 1 branch or jal in Memory, for the HPM counters
+  logic                          Slot0BranchM, Slot0JumpM; // slot 0 branch or jump in Memory, for the HPM counters
   logic [P.XLEN-1:0]             Slot1IEUAdrE, Slot1PCLinkE;              // slot 1 branch/jal target, and its link address
   logic                          DCacheStallM, ICacheStallF;
   logic                          WaitM;                           // wfi is waiting for an interrupt
@@ -230,7 +232,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
       .Funct3M, .MemFunct3M,    // funct3 to MDU/FPU; size and signedness to LSU
       .Slot0SrcAM,      // to privilege and fpu
       .Slot0RdE, .Slot0RdM, .FIntResM, .FlushDCacheM,
-      .Slot0BranchD, .Slot0BranchE, .Slot0JumpD, .Slot0JumpE, .Slot1BranchD, .Slot1BranchE, .Slot1JumpD, .Slot1JumpE, .Slot1PCSrcE, .Slot1IEUAdrE, .Slot1PCLinkE,
+      .Slot0BranchD, .Slot0BranchE, .Slot0JumpD, .Slot0JumpE, .Slot1BranchD, .Slot1BranchE, .Slot1JumpD, .Slot1JumpE, .Slot1PCSrcE, .Slot1IEUAdrE, .Slot1PCLinkE, .Slot1BranchM, .Slot1JumpM, .Slot0BranchM, .Slot0JumpM,
       // Writeback stage
       .CSRReadValW, .MDUResultW, .FIntDivResultW, .Slot0RdW, .ReadDataW(ReadDataW[P.XLEN-1:0]),
       .InstrValidM, .InstrValidE, .Slot0InstrValidD, .FCvtIntResW, .FCvtIntW,
@@ -262,6 +264,10 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
     // Superscalar-only outputs: no slot 1, no late branch, no fusion.
     assign {FuseM, LateBrM, LateBr1M, LateBrTakenM, LateBrWrongM, Slot1MemM, Slot1IllegalM} = '0;
     assign {Slot1BranchD, Slot1BranchE, Slot1JumpD, Slot1JumpE, Slot1PCSrcE} = '0;
+    assign {Slot1BranchM, Slot1JumpM} = '0;
+    // Single issue: the bundle class is the only instruction's class, so it is exact for slot 0.
+    assign Slot0BranchM = IClassM[0];
+    assign Slot0JumpM   = IClassM[1] & ~IClassM[2];
     assign Slot1IEUAdrE = '0;
     // Upstream single-issue wiring: the LSU and MDU take slot 0's values.
     assign LSUAdrE       = Slot0IEUAdrE;
@@ -384,7 +390,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
       .RASPredPCWrongM, .IClassWrongM, .DivBusyE, .FDivBusyE,
       // Slot1IssueM reaches the privileged unit only to increment minstret for slot 1.  A replayed slot 1
       // has not retired -- it is about to run again on its own -- so it must not be counted here.
-      .IClassM, .Issue1M(Slot1IssueM & ~Slot1ReplayM & ~(LateBrWrongM & ~LateBr1M)), .DCacheMiss, .DCacheAccess, .ICacheMiss, .ICacheAccess, .PrivilegedM,
+      .IClassM, .Branch0M(Slot0BranchM), .Jump0M(Slot0JumpM), .Branch1M(Slot1BranchM), .Jump1M(Slot1JumpM), .Issue1M(Slot1IssueM & ~Slot1ReplayM & ~(LateBrWrongM & ~LateBr1M)), .DCacheMiss, .DCacheAccess, .ICacheMiss, .ICacheAccess, .PrivilegedM,
       // The six data faults are masked on replay: slot 1 raised them, but this stage describes slot 0,
       // so the trap is deferred until slot 1 re-runs on its own and can be described correctly.
       .InstrPageFaultF, .LoadPageFaultM(LoadPageFaultM & ~Slot1ReplayM), .StoreAmoPageFaultM(StoreAmoPageFaultM & ~Slot1ReplayM),
@@ -454,6 +460,10 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   // Macro-op fusion pairs slot 0 with slot 1 and borrows slot 1's ALU and comparator, so it needs dual issue.
   if (P.FUSION_SUPPORTED & ~P.SUPERSCALAR_SUPPORTED) begin : fusionneedssuperscalar
     $error("FUSION_SUPPORTED = 1 requires SUPERSCALAR_SUPPORTED = 1");
+  end
+  // The late ALU exists only in ieusuperscalar, so it needs dual issue too.
+  if (P.LATE_ALU_SUPPORTED & ~P.SUPERSCALAR_SUPPORTED) begin : latealuneedssuperscalar
+    $error("LATE_ALU_SUPPORTED = 1 requires SUPERSCALAR_SUPPORTED = 1");
   end
   // The static predictor redirects fetch from Decode (BPRedirectD), which would leave a slot 1 beside a
   // predicted-taken slot 0 on the wrong path.  Dual issue is built only with the dynamic predictors.
