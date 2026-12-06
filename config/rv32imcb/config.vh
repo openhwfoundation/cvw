@@ -215,7 +215,6 @@ localparam BPRED_SIZE = 32'd10;
 localparam BPRED_NUM_LHR = 32'd6;
 localparam BTB_SIZE = 32'd10;
 localparam RAS_SIZE = 32'd16;
-localparam INSTR_CLASS_PRED = 0;
 
 // Superscalar microarchitecture
 localparam logic SUPERSCALAR_SUPPORTED = 1;  // dual issue
@@ -226,6 +225,7 @@ localparam logic FUSION_SUPPORTED = 1;       // macro-op fusion (requires SUPERS
 // the scalar build keeps upstream's BP_STATIC.  Change either choice here.
 // BP_GSHARE_BASIC, BP_GLOBAL, BP_GLOBAL_BASIC, BP_TWOBIT, BP_STATIC
 localparam cvw::bpred_type_t BPRED_TYPE = SUPERSCALAR_SUPPORTED ? cvw::BP_GSHARE : cvw::BP_STATIC;
+localparam INSTR_CLASS_PRED = SUPERSCALAR_SUPPORTED;  // class predictor goes with the dynamic predictor
 
 // FPU division architecture
 localparam RADIX = 32'd4;
