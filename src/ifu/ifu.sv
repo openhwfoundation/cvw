@@ -421,8 +421,8 @@ module ifu import cvw::*; #(parameter cvw_t P) (
 
   // Slot 0 is always complete (the spill logic fetches a second line when it straddles one).
   // Slot 1 has no spill yet, so it is only valid when it comes from the I$ and lies entirely within
-  // the current cache line, or from the four-bank IROM (irom.sv) and lies entirely below the top of
-  // the IROM.  Uncached and spill fetches deliver a single instruction.
+  // the current cache line, or from the IROM (irom.sv) and lies entirely below the top of the IROM.
+  // Uncached and spill fetches deliver a single instruction.
   logic Instr1ValidICacheF, Instr1ValidIROMF;
   if (P.ICACHE_SUPPORTED & P.SUPERSCALAR_SUPPORTED) begin : instr1validicache
     localparam LINEBYTES = P.ICACHE_LINELENINBITS/8;
@@ -433,12 +433,10 @@ module ifu import cvw::*; #(parameter cvw_t P) (
     assign Instr1EndF    = Instr1OffsetF + (Compressed1F ? 'd2 : 'd4);
     assign Instr1ValidICacheF = CacheableF & ~SelIROM & ~SelSpillF & (Instr1EndF <= LINEBYTES[OFFSETLEN:0]);
   end else assign Instr1ValidICacheF = 1'b0;
-  if (P.IROM_SUPPORTED & P.ZCA_SUPPORTED & P.SUPERSCALAR_SUPPORTED) begin : instr1validirom
-    localparam IROMBYTES = P.IROM_RANGE[P.PA_BITS-1:0] + 1;
-    localparam IROMBITS  = $clog2(IROMBYTES);
-    logic [IROMBITS:0] Instr1EndIROMF;                                    // Byte offset in the IROM just past slot 1
-    assign Instr1EndIROMF   = {1'b0, PCF[IROMBITS-1:0]} + (CompressedF ? 'd2 : 'd4) + (Compressed1F ? 'd2 : 'd4);
-    assign Instr1ValidIROMF = SelIROM & ~SelSpillF & (Instr1EndIROMF <= IROMBYTES[IROMBITS:0]);
+  if (P.IROM_SUPPORTED & P.SUPERSCALAR_SUPPORTED) begin : instr1validirom
+    // Don't pair in the last 8 bytes of the IROM, where slot 1 could run past the top
+    localparam IROMBITS = $clog2(P.IROM_RANGE[P.PA_BITS-1:0] + 1);
+    assign Instr1ValidIROMF = SelIROM & ~SelSpillF & ~(&PCF[IROMBITS-1:3]);
   end else assign Instr1ValidIROMF = 1'b0;
   assign Instr1ValidF = Instr1ValidICacheF | Instr1ValidIROMF;
   // Decide in Fetch whether both slots may issue together.  This has to happen here rather than in

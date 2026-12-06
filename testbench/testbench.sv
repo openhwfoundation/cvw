@@ -410,28 +410,18 @@ module testbench;
     function automatic bit [31:0] IROMWord(int i);
       return IROMImage[i/(P.XLEN/32)][32*(i%(P.XLEN/32)) +: 32];
     endfunction
-    if (P.ZCA_SUPPORTED & P.SUPERSCALAR_SUPPORTED) begin : iromimage
-      // With dual issue, the IROM is four banks interleaved by word: bank k holds the words whose index mod 4 is k
-      always @(posedge clk) begin
-        if (LoadMem) begin
-          $readmemh(memfilename, IROMImage);
-          for (int i = 0; i < ROMWORDS/4; i++) begin
-            dut.core.ifu.irom.irom.banks4.bank[0].rom.ROM[i] = IROMWord(4*i);
-            dut.core.ifu.irom.irom.banks4.bank[1].rom.ROM[i] = IROMWord(4*i+1);
-            dut.core.ifu.irom.irom.banks4.bank[2].rom.ROM[i] = IROMWord(4*i+2);
-            dut.core.ifu.irom.irom.banks4.bank[3].rom.ROM[i] = IROMWord(4*i+3);
-          end
-        end
-      end
-    end else if (P.ZCA_SUPPORTED) begin : iromimage
+    if (P.ZCA_SUPPORTED | P.SUPERSCALAR_SUPPORTED) begin : iromimage
       // With compressed instructions, the IROM is two banks interleaved by word: bank 0 holds the even words and bank 1 the odd words
+      // With dual issue, each bank entry holds N = 2 words
+      localparam N = P.SUPERSCALAR_SUPPORTED ? 2 : 1;
       always @(posedge clk) begin
         if (LoadMem) begin
           $readmemh(memfilename, IROMImage);
-          for (int i = 0; i < ROMWORDS/2; i++) begin
-            dut.core.ifu.irom.irom.banks.bank0.ROM[i] = IROMWord(2*i);
-            dut.core.ifu.irom.irom.banks.bank1.ROM[i] = IROMWord(2*i+1);
-          end
+          for (int i = 0; i < ROMWORDS/(2*N); i++)
+            for (int j = 0; j < N; j++) begin
+              dut.core.ifu.irom.irom.banks.bank0.ROM[i][32*j +: 32] = IROMWord(2*N*i + j);
+              dut.core.ifu.irom.irom.banks.bank1.ROM[i][32*j +: 32] = IROMWord(2*N*i + N + j);
+            end
         end
       end
     end else begin : iromimage
