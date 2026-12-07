@@ -131,8 +131,7 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
   logic       Slot0StructuralStallD;                              // Slot 0's own structural hazards
   logic [1:0] Slot0MemRWD, Slot0MemRWM;                               // Slot 0 memory read/write in Decode / Memory
   logic       Slot1StructuralStallD;                              // Slot 1 depends on a result not ready to forward
-  logic       Slot1LoadStallD;                                    // A slot 1 load's data is not ready to forward yet
-  logic       Slot1MDUStallD;                                     // A slot 1 multiply's product is not ready to forward yet
+  logic       Slot1SlowStallD;                                    // A slot 1 load, multiply or late op's result is not ready to forward yet
   logic       BundleStoreStallD;                              // The bundle's load would collide with a store on the memory's one port
   logic       Slot0RegWriteM;                                      // Slot 0 writes a register in Memory
   logic       Slot1RegWriteRawM, Slot1RegWriteRawW;                   // What slot 1's controller decoded
@@ -180,7 +179,6 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
   logic [2:0] LateBrFunct3M;                                  // ... and its comparison
   logic [2:0] LateFlagsM;                                     // {eq, lt, ltu} from the late ALU
   logic       StructuralStall0GD;                             // Slot 0's own stalls, less those a late branch avoids
-  logic       Slot1LateStallD;                                    // A late slot 1's result is not ready to forward yet
 
   // Late slot 0: a slot 0 ALU operation whose operand the bundle ahead produces too late, run on the
   // late ALU in Memory instead of stalling it in Decode, as a late branch is.
@@ -629,39 +627,24 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
   // which covers every case where slot 0 holds the memory operation.  Once slot 1 may hold it instead,
   // the same two hazards have to be stated again with slot 1 as the producer.
   //
-  // Load-use: a load's data is not ready in Memory, so a dependent instruction one bundle behind has
-  // to wait.  Slot 1's Memory-stage forwarding source, Slot1IEUResultM, is slot 1's ALU result, which for
-  // a load is its address -- forwarding it would quietly supply the wrong value.  One stall cycle
-  // pushes the consumer to forward from Writeback instead, where Slot1ResultW is the real load data.  All
-  // four Decode-stage sources are checked, because either slot may be the consumer.
+  // Slow-result-use: slot 1 in Execute is a load, multiply/divide or late op, so its result is not ready
+  // until the end of Memory and first appears in Slot1ResultW.  Slot1IEUResultM holds only slot 1's
+  // Execute ALU output (a load's address, or a wrong value), so forwarding it would supply the wrong
+  // value, and forwarding the late ALU's output to Execute would chain it into the next bundle's ALU.
+  // One stall cycle pushes the consumer to forward from Writeback instead.  All four Decode-stage
+  // sources are checked, because either slot may be the consumer.  A divide's iterations hold the whole
+  // pipeline with DivBusyE, so once it leaves Execute it is no later than a multiply.
   //
-  // In all three of these, a slot 1 consumer the late ALU can execute does not stall: it goes late and
-  // takes the value from Slot1ResultW (see Slot1LateWAD above).  A slot 0 consumer that goes late does not
-  // stall either -- a late branch (LateBrD) or a late slot 0 (Slot0LateD).  Example:
+  // A slot 1 consumer the late ALU can execute does not stall: it goes late and takes the value from
+  // Slot1ResultW (see Slot1LateWAD above).  A slot 0 consumer that goes late does not stall either --
+  // a late branch (LateBrD) or a late slot 0 (Slot0LateD).  Example:
   //   bundle A:  addi t0, t0, 1   | lw a5, 0(a0)
   //   bundle B:  add  a4, a4, a5  | ...            <- slot 0 goes late and takes a5 from Slot1ResultW
-  assign Slot1LoadStallD = Slot1MemRWE[1] & (Slot1RdE != 5'b0) &
+  assign Slot1SlowStallD = Slot1SlowE & (Slot1RdE != 5'b0) &
                        (~(LateBrD | Slot0LateD | Slot0StDataLateD) & ((Slot0Rs1D == Slot1RdE) | (Slot0Rs2D == Slot1RdE)) |
                         (Slot1IssueD & ~(Slot1GoLateD | Slot1StDataLateD) & ((Slot1Rs1D == Slot1RdE) | (Slot1Rs2D == Slot1RdE))));
 
-  // Multiply/divide-use, for the same reason: the result is not complete until the end of Memory, so
-  // it first appears in Slot1ResultW, and Slot1IEUResultM holds slot 1's meaningless ALU output.  This is the
-  // slot 1 counterpart of the controller's Slot0MDUStallD, which charges slot 0's MDU operations the same
-  // cycle.  A divide's iterations happen while DivBusyE holds the whole pipeline, so from the
-  // consumer's point of view a divide is no later than a multiply once it leaves Execute.
-  assign Slot1MDUStallD = Slot1MDUActiveE & (Slot1RdE != 5'b0) &
-                      (~(LateBrD | Slot0LateD | Slot0StDataLateD) & ((Slot0Rs1D == Slot1RdE) | (Slot0Rs2D == Slot1RdE)) |
-                       (Slot1IssueD & ~(Slot1GoLateD | Slot1StDataLateD) & ((Slot1Rs1D == Slot1RdE) | (Slot1Rs2D == Slot1RdE))));
-
-  // Late-ALU-use, for the same reason again: a late slot 1 computes its result in Memory, so it first
-  // appears in Slot1ResultW, and Slot1IEUResultM holds what slot 1's Execute ALU made of a stale operand.
-  // Forwarding the late ALU's output to Execute instead would chain it into the next bundle's ALU,
-  // which is the critical path the late ALU exists to avoid.
-  assign Slot1LateStallD = Slot1LateE & (Slot1RdE != 5'b0) &
-                       (~(LateBrD | Slot0LateD | Slot0StDataLateD) & ((Slot0Rs1D == Slot1RdE) | (Slot0Rs2D == Slot1RdE)) |
-                        (Slot1IssueD & ~(Slot1GoLateD | Slot1StDataLateD) & ((Slot1Rs1D == Slot1RdE) | (Slot1Rs2D == Slot1RdE))));
-
-  // Late-slot-0-use: the same as Slot1LateStallD, with the previous bundle's slot 0 as the late producer.
+  // Late-slot-0-use: the same as Slot1SlowStallD, with the previous bundle's slot 0 as the late producer.
   //   bundle A:  add a4, a4, a5   | ...   <- slot 0 is late (Slot0LateE): a4 is computed in Memory
   //   bundle B:  lw  a6, 0(a4)    | ...   <- needs a4 in Execute for its address
   // A's correct a4 first appears in Slot0ResultW; IFResultM holds the wrong value from A's Execute ALU.  A
@@ -692,7 +675,7 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
   // avoiding it is the point; it keeps only the store-then-load stall, which concerns the memory port, not
   // its operands.
   assign StructuralStall0GD = (LateBrD | Slot0LateD | Slot0StDataLateD) ? StoreStallD : Slot0StructuralStallD;
-  assign StructuralStallD = StructuralStall0GD | (Slot1IssueD & ~(Slot1GoLateD | Slot1StDataLateD) & Slot1StructuralStallD) | Slot1LoadStallD | Slot1MDUStallD | Slot1LateStallD | Slot0LateStallD | BundleStoreStallD;
+  assign StructuralStallD = StructuralStall0GD | (Slot1IssueD & ~(Slot1GoLateD | Slot1StDataLateD) & Slot1StructuralStallD) | Slot1SlowStallD | Slot0LateStallD | BundleStoreStallD;
 
   datapathsuperscalar #(P) dp(
     .clk, .reset, .Slot0ImmSrcD, .Slot0InstrD, .Slot0Rs1D, .Slot0Rs2D, .Slot0Rs2E, .StallE, .FlushE, .Slot0ForwardAE, .Slot0ForwardBE, .W64E, .UW64E, .Slot0SubArithE,

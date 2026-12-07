@@ -270,9 +270,9 @@
         if (dut.core.ifu.Kill1E & dut.core.ifu.Issue1E)         Kills <= Kills + 1;
         if (dut.core.Slot1MemM & ~dut.core.StallM)                  Slot1Mem <= Slot1Mem + 1;
         if (dut.core.Slot1ReplayM & ~dut.core.StallM)               Replays <= Replays + 1;
-        if (dut.core.ieusuper.ieu.Slot1LoadStallD       & ~dut.core.StallE)  Slot1LoadUse    <= Slot1LoadUse + 1;
-        if (dut.core.ieusuper.ieu.Slot1MDUStallD        & ~dut.core.StallE)  Slot1MulUse     <= Slot1MulUse + 1;
-        if (dut.core.ieusuper.ieu.Slot1LateStallD       & ~dut.core.StallE)  Slot1LateUse    <= Slot1LateUse + 1;
+        if (dut.core.ieusuper.ieu.Slot1SlowStallD & dut.core.ieusuper.ieu.Slot1MemRWE[1] & ~dut.core.StallE)  Slot1LoadUse    <= Slot1LoadUse + 1;
+        if (dut.core.ieusuper.ieu.Slot1SlowStallD & dut.core.ieusuper.ieu.Slot1MDUActiveE & ~dut.core.StallE)  Slot1MulUse     <= Slot1MulUse + 1;
+        if (dut.core.ieusuper.ieu.Slot1SlowStallD & dut.core.ieusuper.ieu.Slot1LateE & ~dut.core.StallE)  Slot1LateUse    <= Slot1LateUse + 1;
         if (dut.core.LateBrM & ~dut.core.StallM & ~dut.core.FlushW) begin
           LateBr <= LateBr + 1;
           if (dut.core.LateBrWrongM) LateBrWrong <= LateBrWrong + 1;

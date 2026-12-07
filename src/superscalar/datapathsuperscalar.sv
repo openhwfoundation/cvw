@@ -293,7 +293,7 @@ module datapathsuperscalar import cvw::*; #(parameter cvw_t P) (
   //
   // The late ALU implements only the base operations, so its bit-manipulation and czero inputs are tied
   // off and synthesis removes that logic.  issue.sv keeps every other operation out of it.  Its output
-  // goes nowhere but the Writeback register: nothing forwards from it, and ieu.sv's Slot1LateStallD holds
+  // goes nowhere but the Writeback register: nothing forwards from it, and ieusuperscalar.sv's Slot1SlowStallD holds
   // back any consumer until the result reaches Slot1ResultW.
   //
   // For a late branch the same registers carry slot 0's branch operands instead -- its rs1 and rs2 after
