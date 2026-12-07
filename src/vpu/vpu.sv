@@ -146,6 +146,12 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   logic [1:0]                  VWriteElementsD;
   logic                        BanksDrainedD, DirectAccessD; // direct bank access for vrgather / vcompress
   logic [4:0]                  DirectVs1D, DirectVs2D;
+  logic [4:0]                  DirectVs1E [P.VPU_INT_EU-1:0];
+  logic [4:0]                  DirectVs2E [P.VPU_INT_EU-1:0];
+  logic [$clog2(P.VPU_BANKS)-1:0] DirectVs1BankD, DirectVs2BankD;
+  logic [$clog2(P.VPU_BANKS)-1:0] DirectVs1BankE [P.VPU_INT_EU-1:0];
+  logic [$clog2(P.VPU_BANKS)-1:0] DirectVs2BankE [P.VPU_INT_EU-1:0];
+  logic [P.VPU_BLEN-1:0]       DirectVRD1D, DirectVRD2D;  // beats from the banks a direct read picks
 
   // divide into control and data path
 
@@ -201,8 +207,10 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   assign VRegWriteW = CommitW & HeadVRegWriteW;
 
   // *** registers come from the gather / compress EU when it is added
-  assign DirectVs1D = '0;
-  assign DirectVs2D = '0;
+  assign DirectVs1D = DirectVs1E[0] | DirectVs1E[1];
+  assign DirectVs2D = DirectVs2E[0] | DirectVs2E[1];
+  assign DirectVs1BankD = DirectVs1BankE[0] | DirectVs1BankE[1];
+  assign DirectVs2BankD = DirectVs2BankE[0] | DirectVs2BankE[1];
 
   vregfile #(P) vregfile(.clk, .reset, .VectorStallE,
                               .Vs1D(Vs1FinalD), .Vs2D(Vs2FinalD), .VdD(VdFinalD), .OldVdD(EnqueueD), .OrderD, .EUD(ControllerValidD),
@@ -211,17 +219,25 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
                               .OldVdValid, .OldVdOrder, .V0(v0D),
                               .VRegWriteW, .VdW(HeadVdW), .DataW(HeadDataW), .ByteMaskW('1));
 
+  // a direct vgather read gets the bank the EU picks (not the bank holding its request)
+  assign DirectVRD1D = VRD1D[DirectVs1BankD];
+  assign DirectVRD2D = VRD2D[DirectVs2BankD];
+
 
   for(i = 0; i < P.VPU_INT_EU; i++) begin : vieu
+    logic [P.VPU_BLEN-1:0] VRD1EUD, VRD2EUD;  // this EU's vs1 and vs2 beat
+    mux2 #(P.VPU_BLEN) vrd1mux(EUVRD1D[i], DirectVRD1D, DirectAccessD, VRD1EUD);
+    mux2 #(P.VPU_BLEN) vrd2mux(EUVRD2D[i], DirectVRD2D, DirectAccessD, VRD2EUD);
     vieu #(P) vieu(.clk, .reset, .VectorStallE, .StallM, .StallW, .VectorFlushE, .VectorFlushM, .FlushW,
                    .ExecutionUnitResultValidW(ExecutionUnitResultValidW[i]),
                    .InstrD, .PCD, .ExecutionUnitOrderD(ExecutionUnitOrderD[i]), .ExecutionUnitOrderW(ExecutionUnitOrderW[i]),
                    .ControllerValidD(ControllerValidD[i]), .ExecutionUnitReadyD(ExecutionUnitReadyD[i]), .VMD, .Funct3D, .Funct6D,
-                   .VdFinalD, .RegWriteD(VWriteIntD), .VRegWriteD, .VALUSrcAD, .VALUResultSrcD, .VSEWD(VTYPED[5:3]), .VALUSelectD, .VSubD, .VRSubD, .VMaxD, .VUnsignedD,
+                   .VdFinalD, .Vs1FinalD, .Vs2FinalD, .RegWriteD(VWriteIntD), .VRegWriteD, .VALUSrcAD, .VALUResultSrcD, .VSEWD(VTYPED[5:3]), .VALUSelectD, .VSubD, .VRSubD, .VMaxD, .VUnsignedD,
                    .VLaneSelectD, .VShiftSelectD, .VMulSelectD, .VMulSignD, .VLD(VLD[$clog2(P.VLEN):0]),
-                   .VRD1D(EUVRD1D[i]), .VRD2D(EUVRD2D[i]), .VRD3D(EUVRD3D[i]), .v0D, .R1D, .VIEUResultToScalarW(VIEUResultToScalarW[i]),
+                   .VRD1D(VRD1EUD), .VRD2D(VRD2EUD), .VRD3D(EUVRD3D[i]), .v0D, .R1D, .VIEUResultToScalarW(VIEUResultToScalarW[i]),
                    .VIEUResultW(VIEUResultW[i]), .VIEURegWriteW(VIEURegWriteW[i]), .VIEUVRegWriteW(VIEUVRegWriteW[i]), .VIEUByteMaskW(VIEUByteMaskW[i]),
-                   .VIEUBeatValidW(VIEUBeatValidW[i]), .VIEUBeatW(VIEUBeatW[i]), .VIEUVdFinalW(VIEUVdFinalW[i]));
+                   .VIEUBeatValidW(VIEUBeatValidW[i]), .VIEUBeatW(VIEUBeatW[i]), .VIEUVdFinalW(VIEUVdFinalW[i]), .DirectVs1E(DirectVs1E[i]), .DirectVs2E(DirectVs2E[i]),
+                   .DirectVs1BankE(DirectVs1BankE[i]), .DirectVs2BankE(DirectVs2BankE[i]));
   end
 
   // vector load/store interface: exactly one (P.VPU_LSU_EU == 1), at EU index P.VPU_INT_EU
