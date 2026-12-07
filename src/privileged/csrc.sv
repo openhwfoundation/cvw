@@ -99,8 +99,8 @@ module csrc import cvw::*; #(parameter cvw_t P) (
   assign CounterEvent[2]    = InstrValidNotFlushedM;                                     // MINSTRET instructions retired
   // Slot 1 retires alongside slot 0, so minstret advances by two that cycle.  It honours
   // mcountinhibit.IR for the same reason slot 0 does: with the counter frozen by software, an
-  // ungated second retirement would let minstret drift upward.  Only minstret is affected -- slot 1
-  // is restricted to ALU operations, so it is never a branch, jump, load, store or CSR access.
+  // ungated second retirement would let minstret drift upward.  Slot 1 is never a CSR access, but its
+  // branches and jumps are counted below.
   assign Instr1RetireM      = Issue1M & InstrValidNotFlushedM & ~MCOUNTINHIBIT_REGW[2];
   // Slot 1's branch or jal retires with slot 0.  CounterEvent[3] and [4] count slot 0 only, so slot 1
   // adds its own increment through Instr1ClassInc below.
