@@ -167,14 +167,9 @@ module datapathsuperscalar import cvw::*; #(parameter cvw_t P) (
   // is already gated by ~FlushECause, so FlushE is low whenever CaptureE is high.
   logic              CaptureE;                       // Execute held while Memory advances: keep forwarded operands
   logic [P.XLEN-1:0] Slot0R1ENext, R2ENext, Slot1R1ENext, Slot1R2ENext;
-  assign CaptureE = P.SUPERSCALAR_SUPPORTED & StallE & ~StallM;
-  if (P.SUPERSCALAR_SUPPORTED) begin : capture
-    mux2  #(P.XLEN)  r1enextmux(Slot0R1D, Slot0ForwardedSrcAE, CaptureE, Slot0R1ENext);
-    mux2  #(P.XLEN)  r2enextmux(R2D, Slot0ForwardedSrcBE, CaptureE, R2ENext);
-  end else begin : nocapture
-    assign Slot0R1ENext = Slot0R1D;
-    assign R2ENext = R2D;
-  end
+  assign CaptureE = StallE & ~StallM;
+  mux2  #(P.XLEN)  r1enextmux(Slot0R1D, Slot0ForwardedSrcAE, CaptureE, Slot0R1ENext);
+  mux2  #(P.XLEN)  r2enextmux(R2D, Slot0ForwardedSrcBE, CaptureE, R2ENext);
   flopenrc #(P.XLEN) R1EReg(clk, reset, FlushE, ~StallE | CaptureE, Slot0R1ENext, Slot0R1E);
   flopenrc #(P.XLEN) R2EReg(clk, reset, FlushE, ~StallE | CaptureE, R2ENext, R2E);
   flopenrc #(P.XLEN) ImmExtEReg(clk, reset, FlushE, ~StallE, Slot0ImmExtD, Slot0ImmExtE);
@@ -182,14 +177,8 @@ module datapathsuperscalar import cvw::*; #(parameter cvw_t P) (
   // Forwarding sources in the order each slot's select encodes them: no forward, own Writeback,
   // own Memory, other Writeback, other Memory.  The encoding is relative to the slot, so slot 1's
   // muxes below take the same four sources with the pairs swapped.  See controller.sv for priority.
-  // Without superscalar only the first three sources exist, as in single-issue Wally.
-  if (P.SUPERSCALAR_SUPPORTED) begin : fwd5
-    mux5  #(P.XLEN)  faemux(Slot0R1E, Slot0ResultW, IFResultM, Slot1ResultW, Slot1IEUResultM, Slot0ForwardAE, Slot0ForwardedSrcAE);
-    mux5  #(P.XLEN)  fbemux(R2E, Slot0ResultW, IFResultM, Slot1ResultW, Slot1IEUResultM, Slot0ForwardBE, Slot0ForwardedSrcBE);
-  end else begin : fwd3
-    mux3  #(P.XLEN)  faemux(Slot0R1E, Slot0ResultW, IFResultM, Slot0ForwardAE[1:0], Slot0ForwardedSrcAE);
-    mux3  #(P.XLEN)  fbemux(R2E, Slot0ResultW, IFResultM, Slot0ForwardBE[1:0], Slot0ForwardedSrcBE);
-  end
+  mux5  #(P.XLEN)  faemux(Slot0R1E, Slot0ResultW, IFResultM, Slot1ResultW, Slot1IEUResultM, Slot0ForwardAE, Slot0ForwardedSrcAE);
+  mux5  #(P.XLEN)  fbemux(R2E, Slot0ResultW, IFResultM, Slot1ResultW, Slot1IEUResultM, Slot0ForwardBE, Slot0ForwardedSrcBE);
   comparator #(P.XLEN) comp(Slot0ForwardedSrcAE, Slot0ForwardedSrcBE, Slot0BranchSignedE, Slot0FlagsE);
   mux2  #(P.XLEN)  srcamux(Slot0ForwardedSrcAE, PCE, Slot0ALUSrcAE, Slot0SrcAE);
   mux2  #(P.XLEN)  srcbmux(Slot0ForwardedSrcBE, Slot0ImmExtE, Slot0ALUSrcBE, Slot0SrcBE);
@@ -200,82 +189,67 @@ module datapathsuperscalar import cvw::*; #(parameter cvw_t P) (
   mux2  #(P.XLEN)  altresultmux(Slot0ImmExtE, Slot0PCLinkE, Slot0JumpE, Slot0AltResultE);
   mux2  #(P.XLEN)  ieuresultmux(Slot0ALUResultE, Slot0AltResultE, Slot0ALUResultSrcE, Slot0IEUResultE);
 
-  if (P.SUPERSCALAR_SUPPORTED) begin : slot1
-    extend #(P)        ext1(.InstrD(Slot1InstrD[31:7]), .ImmSrcD(Slot1ImmSrcD), .ImmExtD(Slot1ImmExtD));   // slot 1
+  extend #(P)        ext1(.InstrD(Slot1InstrD[31:7]), .ImmSrcD(Slot1ImmSrcD), .ImmExtD(Slot1ImmExtD));   // slot 1
 
-    // Slot 1 (superscalar) Execute stage, mirroring slot 0 above.  A conditional branch in slot 1
-    // compares with its own comparator, and its target is its ALU's sum of slot 1's PC and immediate.
-    mux2  #(P.XLEN)  slot1R1ENextMux(Slot1R1D, Slot1ForwardedSrcAE, CaptureE, Slot1R1ENext);   // operand capture, as for slot 0
-    mux2  #(P.XLEN)  slot1R2ENextMux(Slot1R2D, Slot1ForwardedSrcBE, CaptureE, Slot1R2ENext);
-    flopenrc #(P.XLEN) Slot1R1EReg(clk, reset, FlushE, ~StallE | CaptureE, Slot1R1ENext, Slot1R1E);
-    flopenrc #(P.XLEN) Slot1R2EReg(clk, reset, FlushE, ~StallE | CaptureE, Slot1R2ENext, Slot1R2E);
-    flopenrc #(P.XLEN) Slot1ImmExtEReg(clk, reset, FlushE, ~StallE, Slot1ImmExtD, Slot1ImmExtE);
+  // Slot 1 (superscalar) Execute stage, mirroring slot 0 above.  A conditional branch in slot 1
+  // compares with its own comparator, and its target is its ALU's sum of slot 1's PC and immediate.
+  mux2  #(P.XLEN)  slot1R1ENextMux(Slot1R1D, Slot1ForwardedSrcAE, CaptureE, Slot1R1ENext);   // operand capture, as for slot 0
+  mux2  #(P.XLEN)  slot1R2ENextMux(Slot1R2D, Slot1ForwardedSrcBE, CaptureE, Slot1R2ENext);
+  flopenrc #(P.XLEN) Slot1R1EReg(clk, reset, FlushE, ~StallE | CaptureE, Slot1R1ENext, Slot1R1E);
+  flopenrc #(P.XLEN) Slot1R2EReg(clk, reset, FlushE, ~StallE | CaptureE, Slot1R2ENext, Slot1R2E);
+  flopenrc #(P.XLEN) Slot1ImmExtEReg(clk, reset, FlushE, ~StallE, Slot1ImmExtD, Slot1ImmExtE);
 
-    mux5  #(P.XLEN)  faemux1(Slot1R1E, Slot1ResultW, Slot1IEUResultM, Slot0ResultW, IFResultM, Slot1ForwardAE, Slot1ForwardedSrcAE);
-    mux5  #(P.XLEN)  fbemux1(Slot1R2E, Slot1ResultW, Slot1IEUResultM, Slot0ResultW, IFResultM, Slot1ForwardBE, Slot1ForwardedSrcBE);
-    comparator #(P.XLEN) comp1(Slot1ForwardedSrcAE, Slot1ForwardedSrcBE, Slot1BranchSignedE, Slot1FlagsE);
-    // Slot 1 sits one instruction after slot 0, so its PC is Slot0PCLinkE (= PCE + 4, since the issue
-    // rules require an uncompressed slot 0).  Using PCE here would make every paired auipc off by 4.
-    mux2  #(P.XLEN)  srcamux1(Slot1ForwardedSrcAE, Slot0PCLinkE, Slot1ALUSrcAE, Slot1SrcAE);
-    mux2  #(P.XLEN)  srcbmux1(Slot1ForwardedSrcBE, Slot1ImmExtE, Slot1ALUSrcBE, Slot1SrcBE);
-    alu   #(P)       alu1(Slot1SrcAE, Slot1SrcBE, W64_1E, UW64_1E, Slot1SubArithE, Slot1ALUSelectE, Slot1BSelectE, Slot1ZBBSelectE,
-                          Slot1Funct3E, Slot1Funct7E, Slot1Rs2E, Slot1BALUControlE, Slot1BMUActiveE, Slot1CZeroE, Slot1ALUResultE, Slot1IEUAdrE);
-    // Slot 1's result when it is not the ALU's, as slot 0's altresultmux: lui writes its immediate, a jal
-    // its link address.  Slot 1's link is one instruction past slot 1, so it is Slot1PCLinkE (ifu.sv), not
-    // slot 0's Slot0PCLinkE.  The jal's target is its ALU sum, Slot1IEUAdrE, which goes to the IFU.
-    //   0x100 addi a0,a0,1 ; 0x104 jal ra,f     ra = 0x108   (0x106 if the jal is a c.jal)
-    mux2  #(P.XLEN)  altresultmux1(Slot1ImmExtE, Slot1PCLinkE, Slot1JumpE, Slot1AltResultE);
-    mux2  #(P.XLEN)  ieuresultmux1(Slot1ALUResultE, Slot1AltResultE, Slot1ALUResultSrcE, Slot1IEUResultE);
+  mux5  #(P.XLEN)  faemux1(Slot1R1E, Slot1ResultW, Slot1IEUResultM, Slot0ResultW, IFResultM, Slot1ForwardAE, Slot1ForwardedSrcAE);
+  mux5  #(P.XLEN)  fbemux1(Slot1R2E, Slot1ResultW, Slot1IEUResultM, Slot0ResultW, IFResultM, Slot1ForwardBE, Slot1ForwardedSrcBE);
+  comparator #(P.XLEN) comp1(Slot1ForwardedSrcAE, Slot1ForwardedSrcBE, Slot1BranchSignedE, Slot1FlagsE);
+  // Slot 1 sits one instruction after slot 0, so its PC is Slot0PCLinkE (= PCE + 4, since the issue
+  // rules require an uncompressed slot 0).  Using PCE here would make every paired auipc off by 4.
+  mux2  #(P.XLEN)  srcamux1(Slot1ForwardedSrcAE, Slot0PCLinkE, Slot1ALUSrcAE, Slot1SrcAE);
+  mux2  #(P.XLEN)  srcbmux1(Slot1ForwardedSrcBE, Slot1ImmExtE, Slot1ALUSrcBE, Slot1SrcBE);
+  alu   #(P)       alu1(Slot1SrcAE, Slot1SrcBE, W64_1E, UW64_1E, Slot1SubArithE, Slot1ALUSelectE, Slot1BSelectE, Slot1ZBBSelectE,
+                        Slot1Funct3E, Slot1Funct7E, Slot1Rs2E, Slot1BALUControlE, Slot1BMUActiveE, Slot1CZeroE, Slot1ALUResultE, Slot1IEUAdrE);
+  // Slot 1's result when it is not the ALU's, as slot 0's altresultmux: lui writes its immediate, a jal
+  // its link address.  Slot 1's link is one instruction past slot 1, so it is Slot1PCLinkE (ifu.sv), not
+  // slot 0's Slot0PCLinkE.  The jal's target is its ALU sum, Slot1IEUAdrE, which goes to the IFU.
+  //   0x100 addi a0,a0,1 ; 0x104 jal ra,f     ra = 0x108   (0x106 if the jal is a c.jal)
+  mux2  #(P.XLEN)  altresultmux1(Slot1ImmExtE, Slot1PCLinkE, Slot1JumpE, Slot1AltResultE);
+  mux2  #(P.XLEN)  ieuresultmux1(Slot1ALUResultE, Slot1AltResultE, Slot1ALUResultSrcE, Slot1IEUResultE);
 
-    // Slot 1 Memory and Writeback.  Slot 0 needs a mux5 in Writeback to choose between the ALU, a load,
-    // a CSR read, the multiply/divide unit and a store-conditional.  Slot 1 can only be an ALU operation,
-    // a load or a multiply/divide, so it needs just three of those, selected by the same ResultSrc
-    // encoding slot 0 uses.  A slot 1 MDU result is always the MDU's own: the FPU only ever divides, and
-    // issue.sv admits slot 1 divides only in configurations whose divider is the MDU's.
-    flopenrc #(P.XLEN) Slot1IEUResultMReg(clk, reset, FlushM, ~StallM, Slot1IEUResultE, Slot1IEUResultM);
-    flopenrc #(P.XLEN) Slot1IEUResultWReg(clk, reset, FlushW, ~StallW, Slot1ResultM, Slot1IEUResultW);
-    always_comb
-      case (Slot1ResultSrcW)
-        3'b001:  Slot1ResultW = ReadDataW;
-        3'b011:  Slot1ResultW = MDUResultW;
-        default: Slot1ResultW = Slot1IEUResultW;
-      endcase
+  // Slot 1 Memory and Writeback.  Slot 0 needs a mux5 in Writeback to choose between the ALU, a load,
+  // a CSR read, the multiply/divide unit and a store-conditional.  Slot 1 can only be an ALU operation,
+  // a load or a multiply/divide, so it needs just three of those, selected by the same ResultSrc
+  // encoding slot 0 uses.  A slot 1 MDU result is always the MDU's own: the FPU only ever divides, and
+  // issue.sv admits slot 1 divides only in configurations whose divider is the MDU's.
+  flopenrc #(P.XLEN) Slot1IEUResultMReg(clk, reset, FlushM, ~StallM, Slot1IEUResultE, Slot1IEUResultM);
+  flopenrc #(P.XLEN) Slot1IEUResultWReg(clk, reset, FlushW, ~StallW, Slot1ResultM, Slot1IEUResultW);
+  always_comb
+    case (Slot1ResultSrcW)
+      3'b001:  Slot1ResultW = ReadDataW;
+      3'b011:  Slot1ResultW = MDUResultW;
+      default: Slot1ResultW = Slot1IEUResultW;
+    endcase
 
-    // The address handed to the load/store unit, selected from whichever slot holds the bundle's one
-    // memory operation.  Each slot's ALU already computes its own sum, so this is only a choice of which
-    // one the LSU listens to.
-    //
-    // It is deliberately a separate output from Slot0IEUAdrE rather than a mux on it.  A single instruction
-    // is never both a control transfer and a memory access -- srcamux steers its one adder to PC+imm or
-    // to rs1+imm -- which is why slot 0 can send one net to both the IFU and the LSU.  That stops being
-    // true across slots: a taken branch in slot 0 needs its target at the IFU in the very cycle slot 1
-    // needs its address at the LSU.  Keeping the nets apart lets both happen, and leaves the IFU's
-    // redirect path exactly as it was.
-    // A fused add + load/store (issue.sv) takes slot 0's sum: the add's result is the access's address.
-    mux2  #(P.XLEN)  lsuadrmux(Slot0IEUAdrE, Slot1IEUAdrE, Slot1MemE & ~Slot1FuseAdrE, LSUAdrE);
-    // The multiplier's operands, from whichever slot holds the bundle's one MDU operation.  These are
-    // the forwarded register values, as slot 0's Slot0ForwardedSrcAE/BE always were.  They are separate
-    // outputs rather than a mux on Slot0ForwardedSrcAE/BE because the FPU reads those too, for slot 0.
-    mux2  #(P.XLEN)  mdusrcamux(Slot0ForwardedSrcAE, Slot1ForwardedSrcAE, Slot1MduE, MDUSrcAE);
-    mux2  #(P.XLEN)  mdusrcbmux(Slot0ForwardedSrcBE, Slot1ForwardedSrcBE, Slot1MduE, MDUSrcBE);
-    // A store's data is rs2 after forwarding, so it comes from whichever slot's forwarding muxes hold
-    // the memory operation.  The slot choice is made before the register, so Memory sees one value.
-    // A fused ALU op + store (issue.sv) stores slot 0's result.
-    mux3  #(P.XLEN)  writedatamux(Slot0ForwardedSrcBE, Slot1ForwardedSrcBE, Slot0IEUResultE, {Slot1FuseStE, Slot1MemE}, WriteDataE);
-  end else begin : noslot1
-    // Single issue: slot 1 never issues, so its results are constant and slot 0 owns the LSU and MDU.
-    assign Slot1FlagsE     = '0;
-    assign Slot1IEUAdrE    = '0;
-    assign Slot1SrcAE      = '0;
-    assign Slot1SrcBE      = '0;
-    assign Slot1IEUResultM = '0;
-    assign Slot1IEUResultW = '0;
-    assign Slot1ResultW    = '0;
-    assign LSUAdrE     = Slot0IEUAdrE;
-    assign MDUSrcAE    = Slot0ForwardedSrcAE;
-    assign MDUSrcBE    = Slot0ForwardedSrcBE;
-    assign WriteDataE  = Slot0ForwardedSrcBE;
-  end
+  // The address handed to the load/store unit, selected from whichever slot holds the bundle's one
+  // memory operation.  Each slot's ALU already computes its own sum, so this is only a choice of which
+  // one the LSU listens to.
+  //
+  // It is deliberately a separate output from Slot0IEUAdrE rather than a mux on it.  A single instruction
+  // is never both a control transfer and a memory access -- srcamux steers its one adder to PC+imm or
+  // to rs1+imm -- which is why slot 0 can send one net to both the IFU and the LSU.  That stops being
+  // true across slots: a taken branch in slot 0 needs its target at the IFU in the very cycle slot 1
+  // needs its address at the LSU.  Keeping the nets apart lets both happen, and leaves the IFU's
+  // redirect path exactly as it was.
+  // A fused add + load/store (issue.sv) takes slot 0's sum: the add's result is the access's address.
+  mux2  #(P.XLEN)  lsuadrmux(Slot0IEUAdrE, Slot1IEUAdrE, Slot1MemE & ~Slot1FuseAdrE, LSUAdrE);
+  // The multiplier's operands, from whichever slot holds the bundle's one MDU operation.  These are
+  // the forwarded register values, as slot 0's Slot0ForwardedSrcAE/BE always were.  They are separate
+  // outputs rather than a mux on Slot0ForwardedSrcAE/BE because the FPU reads those too, for slot 0.
+  mux2  #(P.XLEN)  mdusrcamux(Slot0ForwardedSrcAE, Slot1ForwardedSrcAE, Slot1MduE, MDUSrcAE);
+  mux2  #(P.XLEN)  mdusrcbmux(Slot0ForwardedSrcBE, Slot1ForwardedSrcBE, Slot1MduE, MDUSrcBE);
+  // A store's data is rs2 after forwarding, so it comes from whichever slot's forwarding muxes hold
+  // the memory operation.  The slot choice is made before the register, so Memory sees one value.
+  // A fused ALU op + store (issue.sv) stores slot 0's result.
+  mux3  #(P.XLEN)  writedatamux(Slot0ForwardedSrcBE, Slot1ForwardedSrcBE, Slot0IEUResultE, {Slot1FuseStE, Slot1MemE}, WriteDataE);
 
   // Late ALU: when an operand is produced too late to forward in Execute, its consumer is recomputed one
   // stage later, in Memory.  The one late ALU serves one instruction per bundle: a slot 1, a late branch,
@@ -320,22 +294,13 @@ module datapathsuperscalar import cvw::*; #(parameter cvw_t P) (
   // an immediate, which Slot0SrcAE/Slot0SrcBE already include.  LateBrE and Slot0LateRawE are never both set.
 
   if (P.LATE_ALU_SUPPORTED) begin : lateALU
-    if (P.SUPERSCALAR_SUPPORTED) begin : lateinslot1
-      // 00 slot 1's ALU inputs, 01 slot 0's branch operands, 10 slot 0's ALU inputs, 11 slot 1's branch operands
-      mux4  #(P.XLEN)  lateinamux(Slot1SrcAE, Slot0ForwardedSrcAE, Slot0SrcAE, Slot1ForwardedSrcAE, {Slot0LateRawE | LateBr1E, LateBrE}, Slot1LateInAE);
-      mux4  #(P.XLEN)  lateinbmux(Slot1SrcBE, Slot0ForwardedSrcBE, Slot0SrcBE, Slot1ForwardedSrcBE, {Slot0LateRawE | LateBr1E, LateBrE}, Slot1LateInBE);
-    end else begin : lateinslot0                          // only slot 0 can be late
-      mux2  #(P.XLEN)  lateinamux(Slot0ForwardedSrcAE, Slot0SrcAE, Slot0LateRawE, Slot1LateInAE);
-      mux2  #(P.XLEN)  lateinbmux(Slot0ForwardedSrcBE, Slot0SrcBE, Slot0LateRawE, Slot1LateInBE);
-    end
+    // 00 slot 1's ALU inputs, 01 slot 0's branch operands, 10 slot 0's ALU inputs, 11 slot 1's branch operands
+    mux4  #(P.XLEN)  lateinamux(Slot1SrcAE, Slot0ForwardedSrcAE, Slot0SrcAE, Slot1ForwardedSrcAE, {Slot0LateRawE | LateBr1E, LateBrE}, Slot1LateInAE);
+    mux4  #(P.XLEN)  lateinbmux(Slot1SrcBE, Slot0ForwardedSrcBE, Slot0SrcBE, Slot1ForwardedSrcBE, {Slot0LateRawE | LateBr1E, LateBrE}, Slot1LateInBE);
     // The operation travels with the operands: slot 0's for a late slot 0, otherwise slot 1's.
-    if (P.SUPERSCALAR_SUPPORTED) begin : latectrlslot1
-      mux2  #(8)       latectrlmux({Slot1ALUSelectE, Slot1Funct3E, Slot1SubArithE, W64_1E},          // slot 1's operation
-                                   {Slot0ALUSelectE,  Funct3E,   Slot0SubArithE,  W64E},            // slot 0's operation
-                                   Slot0LateRawE, {LateALUSelectE, LateFunct3E, LateSubArithE, LateW64E});
-    end else begin : latectrlslot0
-      assign {LateALUSelectE, LateFunct3E, LateSubArithE, LateW64E} = {Slot0ALUSelectE, Funct3E, Slot0SubArithE, W64E};
-    end
+    mux2  #(8)       latectrlmux({Slot1ALUSelectE, Slot1Funct3E, Slot1SubArithE, W64_1E},          // slot 1's operation
+                                 {Slot0ALUSelectE,  Funct3E,   Slot0SubArithE,  W64E},            // slot 0's operation
+                                 Slot0LateRawE, {LateALUSelectE, LateFunct3E, LateSubArithE, LateW64E});
     flopenrc #(P.XLEN) Slot1SrcAMReg(clk, reset, FlushM, ~StallM, Slot1LateInAE, Slot1SrcAM);
     flopenrc #(P.XLEN) Slot1SrcBMReg(clk, reset, FlushM, ~StallM, Slot1LateInBE, Slot1SrcBM);
     flopenrc #(14)     Slot1LateCtrlMReg(clk, reset, FlushM, ~StallM,
@@ -348,13 +313,8 @@ module datapathsuperscalar import cvw::*; #(parameter cvw_t P) (
     //   Slot1LateM  slot 1's: only when neither a late branch nor a late slot 0 used the late ALU.
     assign Slot0LateM = Slot0LateRawM & (|Slot1LateSelAM | |Slot1LateSelBM);
     assign Slot1LateM = ~LateBrM & ~Slot0LateRawM & (|Slot1LateSelAM | |Slot1LateSelBM);
-    if (P.SUPERSCALAR_SUPPORTED) begin : latesrcslot1
-      mux4  #(P.XLEN)  latesrcamux(Slot1SrcAM, Slot0IEUResultM, Slot0ResultW, Slot1ResultW, Slot1LateSelAM, LateSrcAM);
-      mux4  #(P.XLEN)  latesrcbmux(Slot1SrcBM, Slot0IEUResultM, Slot0ResultW, Slot1ResultW, Slot1LateSelBM, LateSrcBM);
-    end else begin : latesrcslot0                         // no slot 1 result to take (select 11)
-      mux3  #(P.XLEN)  latesrcamux(Slot1SrcAM, Slot0IEUResultM, Slot0ResultW, Slot1LateSelAM, LateSrcAM);
-      mux3  #(P.XLEN)  latesrcbmux(Slot1SrcBM, Slot0IEUResultM, Slot0ResultW, Slot1LateSelBM, LateSrcBM);
-    end
+    mux4  #(P.XLEN)  latesrcamux(Slot1SrcAM, Slot0IEUResultM, Slot0ResultW, Slot1ResultW, Slot1LateSelAM, LateSrcAM);
+    mux4  #(P.XLEN)  latesrcbmux(Slot1SrcBM, Slot0IEUResultM, Slot0ResultW, Slot1ResultW, Slot1LateSelBM, LateSrcBM);
     alu   #(P)       latealu(.A(LateSrcAM), .B(LateSrcBM), .W64(W64_1M & ~LateBrM), .UW64(1'b0),
                              .SubArith(Slot1SubArithM | LateBrM),
                              .ALUSelect(Slot1ALUSelectM), .BSelect(4'b0), .ZBBSelect(4'b0), .Funct3(Slot1Funct3M),
@@ -371,11 +331,7 @@ module datapathsuperscalar import cvw::*; #(parameter cvw_t P) (
     assign LateFlagsM = {(LateSrcAM == LateSrcBM),
                          (LateSignA & ~LateSignB) | (~(LateSignA ^ LateSignB) & LateNeg),    // lt
                          (~LateSignA & LateSignB) | (~(LateSignA ^ LateSignB) & LateNeg)};   // ltu
-    if (P.SUPERSCALAR_SUPPORTED) begin : lateresult1
-      mux2  #(P.XLEN)  lateresultmux(Slot1IEUResultM, Slot1LateResultM, Slot1LateM, Slot1ResultM);
-    end else begin : nolateresult1
-      assign Slot1ResultM = Slot1IEUResultM;
-    end
+    mux2  #(P.XLEN)  lateresultmux(Slot1IEUResultM, Slot1LateResultM, Slot1LateM, Slot1ResultM);
 
     mux2  #(P.XLEN)  latewbmux(IFResultM, Slot1LateResultM, Slot0LateM, IFResultLateM);
   end else begin : nolateALU
