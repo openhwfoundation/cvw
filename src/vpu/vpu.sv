@@ -54,9 +54,9 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   // TODO *** Cannot use decoded control from IEU because the there are overlapping vector instructions?
   output logic [1:0]                VMemRWE, VMemRWM,                           // Memory read/write (to LSU): [1] = read, [0] = write
   output logic [2:0]                VSizeM,
-  output logic [P.VLEN-1:0]         VWriteDataM,                                // Data to be written to memory (to LSU)
+  output logic [P.VPU_BLEN-1:0]     VWriteDataM,                                // Data to be written to memory (to LSU), one beat
   output logic [P.XLEN-1:0]         VEUAdrE, VEUAdrM,                           // Address to be written to memory (to LSU)
-  input logic [P.VLEN-1:0]          VReadDataM,                                // Read data (from LSU)
+  input logic [P.VPU_BLEN-1:0]      VReadDataM,                                // Read data (from LSU), one beat
   output logic [P.XLEN-1:0]         VIntResM,                                   // vl for rd (to IEU)
   output logic                      IllegalVPUInstrD,                           // Is the instruction an illegal fpu instruction (to IFU)
   // Writeback stage
@@ -146,6 +146,9 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   logic [1:0]                  VWriteElementsD;
   logic                        BanksDrainedD, DirectAccessD; // direct bank access for vrgather / vcompress
   logic [4:0]                  DirectVs1D, DirectVs2D;
+  logic                        VLSUStallE;                 // the VLSUIF is partway through an element-mode beat
+  logic                        VPUStallD, VPUStallE, VPUFlushM; // hazard unit's stall and flush plus VLSUStallE
+  logic                        ControllerBusyD;
 
   // divide into control and data path
 
@@ -163,7 +166,15 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   // vector instruction progress under this condiction.
 
 
-  vcontroller #(P) vcontroller(.clk, .reset, .VectorStallD, .VectorFlushD, .StallW,
+  // An element-mode beat of the VLSUIF outlasts its cycle in the VRF stream.  Without a vs3 buffer, the stream, dispatch
+  // and every other EU wait for it: the VPU stalls Decode and Execute and puts a bubble in Memory, as the hazard unit
+  // does for VectorStallE.  The VLSUIF itself keeps the hazard unit's stall.  A stall of the LSU already stalls the
+  // whole VPU through StallM.
+  assign VPUStallD = VectorStallD | VLSUStallE;
+  assign VPUStallE = VectorStallE | VLSUStallE;
+  assign VPUFlushM = VectorFlushM | (VLSUStallE & ~StallM);
+
+  vcontroller #(P) vcontroller(.clk, .reset, .VectorStallD(VPUStallD), .VectorFlushD, .StallW,
                                .InstrD, .VectorD, .STATUS_VS, .VTYPED, .Vs1FinalD, .Vs2FinalD, .VdFinalD,
                                .VMD, .Funct6D, .Funct3D, .VWriteIntD, .VWriteFPD, .VRegWriteD, .VALUSrcAD, .VALUSrcBD,
                                .VALUResultSrcD, .VALUSelectD, .VSubD, .VRSubD, .VMaxD, .VUnsignedD, .VLaneSelectD, .VShiftSelectD, .VMulSelectD, .VMulSignD,
@@ -171,13 +182,17 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
                                .ControllerValidD, .ExecutionUnitReadyD,
                                .ExecutionUnitOrderD, .EnqueueD, .OrderD, .MicroOpIndexD, .BanksDrainedD, .DirectAccessD, .VdEEWD, .VMaskedD, .VWriteElementsD,
                                .HeadOrderW, .HeadCompleteW, .CommitW,
-                               .VPUFrontEndBusyD);
+                               .VPUFrontEndBusyD(ControllerBusyD));
+
+  // a vector instruction waiting in Decode holds the scalar pipeline too
+  assign VPUFrontEndBusyD = ControllerBusyD | (VectorD & VLSUStallE);
 
 
 
   // *** BLEN should be ELEN * max lanes across EU types when the other EUs are added
   // *** byte enables are all ones until masking is added
-  for (i = P.VPU_INT_EU; i < P.VPU_EU; i++) assign VIEUByteMaskW[i] = '1;
+  // the LSU EUs drive their own byte masks (vlsuif)
+  for (i = P.VPU_INT_EU + P.VPU_LSU_EU; i < P.VPU_EU; i++) assign VIEUByteMaskW[i] = '1;
 
   // Old vd streams from VRF banks and fills micro-op's sVRF entry before its result beats arrive
   vactivemask #(P.VLEN) vactivemask(.VLD(VLD[$clog2(P.VLEN):0]), .VdEEWD, .MicroOpIndexD, .VMaskedD, .VWriteElementsD, .v0D,
@@ -187,7 +202,7 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   for (i = 0; i < P.VPU_BANKS; i++) begin : activedelay
     logic [P.VPU_BLEN/8-1:0] Delay [i:0];
     assign Delay[0] = ActiveByteMaskD[i*P.VPU_BLEN/8 +: P.VPU_BLEN/8];
-    for (genvar j = 1; j <= i; j++) flopenr #(P.VPU_BLEN/8) delayreg(clk, reset, ~VectorStallE, Delay[j-1], Delay[j]);
+    for (genvar j = 1; j <= i; j++) flopenr #(P.VPU_BLEN/8) delayreg(clk, reset, ~VPUStallE, Delay[j-1], Delay[j]);
     assign ActiveBankMask[i] = Delay[i];
   end
 
@@ -204,7 +219,7 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   assign DirectVs1D = '0;
   assign DirectVs2D = '0;
 
-  vregfile #(P) vregfile(.clk, .reset, .VectorStallE,
+  vregfile #(P) vregfile(.clk, .reset, .VectorStallE(VPUStallE),
                               .Vs1D(Vs1FinalD), .Vs2D(Vs2FinalD), .VdD(VdFinalD), .OldVdD(EnqueueD), .OrderD, .EUD(ControllerValidD),
                               .DirectAccessD, .DirectVs1D, .DirectVs2D, .BanksDrainedD,
                               .VRD1(VRD1D), .VRD2(VRD2D), .VRD3(VRD3D), .EUVRD1(EUVRD1D), .EUVRD2(EUVRD2D), .EUVRD3(EUVRD3D),
@@ -213,7 +228,7 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
 
 
   for(i = 0; i < P.VPU_INT_EU; i++) begin : vieu
-    vieu #(P) vieu(.clk, .reset, .VectorStallE, .StallM, .StallW, .VectorFlushE, .VectorFlushM, .FlushW,
+    vieu #(P) vieu(.clk, .reset, .VectorStallE(VPUStallE), .StallM, .StallW, .VectorFlushE, .VectorFlushM(VPUFlushM), .FlushW,
                    .ExecutionUnitResultValidW(ExecutionUnitResultValidW[i]),
                    .InstrD, .PCD, .ExecutionUnitOrderD(ExecutionUnitOrderD[i]), .ExecutionUnitOrderW(ExecutionUnitOrderW[i]),
                    .ControllerValidD(ControllerValidD[i]), .ExecutionUnitReadyD(ExecutionUnitReadyD[i]), .VMD, .Funct3D, .Funct6D,
@@ -224,22 +239,20 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
                    .VIEUBeatValidW(VIEUBeatValidW[i]), .VIEUBeatW(VIEUBeatW[i]), .VIEUVdFinalW(VIEUVdFinalW[i]));
   end
 
-  // vector load/store interface: exactly one (P.VPU_LSU_EU == 1), at EU index P.VPU_INT_EU
-  // *** should take the vs3 stream, keeping simple for now
-  for(i = 0; i < P.VPU_LSU_EU; i++) begin : vlsuif
-    vlsuif #(P) vlsuif(.clk, .reset, .VectorStallE, .StallM, .StallW, .VectorFlushE, .VectorFlushM, .FlushW,
-                       .R1D, .VWidthD(InstrD[14:12]), .VdFinalD,
-                       .ValidD(ControllerValidD[i+P.VPU_INT_EU]), .ReadyD(ExecutionUnitReadyD[i+P.VPU_INT_EU]),
-                       .ExecutionUnitOrderD(ExecutionUnitOrderD[i+P.VPU_INT_EU]),
-                       .ExecutionUnitOrderW(ExecutionUnitOrderW[i+P.VPU_INT_EU]),
-                       .BeatValidW(VIEUBeatValidW[i+P.VPU_INT_EU]), .LastBeatW(ExecutionUnitResultValidW[i+P.VPU_INT_EU]),
-                       .BeatW(VIEUBeatW[i+P.VPU_INT_EU]), .VResultW(VIEUResultW[i+P.VPU_INT_EU]),
-                       .VdW(VIEUVdFinalW[i+P.VPU_INT_EU]), .VRegWriteW(VIEUVRegWriteW[i+P.VPU_INT_EU]),
-                       .VMemRWD, .Vs3D(P.VLEN'(VRD3D[0])), .VMemRWE, .VMemRWM, .VWriteDataM, .VEUAdrE, .VEUAdrM, .VSizeM, .VReadDataM);
-
-    //assign VIEUResultToScalarW[i+P.VPU_INT_EU] = '0;
-    assign VIEURegWriteW[i+P.VPU_INT_EU] = '0;
-  end
+  // vector load/store interface: exactly one (P.VPU_LSU_EU == 1, not configurable), at EU index P.VPU_INT_EU.
+  // It alone drives the LSU, and every micro-op of a load/store register group goes to it in order.
+  // takes vs3 from the stream of its own request
+  localparam LSUEU = P.VPU_INT_EU;
+  vlsuif #(P) vlsuif(.clk, .reset, .VectorStallE, .StallM, .StallW, .VectorFlushE, .VectorFlushM, .FlushW,
+                     .R1D, .VWidthD(InstrD[14:12]), .VdFinalD, .MicroOpIndexD,
+                     .ValidD(ControllerValidD[LSUEU]), .ReadyD(ExecutionUnitReadyD[LSUEU]), .VLSUStallE,
+                     .ExecutionUnitOrderD(ExecutionUnitOrderD[LSUEU]),
+                     .ExecutionUnitOrderW(ExecutionUnitOrderW[LSUEU]),
+                     .BeatValidW(VIEUBeatValidW[LSUEU]), .LastBeatW(ExecutionUnitResultValidW[LSUEU]),
+                     .BeatW(VIEUBeatW[LSUEU]), .VResultW(VIEUResultW[LSUEU]), .VByteMaskW(VIEUByteMaskW[LSUEU]),
+                     .VdW(VIEUVdFinalW[LSUEU]), .VRegWriteW(VIEUVRegWriteW[LSUEU]),
+                     .VMemRWD, .ActiveByteMaskD, .VRD3D(EUVRD3D[LSUEU]), .VMemRWE, .VMemRWM, .VWriteDataM, .VEUAdrE, .VEUAdrM, .VSizeM, .VReadDataM);
+  assign VIEURegWriteW[LSUEU] = '0;
 
   for(i = 0; i < P.VPU_FP_EU; i++) begin : vfpeu
     // *** add FPU
@@ -266,7 +279,7 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   assign RegWriteW = | VIEURegWriteW;
 
 
-  assign VPUBackEndBusyE = (~&ExecutionUnitReadyD) & ~VPUFrontEndBusyD;
+  assign VPUBackEndBusyE = (~&ExecutionUnitReadyD) & ~ControllerBusyD;
 
   // vset runs in the scalar pipeline; vconfig computes vl and vtype in Execute and forwards vtype to Decode
   // vmv.x.s, vcpop.m, vfirst.m write rd: once the VPU has drained, the result is computed in Decode and carried down the

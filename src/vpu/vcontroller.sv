@@ -105,12 +105,15 @@ module vcontroller import cvw::*;  #(parameter cvw_t P) (
   logic        DirectStallD;              // direct access stall (wait for bank drain or direct micro-op end)
   logic [2:0]  Vs2EEWD, Vs1EEWD;          // log2(EEW) of Vs2/Vs1, 000 = 1b (mask)
 
-  // Micro-ops from LMUL in vtype; fractional LMUL fits in one register
+  // Micro-ops: registers in the vd group.  LMUL from vtype, or for a load/store EMUL = (EEW / SEW) * LMUL;
+  // a fractional group fits in one register
+  logic [3:0] GroupLog2D;                 // signed log2 of the registers in the group
+  assign GroupLog2D = {VTYPED[2], VTYPED[2:0]} + (|VMemRWD ? {1'b0, VdEEWD} - 4'd3 - {1'b0, VTYPED[5:3]} : 4'd0);
   always_comb
-    case (VTYPED[2:0])
-      3'b001:  MicroOpsD = 4'd2; // m2
-      3'b010:  MicroOpsD = 4'd4; // m4
-      3'b011:  MicroOpsD = 4'd8; // m8
+    case (GroupLog2D)
+      4'd1:    MicroOpsD = 4'd2; // m2
+      4'd2:    MicroOpsD = 4'd4; // m4
+      4'd3:    MicroOpsD = 4'd8; // m8
       default: MicroOpsD = 4'd1; // m1, mf2, mf4, mf8
     endcase
 

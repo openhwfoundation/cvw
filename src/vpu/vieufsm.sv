@@ -39,7 +39,7 @@ module vieufsm import cvw::*;  #(parameter     cvw_t P,
    input logic                   ExtraBeatE,  // run one extra beat past the last for slidedown
    output logic                  ExecutionUnitReadyD,
    output logic                  CaptureD,                   // EU takes the micro-op in Decode
-   output logic [BEATBITLEN-1:0] BeatE,
+   output logic [BEATBITLEN-1:0] BeatD, BeatE,
    output logic                  ExecutionUnitResultValidE,
    output logic                  BeatValidE
    );
@@ -60,7 +60,8 @@ module vieufsm import cvw::*;  #(parameter     cvw_t P,
 
   assign BeatResetD = (ExecutionUnitReadyD & ~LocalStallE) | reset;
 
-  counter #(BEATBITLEN) beatcounter(clk, BeatResetD, BeatIncrD, BeatE);
+  flopenr #(BEATBITLEN) beatreg(clk, BeatResetD, ~LocalStallE, BeatD, BeatE);
+  assign BeatD = BeatResetD ? '0 : BeatE + BeatIncrD;
 
   assign BeatIncrD = BeatValidE & ~LocalStallE;
   assign DoneE = BeatE == BEATBITLEN'(P.VPU_INT_MAX_BEATS - 1) + BEATBITLEN'(ExtraBeatE);

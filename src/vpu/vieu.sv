@@ -117,7 +117,7 @@ module vieu import cvw::*;  #(parameter cvw_t P)
 
   logic       VALUResultSrcW;
 
-  logic [BEATBITLEN-1:0] BeatE, BeatM;
+  logic [BEATBITLEN-1:0] BeatD, BeatE, BeatM;
   logic                  CaptureD;
   logic                  ExecutionUnitResultValidE, ExecutionUnitResultValidM;
   logic [P.VPU_QUEUEDEPTH-1:0] ExecutionUnitOrderE, ExecutionUnitOrderM;
@@ -156,7 +156,7 @@ module vieu import cvw::*;  #(parameter cvw_t P)
   assign VImmE = {P.VPU_INT_LANES{{(P.ELEN-5){InstrE[19] & ~VUImmE}}, InstrE[19:15]}};
 
   vieufsm #(P, BEATBITLEN) vieufsm(.clk, .reset, .VectorFlushE, .LocalStallE(VectorStallE),
-                       .ControllerValidD, .ExecutionUnitReadyD, .CaptureD, .ExtraBeatE(VLaneSelectE[2] & Funct6E[0]), .BeatE, .ExecutionUnitResultValidE, .BeatValidE);
+                       .ControllerValidD, .ExecutionUnitReadyD, .CaptureD, .ExtraBeatE(VLaneSelectE[2] & Funct6E[0]), .BeatD, .BeatE, .ExecutionUnitResultValidE, .BeatValidE);
 
   flopenrc #(P.XLEN) R1EReg  (clk, reset, VectorFlushE, ~VectorStallE & CaptureD, R1D,   R1E);
   flopenrc #($clog2(P.VLEN)+1) VEReg(clk, reset, VectorFlushE, ~VectorStallE & CaptureD, VLD, VLE);
