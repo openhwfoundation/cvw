@@ -38,9 +38,11 @@ module vlsuif import cvw::*;  #(parameter cvw_t P)
   input logic [2:0]                   VWidthD,                        // width field InstrD[14:12]: element size
 
   input logic [4:0]                   VdFinalD,
+  input logic [2:0]                   MicroOpIndexD,                  // register of the micro-op within the vd group
 
   input logic                         ValidD,                         // valid signal from the controller that there is a new operation
   output logic                        ReadyD,                         // ready signal from VLSUIF to controller that it can accept a new operation
+  output logic                        VLSUStallE,                     // element mode holds the beat: stall the VRF stream and the other EUs
   input logic [P.VPU_QUEUEDEPTH-1:0]  ExecutionUnitOrderD,            // program-order tag assigned by the controller
 
   // result to the sVRF: one beat per instruction for now
@@ -57,7 +59,7 @@ module vlsuif import cvw::*;  #(parameter cvw_t P)
   input logic [P.VLEN/8-1:0]          ActiveByteMaskD,                // bytes of vd the micro-op accesses (vl, v0 mask, micro-op index)
 
   // datapath from vregfile
-  input logic [P.VPU_BLEN-1:0]        VRD3D [P.VPU_BANKS-1:0],        // store data (vs3), one beat per VRF bank
+  input logic [P.VPU_BLEN-1:0]        VRD3D,                          // store data (vs3): the beat of this EU's request, one per cycle
 
   // to/from the LSU
   output logic [1:0]                  VMemRWE, VMemRWM,               // Memory read/write (to LSU): [1] = read, [0] = write
@@ -75,10 +77,8 @@ module vlsuif import cvw::*;  #(parameter cvw_t P)
 
   // beat sequencer (vlsufsm)
   localparam BEATBITLEN = $clog2((P.VLEN/P.ELEN) + 1);
-  localparam BEATSELBITS = (P.VPU_BANKS > 1) ? $clog2(P.VPU_BANKS) : 1;  // selects the VRF bank of a beat
   localparam OFFSETBITS = $clog2(P.VPU_BLEN/8);                          // byte within a beat
   logic                         FSMReadyD, CaptureD, BeatIncrD;
-  logic [BEATSELBITS-1:0]       ReadBankD;                        // bank holding the beat Execute takes next
   logic [BEATBITLEN-1:0]        BeatD,BeatE, BeatM;
   logic [OFFSETBITS-1:0]        BeatCountE, BeatCountM, BeatCountW; // element within the beat
   logic                         ExecutionUnitResultValidE, BeatValidE;
@@ -86,20 +86,16 @@ module vlsuif import cvw::*;  #(parameter cvw_t P)
   logic [2:0]                   EEWD, EEWE;
   // instantiate the vector instruction execution unit FSM to sequence the beats of the instruction
   // one beat per VRF bank (VPU_BANKS beats per register), one cycle per element in element mode
+  // the VLSUIF runs on the hazard unit's stall alone, so its own element-mode stall does not hold it
   vlsufsm #(P, BEATBITLEN) vlsufsm(.clk, .reset, .VectorFlushE, .LocalStallE(VectorStallE),
                        .ControllerValidD(ValidD), .ElementModeE, .EEWE, .ExecutionUnitReadyD(FSMReadyD), .CaptureD,
-                       .BeatD, .BeatE, .BeatCountE, .BeatIncrD, .ExecutionUnitResultValidE, .BeatValidE);
+                       .BeatD, .BeatE, .BeatCountE, .BeatIncrD, .ElementStallE(VLSUStallE), .ExecutionUnitResultValidE, .BeatValidE);
 
-  // take one beat from the stream each time Execute moves to a new beat
-  // not cleared by flush
-  // stream holds while Execute stalls
-  // *** a beat in element mode outlasts its cycle in the stream, so later beats of vs3 are lost. Only the beats after the
-  //     partial beat lose their data, which is fine while vl alone limits a store (those beats are empty); masked stores
-  //     and vstart > 0 need the whole register buffered.
-  assign ReadBankD = CaptureD ? '0 : BeatD[BEATSELBITS-1:0];
-  //flopenr #(P.VPU_INT_BLEN) VRD1EReg(clk, reset, ~VectorStallE, VRD1D[ReadBankD], VRD1E);
-  //flopenr #(P.VPU_INT_BLEN) VRD2EReg(clk, reset, ~VectorStallE, VRD2D[ReadBankD], VRD2E);
-  flopenr #(P.VPU_BLEN) VRD3EReg(clk, reset, ~VectorStallE & (CaptureD | BeatIncrD), VRD3D[ReadBankD], VS3E);
+  // take one beat from the stream each time Execute moves to a new beat; not cleared by flush.
+  // The VRF holds the stream while Execute stalls and while an element-mode beat lasts (VLSUStallE), so the next beat
+  // waits in its bank until this one is done.
+  // *** no buffer: element mode stalls the whole VPU; a vs3 buffer would let the other EUs keep going
+  flopenr #(P.VPU_BLEN) VRD3EReg(clk, reset, ~VectorStallE & (CaptureD | BeatIncrD), VRD3D, VS3E);
 
   // log2(element bytes) from the width field: 000 = e8, 101 = e16, 110 = e32, 111 = e64
   always_comb
@@ -118,14 +114,18 @@ module vlsuif import cvw::*;  #(parameter cvw_t P)
   assign VByteMaskE = ActiveByteMaskE[BeatE*(P.VPU_BLEN/8) +: P.VPU_BLEN/8];
 
   // a fully active beat is one BLEN access and an empty beat is one cycle with no access;
-  // a partly active beat (the beat holding vl) accesses one element per cycle
+  // a partly active beat (the beat holding vl) accesses one element per cycle.
+  // The base need only be element-aligned, so without misaligned support in the LSU a beat that is not aligned to the
+  // beat size also goes one (aligned) element per cycle.
   // *** TODO: hold UnitStride from the decoded mop; strided and indexed are always element mode
-  logic UnitStrideE, FullBeatE, EmptyBeatE, ElementActiveE;
+  logic UnitStrideE, FullBeatE, EmptyBeatE, ElementActiveE, BeatMisalignedE;
   logic [OFFSETBITS-1:0] ByteOffsetE;
+  logic [P.XLEN-1:0] BeatAdrE;                                    // address of the beat in Execute
   assign UnitStrideE  = 1'b1;
   assign FullBeatE    = &VByteMaskE;
   assign EmptyBeatE   = ~|VByteMaskE;
-  assign ElementModeE = ~UnitStrideE | ~(FullBeatE | EmptyBeatE);
+  assign BeatMisalignedE = ~(P.ZICCLSM_SUPPORTED & P.DCACHE_SUPPORTED) & |BeatAdrE[OFFSETBITS-1:0];
+  assign ElementModeE = ~UnitStrideE | ~(FullBeatE | EmptyBeatE) | (FullBeatE & BeatMisalignedE);
   assign ByteOffsetE  = BeatCountE << EEWE;                       // element's first byte in the beat
   assign ElementActiveE = VByteMaskE[ByteOffsetE];
 
@@ -183,13 +183,20 @@ module vlsuif import cvw::*;  #(parameter cvw_t P)
   flopenrc #(OFFSETBITS) beatcountwreg(clk, reset, FlushW, ~StallW, BeatCountM, BeatCountW);
   assign VRegWriteW = VLoadW;
 
-  // address flops: the scalar E stage is flushed for vector instructions, so carry rs1 from Decode here
-  // unit-stride: each beat accesses the next VPU_BLEN/8 bytes after the base, and each element of an
-  // element-mode beat its own bytes within the beat
-  // *** TODO: LMUL > 1 micro-ops all get the same rs1, so micro-op k also needs an offset of k*VLEN/8
-  logic [P.XLEN-1:0] VEUBaseAdrE;
-  flopenrc #(P.XLEN) adrereg(clk, reset, VectorFlushE, ~VectorStallE & CaptureD, R1D, VEUBaseAdrE);
-  assign VEUAdrE = VEUBaseAdrE + (P.XLEN'(BeatE) << $clog2(P.VPU_BLEN/8)) + P.XLEN'(ByteOffsetE);
+  // address accumulator: the scalar E stage is flushed for vector instructions, so rs1 is carried from Decode here.
+  // The first micro-op of an instruction loads rs1; every beat Execute finishes, empty ones included, steps it by
+  // VPU_BLEN/8, so the next micro-op of a register group carries on where the last one ended (unit-stride).
+  // An element-mode beat adds the element's offset within the beat.
+  // Not cleared by VectorFlushE, which also puts a bubble in Execute between micro-ops; a flushed instruction
+  // restarts at its first micro-op, which loads rs1 again.
+  // *** constant stride steps by rs2 per element; indexed keeps rs1 and adds vs2
+  logic              FirstMicroOpD, LoadAdrD;
+  logic [P.XLEN-1:0] BeatAdrNextE;
+  assign FirstMicroOpD = MicroOpIndexD == 3'd0;
+  assign LoadAdrD      = CaptureD & FirstMicroOpD;
+  assign BeatAdrNextE  = LoadAdrD ? R1D : BeatAdrE + P.XLEN'(P.VPU_BLEN/8);
+  flopenr #(P.XLEN) beatadrreg(clk, reset, ~VectorStallE & (LoadAdrD | BeatIncrD), BeatAdrNextE, BeatAdrE);
+  assign VEUAdrE = BeatAdrE + P.XLEN'(ByteOffsetE);
   flopenrc #(P.XLEN) adrreg(clk, reset, VectorFlushM, ~StallM, VEUAdrE, VEUAdrM);
 
   // write data flop (E -> M): one VRF bank beat

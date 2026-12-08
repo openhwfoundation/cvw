@@ -43,6 +43,7 @@ module vlsufsm import cvw::*;  #(parameter     cvw_t P,
    output logic [BEATBITLEN-1:0] BeatD, BeatE,
    output logic [$clog2(P.VPU_BLEN/8)-1:0] BeatCountE,       // element within the beat, 0 outside element mode
    output logic                  BeatIncrD,                  // Execute moves to the next beat
+   output logic                  ElementStallE,              // partway through an element-mode beat: the rest of the VPU waits
    output logic                  ExecutionUnitResultValidE,
    output logic                  BeatValidE
    );
@@ -72,7 +73,8 @@ module vlsufsm import cvw::*;  #(parameter     cvw_t P,
   assign LastElementE  = BeatCountE == OFFSETBITS'((P.VPU_BLEN/8 >> EEWE) - 1);
   assign BeatDoneE     = ~ElementModeE | LastElementE;
   assign ElementResetD = BeatResetD | BeatIncrD;
-  assign ElementIncrD  = BeatValidE & ~LocalStallE & ElementModeE & ~LastElementE;
+  assign ElementStallE = BeatValidE & ElementModeE & ~LastElementE;
+  assign ElementIncrD  = ElementStallE & ~LocalStallE;
   counter #(OFFSETBITS) elementcounter(clk, ElementResetD, ElementIncrD, BeatCountE);
 
   assign BeatIncrD = BeatValidE & ~LocalStallE & BeatDoneE;
