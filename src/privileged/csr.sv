@@ -85,13 +85,13 @@ module csr import cvw::*; #(parameter cvw_t P) (
   output logic                     IllegalCSRAccessM,         // Illegal CSR access: CSR doesn't exist or is inaccessible at this privilege level
   output logic                     BigEndianM,                // memory access is big-endian based on privilege mode and STATUS register endian fields
   // Entropy source
-  output logic                     ESReady                    //seed slot can accept a word from the entropy source
+  output logic                     ESReady                    // seed slot can accept a word from the entropy source
 );
 
   localparam MIP = 12'h344;
   localparam SIP = 12'h144;
 
-  logic [P.XLEN-1:0]       CSRMReadValM, CSRSReadValM, CSRUReadValM, CSRCReadValM, CSRZReadValM;
+  logic [P.XLEN-1:0]       CSRMReadValM, CSRSReadValM, CSRUReadValM, CSRCReadValM, CSRZkrReadValM;
   logic [P.XLEN-1:0]       CSRReadValM;
   logic [P.XLEN-1:0]       CSRSrcM;
   logic [P.XLEN-1:0]       CSRRWM, CSRRSM, CSRRCM;
@@ -276,9 +276,9 @@ module csr import cvw::*; #(parameter cvw_t P) (
                         .CSRWriteM, .CSRUWriteM,
                         .SSEED(MSECCFG_REGW[9]), .USEED(MSECCFG_REGW[8]),
                         .ESValid, .ESBits, .ESBist, .ESDead, .ESReady,
-                        .CSRZReadValM, .IllegalCSRZAccessM);
+                        .CSRZkrReadValM, .IllegalCSRZAccessM);
   end else begin
-    assign CSRZReadValM = '0;
+    assign CSRZkrReadValM = '0;
     assign IllegalCSRZAccessM = 1'b1;
     assign ESReady = 1'b0;
   end
@@ -320,7 +320,7 @@ module csr import cvw::*; #(parameter cvw_t P) (
                                                                         (MENVCFG_REGW[0] & SENVCFG_REGW[0]);
 
   // merge CSR Reads
-  assign CSRReadValM = CSRUReadValM | CSRSReadValM | CSRMReadValM | CSRCReadValM | CSRZReadValM;
+  assign CSRReadValM = CSRUReadValM | CSRSReadValM | CSRMReadValM | CSRCReadValM | CSRZkrReadValM;
   flopenrc #(P.XLEN) CSRValWReg(clk, reset, FlushW, ~StallW, CSRReadValM, CSRReadValW);
 
   // merge illegal accesses: illegal if none of the CSR addresses is legal or privilege is insufficient

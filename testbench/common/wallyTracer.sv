@@ -262,7 +262,12 @@ module wallyTracer import cvw::*; #(parameter cvw_t P) (rvviTrace rvvi);
     end
 
     // Zkr CSRs
-    // seed not connected (015)
+    // A seed read wipes the entropy as the instruction leaves Memory, so carry the value it read to Writeback
+    if (P.ZKR_SUPPORTED) begin
+      logic [P.XLEN-1:0] SeedReadValW;
+      flopenr #(P.XLEN) SeedReadValWReg (clk, reset, ~StallW, testbench.dut.core.priv.priv.csr.csrzkr.csrzkr.CSRZkrReadValM, SeedReadValW);
+      `CONNECT_CSR_WE(SEED, 12'h015, SeedReadValW, testbench.dut.core.priv.priv.csr.csrzkr.csrzkr.ConsumeM);
+    end
 
     // extra M mode CSRs for RV32
     if (P.XLEN == 32) begin
