@@ -58,7 +58,7 @@ module csrzkr import cvw::*; #(parameter cvw_t P) (
   assign IllegalCSRZkrAccessM = ~LegalM;                            // Illegal access flag
 
   // One-word slot: filled by the source, emptied by a completed read (wipe-on-read)
-  assign ConsumeM = LegalM & CSRWriteM & InstrValidNotFlushedM;     // a legal read completes this cycle, so take the word.
+  assign ConsumeM = LegalM & InstrValidNotFlushedM;                 // a legal read completes this cycle, so take the word.
   assign ESReady  = ~Full;                                          // slot is empty, or emptied this cycle
 
   always_ff @(posedge clk)
