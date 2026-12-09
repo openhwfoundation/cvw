@@ -9,6 +9,13 @@
 #                                   IR's TDO, so there is no Spike value)
 #   TV_DR <width> <tdi> <tdo>       DR scan; tdo is what Spike shifted out
 #   TV_TLR                          Test-Logic-Reset (TMS high), then idle
+#   TV_TRST                         Pulse the TRST pin (testbench only;
+#                                   Spike is taken through Test-Logic-Reset)
+#   TV_SYSRESET [<0|1>]             Pulse SoC reset_ext, or assert (1) /
+#                                   release (0) it (testbench only; Spike
+#                                   is not reset)
+#   TV_CDCWAIT                      Clock TCK and wait on clk for a
+#                                   ResetCtrl sequence (testbench only)
 #   TV_TCK <ns>                     TCK half-period for the raw scans
 #                                   that follow (testbench only)
 #   TV_RTI <n>                      Run-Test/Idle cycles before each raw
@@ -67,6 +74,25 @@ proc dtm_tlr {} {
     pathmove RESET IDLE
     echo "TV_TLR"
 }
+
+# Pulse TRST. Spike has no TRST pin that OpenOCD can drive here, so
+# its side takes Test-Logic-Reset, which is the TAP state TRST forces.
+proc dtm_trst {} {
+    pathmove RESET IDLE
+    echo "TV_TRST"
+}
+
+# Mid-test core (system) reset. Spike is not reset; post-reset
+# checks must use a spec value (dtm_check / tv_check with a value).
+proc dtm_sysreset {{hold ""}} {
+    if {$hold eq ""} {
+        echo "TV_SYSRESET"
+    } else {
+        echo "TV_SYSRESET $hold"
+    }
+}
+
+proc dtm_cdc_wait {} { echo "TV_CDCWAIT" }
 
 proc dtm_tck {ns} { echo "TV_TCK $ns" }
 proc dtm_rti {n} { echo "TV_RTI $n" }

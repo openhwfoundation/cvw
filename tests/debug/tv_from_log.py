@@ -17,6 +17,11 @@
 #       from DM register <addr>. With <data>, expect those bits of
 #       <data> (the spec value) instead of what Spike returned, and a
 #       successful op even if Spike's response was "F" (failed).
+#   TV_SAME <addr>
+#       Compare the last response from DM register <addr> against the
+#       previous Wally response from that same register (not Spike).
+#       Used when a mid-test core reset leaves Spike's DM out of step
+#       but two Wally reads must still match each other.
 #   TV_DONTCARE_BEGIN / TV_DONTCARE_END
 #       Don't compare the responses of scans in between (for polling
 #       loops whose length depends on timing).
@@ -33,13 +38,20 @@
 #       Test-Logic-Reset; TCK half-period; Run-Test/Idle cycles before
 #       each raw scan (testbench timing only).
 #   TV_TRST
-#       Pulse the TRST pin (testbench only; see lib/dtmcdc.tcl).
+#       Pulse the TRST pin (testbench only; see lib/dtm.tcl).
+#   TV_SYSRESET [<0|1>]
+#       Pulse the SoC reset_ext (no argument), or assert (1) / release
+#       (0) it. Testbench only: Spike is not reset.
+#   TV_CDCWAIT
+#       Clock TCK and wait on clk for a ResetCtrl sequence to finish
+#       (testbench only).
 #
 # Output lines are "[x ]<request> -> <response>[ mask=<hex>]", where
 # "x " means the response is not compared and mask= limits the data
 # bits compared. Raw lines are "[x ]ir|dr <width> <tdi>[ -> <tdo>
-# mask=<hex>[ alt=<value>/<mask>]]", "tlr", "trst", "tck <ns>" and "rti <n>"
-# (hex without 0x); raw scans are compared only when checked.
+# mask=<hex>[ alt=<value>/<mask>]]", "tlr", "trst", "sysreset [<0|1>]",
+# "cdcwait", "tck <ns>" and "rti <n>" (hex without 0x); raw scans are
+# compared only when checked.
 #
 # Usage: tv_from_log.py <openocd.log> <out.tv>
 ###############################################################################
@@ -85,8 +97,10 @@ def main(logname, tvname):
                                 "tdi": int(args[1], 0),
                                 "tdo": int(args[2], 0) if len(args) > 2 else None,
                                 "mask": None, "alt": None, "note": ""})
-            elif name in ("TV_TLR", "TV_TRST"):
+            elif name in ("TV_TLR", "TV_TRST", "TV_CDCWAIT"):
                 vectors.append({"raw": name[3:].lower()})
+            elif name == "TV_SYSRESET":
+                vectors.append({"raw": "sysreset" if not args else f"sysreset {int(args[0])}"})
             elif name in ("TV_TCK", "TV_RTI"):
                 vectors.append({"raw": f"{name[3:].lower()} {int(args[0])}"})
             elif name in ("TV_SCAN_CHECK", "TV_SCAN_ALT"):
@@ -117,6 +131,20 @@ def main(logname, tvname):
                 dontcare = True
             elif name == "TV_DONTCARE_END":
                 dontcare = False
+            elif name == "TV_SAME":
+                addr = f"{int(args[0], 0):02x}"
+                found = None
+                for v in reversed(vectors):
+                    if v.get("raddr") == addr and v["rop"] in "+F":
+                        if found is None:
+                            found = v
+                        else:
+                            break
+                else:
+                    sys.exit(f"{logname}: TV_SAME {addr} needs two earlier responses from @{addr}")
+                found["same"] = True
+                found["dontcare"] = False
+                checks += 1
             elif name == "TV_CHECK":
                 addr = f"{int(args[0], 0):02x}"
                 mask = int(args[1], 0) & 0xFFFFFFFF
@@ -155,10 +183,12 @@ def main(logname, tvname):
                 continue
             if v["note"]:
                 tv.write(v["note"] + "\n")
-            compared = v["mask"] is not None or not (rule or v["dontcare"])
+            compared = v["mask"] is not None or v.get("same") or not (rule or v["dontcare"])
             line = f"{'' if compared else 'x '}{v['req']} -> {v['rop']} {v['rdata']} @{v['raddr']}"
             if v["mask"] is not None and v["mask"] != 0xFFFFFFFF:
                 line += f" mask={v['mask']:08x}"
+            if v.get("same"):
+                line += " same"
             tv.write(line + "\n")
         # Final resume, so the program can reach test_end and stop.
         tv.write(f"{'x ' if rule else ''}w 40000001 @10 -> + 00000000 @00\n")

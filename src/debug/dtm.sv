@@ -94,6 +94,7 @@ module dtm import cvw::*; #(parameter cvw_t P) (
   // Debug Module Interface Control
   logic        DTMHardReset;
   logic        DMIReset;
+  logic        DTMClear;
   logic        Sticky;
 
   logic [1:0]  DMIStatus;
@@ -145,37 +146,33 @@ module dtm import cvw::*; #(parameter cvw_t P) (
   // captured busy has already set Sticky. dmicdc also gates on ~Busy.
   assign ReqSend = UpdateDMI & ~Sticky & ((dmi[1:0] == RD) | (dmi[1:0] == WR));
 
-  dmicdc #(P.DTM_ABITS) cdc (.tck, .TckReset(reset), .ReqSend, .dmi,
+  // DTMClear starts a CDC isolate/clear: Test-Logic-Reset without
+  // TRST, or dtmhardreset. TRST itself is reset_b of the TCK-side
+  // ResetCtrl and must not also be a Start, or a second sequence
+  // would begin when TRST is released.
+  assign DTMHardReset = UpdateDTMCS & dtmcs[17];
+  assign DMIReset     = UpdateDTMCS & dtmcs[16];
+  assign DTMClear     = DTMHardReset | (~resetn & trstn);
+
+  dmicdc #(P.DTM_ABITS) cdc (.tck, .trstn, .DTMClear, .ReqSend, .dmi,
     .Busy, .RspValid, .RspData, .RspOp,
     .clk, .reset,
     .DMIADDR, .DMIDATA, .DMIOP, .DMIREADY, .DMIVALID,
     .DMIRSPDATA, .DMIRSPOP, .DMIRSPREADY, .DMIRSPVALID);
 
-  assign DTMHardReset = UpdateDTMCS & dtmcs[17];
-  assign DMIReset     = UpdateDTMCS & dtmcs[16];
-
   assign DTMCSNext = {11'b0, 3'd4, DTMHardReset, DMIReset, 1'b0, 3'd0, DMIStatus, P.DTM_ABITS, 4'b1};
 
-  // Sticky busy error: set when a scan captures dmi while an access is in flight
-  always_ff @(posedge tck) begin
-    if (reset | ~resetn | DMIReset | DTMHardReset) begin
-      Sticky <= 0;
-    end else if (CaptureDMI & Busy) begin
-      Sticky <= 1;
-    end
-  end
+  // Sticky busy error: set when a scan captures dmi while an access
+  // is in flight Isolate is included in the busy signal so if the
+  // debug module is resetting the DMI and a DMI command comes over
+  // JTAG, the sticky bit is set.
+  flopenr #(1) stickyreg (tck, ~resetn | DMIReset | DTMHardReset, CaptureDMI & Busy, 1'b1, Sticky);
 
   // An access in flight can't be cancelled across the crossing. After
   // dtmhardreset or Test-Logic-Reset, drop its response when it arrives.
   // Cleared whenever nothing is in flight (Busy also drops in the
   // RspValid cycle), which also initializes it on the first TCK edge.
-  always_ff @(posedge tck) begin
-    if (~Busy) begin
-      Discard <= 0;
-    end else if (~resetn | DTMHardReset) begin
-      Discard <= 1;
-    end
-  end
+  flopenr #(1) discardreg (tck, ~Busy, ~resetn | DTMHardReset, 1'b1, Discard);
 
   // DMI result captured by the next scan. Update-DR records the address
   // and data scanned in; the response then replaces the data for a read

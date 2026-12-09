@@ -7,6 +7,8 @@
 #   tv_check a mask [v]  compare the mask bits of the last read of DM
 #                        register a; with v, expect v's bits there (the
 #                        spec value, where Spike's DM differs)
+#   tv_same a            the last read of a must match the previous
+#                        Wally response from a (replay only)
 #   poll_until ...       polling whose length depends on timing is not
 #                        compared
 ######################################################################
@@ -34,6 +36,12 @@ proc tv_check {addr mask args} {
     } else {
         echo [format "TV_CHECK 0x%02x 0x%08x 0x%08x" $addr [expr {$mask & 0xffffffff}] [expr {[lindex $args 0] & 0xffffffff}]]
     }
+}
+
+# Compare the last read of DM register addr to the previous Wally
+# (replay) response from that register, not to Spike.
+proc tv_same {addr} {
+    echo [format "TV_SAME 0x%02x" $addr]
 }
 
 proc dmi_rd {addr} { return [riscv dmi_read $addr] }

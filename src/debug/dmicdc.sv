@@ -39,21 +39,37 @@
 // Request:  TCK: ReqToggle flips  -> clk: DMIVALID one-cycle pulse
 // Response: clk: AckToggle flips on DMIRSPVALID -> TCK: RspValid pulse
 //
-// Reset: TCK may not run while reset is asserted (the testbench and
-// most probes park it), so the TCK-side handshake flops reset
-// asynchronously on TckReset, like the TAP controller does. The
-// clk-side flops reset synchronously on reset. Both sides must be
-// reset together or the toggles disagree and the crossing sticks busy
-// or sends a phantom request. TckReset should therefore be the system
-// reset, not the TAP's Test-Logic-Reset or dtmhardreset.
+// Reset: TRST and the core reset are decoupled, so either side can be
+// reset or cleared while a transfer is in flight. A
+// dmi_reset_ctrl_half in each domain walks both sides through
+// isolate, then clear, then resume:
+//
+//   * reset_b is asynchronous and forces ISOLATE, so the other side
+//     sees the request even if this side's clock is stopped. On TCK
+//     that is TRST (trstn); on the core it is the system reset.
+//   * DTMClear is a synchronous start request (Test-Logic-Reset
+//     without TRST, or dtmhardreset). The one-cycle pulse is held
+//     until the FSM accepts it (Start && Echo == IDLE).
+//   * Isolate stops new traffic on both sides before any handshake
+//     flop is cleared: TCK blocks ReqLaunch and suppresses RspValid;
+//     the core ignores the request edge detector and will not flip
+//     AckToggle. Busy stays high so dmistat = 3 for the sequence.
+//   * Clear then resets the toggle path, including the two-flop
+//     synchronizers, so a leftover edge cannot become a phantom
+//     request or a duplicated abstract command.
+//
+// The Echo path is required: the initiator advances only when the
+// other side has finished the same phase (dmi_reset_fsm.sv,
+// ISOLATE/CLEAR/POST_CLEAR). That is the two-way handshake.
 
 module dmicdc #(parameter ABITS = 7) (
   // TCK domain (DTM side)
   input  logic                tck,
-  input  logic                TckReset,     // asynchronous; see above
+  input  logic                trstn,        // asynchronous TCK-side reset_b (TRST)
+  input  logic                DTMClear,     // synchronous start (TLR or dtmhardreset)
   input  logic                ReqSend,      // one-TCK-cycle strobe to launch a request
   input  logic [ABITS+34-1:0] dmi,          // scanned {address, data, op}; sampled on launch
-  output logic                Busy,         // request in flight
+  output logic                Busy,         // request in flight, or a reset sequence
   output logic                RspValid,     // one-TCK-cycle pulse when the response arrives
   output logic [31:0]         RspData,
   output logic [1:0]          RspOp,
@@ -79,6 +95,10 @@ module dmicdc #(parameter ABITS = 7) (
 );
 
   // TCK domain
+  logic                Isolate, Clear;
+  logic                Start, StartHold;
+  logic [1:0]          PhaseOut, EchoOut;
+  logic                ClrAck;
   logic                ReqLaunch;
   logic                ReqToggle;
   logic [ABITS+34-1:0] ReqHold;
@@ -86,33 +106,66 @@ module dmicdc #(parameter ABITS = 7) (
 
 
   // clk domain
-  logic ReqToggleClk, ReqToggleClkPrev;
-  logic AckToggle, AckToggleNext;
+  logic                DMIsolate, DMClear;
+  logic [1:0]          DMPhase, DMEcho;
+  logic                DMClrAck;
+  logic                ReqToggleClkMid, ReqToggleClk, ReqToggleClkPrev;
+  logic                AckToggle, AckToggleNext, AckEn;
+
+  ///////////////////////////////////////////
+  // Reset controller (both sides)
+  ///////////////////////////////////////////
+
+  // Latch a one-cycle (or short) start request until the local FSM
+  // leaves IDLE, which is when Start is accepted. TRST clears the
+  // latch: reset_b already started the sequence.
+  always_ff @(posedge tck, negedge trstn)
+    if (~trstn)                 StartHold <= 1'b0;
+    else if (DTMClear)          StartHold <= 1'b1;
+    else if (PhaseOut != 2'b00) StartHold <= 1'b0;
+
+  assign Start = StartHold;
+
+  dmi_reset_ctrl_half tckrst (
+    .clock(tck), .reset_b(trstn),
+    .Start, .IsoAck(1'b1), .ClrAck(1'b1),
+    .PhaseIn(DMPhase), .EchoIn(DMEcho),
+    .Isolate, .Clear, .PhaseOut, .EchoOut
+  );
+
+  // The core has no synchronous clear request; its reset_b is the
+  // (active-high) system reset, inverted for ResetCtrl.
+  dmi_reset_ctrl_half dmrst (
+    .clock(clk), .reset_b(~reset),
+    .Start(1'b0), .IsoAck(1'b1), .ClrAck(1'b1),
+    .PhaseIn(PhaseOut), .EchoIn(EchoOut),
+    .Isolate(DMIsolate), .Clear(DMClear), .PhaseOut(DMPhase), .EchoOut(DMEcho)
+  );
 
   ///////////////////////////////////////////
   // Request: TCK -> clk
   ///////////////////////////////////////////
 
-  // Launch only when idle. The payload register is written on the
-  // same edge the toggle flips, and is held until the response returns.
-  assign ReqLaunch = ReqSend & ~Busy;
-
-  always_ff @(posedge tck, posedge TckReset)
-    if (TckReset)       ReqToggle <= 1'b0;
-    else if (ReqLaunch) ReqToggle <= ~ReqToggle;
+  // Launch only when idle. Isolate blocks a launch for the whole
+  // reset sequence, including the cycles after Clear has already
+  // dropped the in-flight Busy term.
+  assign ReqLaunch = ReqSend & ~Busy & ~Isolate;
 
   // Payload (hold) register. No reset: the DM only samples it on
   // DMIVALID, which can't occur until after a launch has loaded it.
   flopen #(ABITS+34) reqholdreg (tck, ReqLaunch, dmi, ReqHold);
   assign {DMIADDR, DMIDATA, DMIOP} = ReqHold;
 
-  // Synchronize the toggle into clk, then edge detect it into a
-  // one-cycle DMIVALID pulse. clk runs during reset, so these flush to
-  // the reset value of ReqToggle without needing a reset of their own.
-  synchronizer reqsync       (clk, ReqToggle, ReqToggleClk);
-  flop #(1)    reqtoggleprev (clk, ReqToggleClk, ReqToggleClkPrev);
+  // Toggle and its synchronizer. Cleared only in the CLEAR phase,
+  // after both sides have isolated, so a mid-flight edge cannot
+  // appear as a new request on the other side.
+  flopenr #(1) reqtogglereg (tck, Clear, ReqLaunch, ~ReqToggle, ReqToggle);
 
-  assign DMIVALID = ReqToggleClk ^ ReqToggleClkPrev;
+  // TCK -> clk synchronizer
+  syncr reqsync (clk, DMClear, ReqToggle,  ReqToggleClk);
+  flopr #(1) reqtoggleprev (clk, DMClear, ReqToggleClk, ReqToggleClkPrev);
+
+  assign DMIVALID = ~DMIsolate & (ReqToggleClk ^ ReqToggleClkPrev);
 
   // The CDC can always take a response; the DM answers the cycle after
   // DMIVALID and never applies backpressure.
@@ -123,22 +176,22 @@ module dmicdc #(parameter ABITS = 7) (
   ///////////////////////////////////////////
 
   // Capture the response and flip the ack toggle on the same edge.
-  // The response register holds until the next DMIRSPVALID, which
-  // cannot occur before TCK has seen this ack and launched again.
+  // The response register holds until the next accepted DMIRSPVALID.
+  // Isolate/Clear drop an in-flight DM response so it cannot come
+  // out as RspValid after the crossing is cleared.
   assign AckToggleNext = ~AckToggle;
+  assign AckEn         = DMIRSPVALID & ~DMIsolate;
 
-  flopenr #(1) acktogglereg (clk, reset, DMIRSPVALID, AckToggleNext, AckToggle);
-  flopen #(34) rspdatareg   (clk, DMIRSPVALID,
+  flopenr #(1) acktogglereg (clk, DMClear, AckEn, AckToggleNext, AckToggle);
+  flopen #(34) rspdatareg   (clk, AckEn,
                              {DMIRSPDATA, DMIRSPOP},
                              {RspData, RspOp});
 
-  // Synchronize the ack toggle into TCK, then edge detect it into a
-  // one-cycle RspValid pulse. These reset asynchronously because TCK
-  // may be stopped during reset.
-  synchronizerar acksync       (tck, TckReset, AckToggle, AckToggleTck);
-  flopar #(1)    acktoggleprev (tck, TckReset, AckToggleTck, AckToggleTckPrev);
+  // clk -> TCK Synchronizer
+  syncr acksync (tck, Clear, AckToggle, AckToggleTck);
+  flopr #(1) acktoggleprev (tck, Clear, AckToggleTck, AckToggleTckPrev);
 
-  assign RspValid = AckToggleTck ^ AckToggleTckPrev;
-  assign Busy     = ReqToggle ^ AckToggleTck;
+  assign RspValid = ~Isolate & (AckToggleTck ^ AckToggleTckPrev);
+  assign Busy     = Isolate | (ReqToggle ^ AckToggleTck);
 
 endmodule

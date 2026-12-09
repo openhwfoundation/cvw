@@ -94,6 +94,7 @@ module testbench;
   // Debugger signals
   logic        tck, tms, tdi, tdo;
   logic        trstn; // JTAG TRST, active low, from the debugger
+  logic        sysreset_req; // mid-test core reset, from the debugger
 
   // DUT signals
   logic [P.AHBW-1:0]    HRDATAEXT;
@@ -403,7 +404,8 @@ module testbench;
   // fsm output control logic
   assign reset_ext = CurrState == STATE_TESTBENCH_RESET | CurrState == STATE_INIT_TEST |
                      CurrState == STATE_RESET_MEMORIES | CurrState == STATE_RESET_MEMORIES2 |
-                     CurrState == STATE_LOAD_MEMORIES | CurrState ==STATE_RESET_TEST;
+                     CurrState == STATE_LOAD_MEMORIES | CurrState ==STATE_RESET_TEST |
+                     sysreset_req;
   // this initialization is very expensive, only do it for coremark.
   assign ResetMem = (CurrState == STATE_RESET_MEMORIES | CurrState == STATE_RESET_MEMORIES2) & TEST == "coremark";
   assign LoadMem = CurrState == STATE_LOAD_MEMORIES;
@@ -736,9 +738,10 @@ module testbench;
   end
 
   if (P.DEBUG_SUPPORTED) begin
-    debugger #(P) debugger(.clk, .reset, .tck, .tms, .tdi, .trstn, .tdo, .filename(debugger_filename), .DebuggerErrors);
+    debugger #(P) debugger(.clk, .reset, .tck, .tms, .tdi, .trstn, .sysreset_req, .tdo, .filename(debugger_filename), .DebuggerErrors);
   end else begin
     assign trstn = 1;
+    assign sysreset_req = 0;
     assign tck = 1;
     assign tdi = 0;
     assign tms = 0;

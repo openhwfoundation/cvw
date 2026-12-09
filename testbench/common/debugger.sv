@@ -44,10 +44,15 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
   input  logic clk, reset,
   output logic tck, tms, tdi,
   output logic trstn,         // active-low TRST ("trst" lines)
+  output logic sysreset_req,  // pulse/hold the SoC reset_ext ("sysreset" lines)
   input  logic tdo,
   input string filename,
   output int unsigned DebuggerErrors
 );
+  // TCK delays come from tcktime at runtime (set by "tck" lines); always
+  // a whole, nonzero number of ns, never #0.
+  /* verilator lint_off ZERODLY */
+
   // TCK half-period in time units (whole ns; the testbench has no
   // timescale). A "tck <n>" testvector line changes it until the end of
   // that test. The smallest is 1, which makes TCK 5 times faster than
@@ -70,6 +75,15 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
   // edge-triggered process, which gets its own trigger.
   logic trstnReq = 1'b1;
   always @(posedge trstnReq, negedge trstnReq) trstn <= trstnReq;
+
+  // Same Verilator trigger as trstn: sysreset_req only reaches
+  // combinational logic in the testbench (it is ORed into reset_ext).
+  logic sysresetReq = 1'b0;
+  always @(posedge sysresetReq, negedge sysresetReq) sysreset_req <= sysresetReq;
+  // Set for the whole sysreset task so the initial block's
+  // @(negedge reset) does not treat a mid-test core reset as the
+  // start of a new test (that would restart the replay forever).
+  bit mid_test_reset = 1'b0;
 
   // ANSII color codes
   string red     = "\033[1;31m"; // Red text
@@ -217,6 +231,49 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
     trstnReq = 1;
     repeat (4) jtag_cycle_rise(1'b0, 1'b0, o);
     repeat (4) @(posedge clk);
+    // TRST starts a ResetCtrl sequence; clock both domains long
+    // enough for isolate/clear and the Sync2 filters to finish.
+    cdc_wait();
+  endtask
+
+  // Clock TCK (TMS low, stay in Run-Test/Idle or TLR-exit idle) and
+  // wait on clk long enough for a ResetCtrl sequence to complete.
+  // Does not change the system clock period.
+  task automatic cdc_wait();
+    logic o;
+    // A full isolate/clear/post-clear/idle handshake has to cross
+    // Sync2 (2-flop + stable-for-2) four times on each side. 16 TCK
+    // was just under that budget, and a clk-only wait after that
+    // freezes TCK so Isolate can still be high at the next Capture-DR.
+    // Keep TCK running (TMS=0: stay in Run-Test/Idle, or leave TLR
+    // so DTMClear is not held). The system clock period is unchanged.
+    repeat (64) jtag_cycle_rise(1'b0, 1'b0, o);
+  endtask
+
+  // Core-side (system) reset, testbench only. "sysreset" pulses
+  // reset_ext, waits for the CDC sequence, and leaves the TAP where
+  // it was (TRST is the TAP's reset). "sysreset 1" asserts and
+  // returns so a later scan can observe dmistat=3; "sysreset 0"
+  // deasserts and waits for the handshake to finish.
+  task automatic jtag_sysreset(input int hold);
+    logic o;
+    mid_test_reset = 1'b1;
+    if (hold == 1) begin
+      sysresetReq = 1;
+      repeat (4) @(posedge clk);
+      repeat (4) jtag_cycle_rise(1'b0, 1'b0, o);
+    end else if (hold == 0) begin
+      sysresetReq = 0;
+      cdc_wait();
+    end else begin
+      sysresetReq = 1;
+      repeat (8) @(posedge clk);
+      sysresetReq = 0;
+      cdc_wait();
+      mid_test_reset = 1'b0;
+    end
+    // hold==1 leaves mid_test_reset set until the matching release.
+    if (hold == 0) mid_test_reset = 1'b0;
   endtask
 
   // JTAG_DR Class that generalizes the task of reading and writing
@@ -360,7 +417,7 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
 
     // Raw JTAG lines, each run just before DMI testvector [vecidx]
     typedef struct {
-      string       kind;     // "ir", "dr", "tlr", "trst", "tck", "rti"
+      string       kind;     // "ir", "dr", "tlr", "trst", "sysreset", "cdcwait", "tck", "rti"
       int          width;    // scan width, or the tck/rti argument
       logic [63:0] tdi, expected, mask, alt, altmask;
       int          vecidx;
@@ -372,10 +429,13 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
     logic [40:0] testvectors[$];
     logic [40:0] expected_outputs[$];
     logic [40:0] cmpmask[$];   // response bits compared ("x " = none, mask= data bits)
+    bit          sameflag[$];  // compare data to the previous Wally response at this addr
     bit          strict;       // "#pragma strict": no knownExceptions
 
     // Error tracking
     int          error_locations[$];
+    logic [31:0] same_data [0:127];
+    bit          same_seen [0:127];
 
     // Get the last resume for triggering error read out.
     int          endIndex;
@@ -513,6 +573,7 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
       testvectors = {};
       expected_outputs = {};
       cmpmask = {};
+      sameflag = {};
       rawops = {};
       strict = 0;
       setTckTime(TCKTIME);
@@ -538,9 +599,10 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
           split(line, " ", items);
 
           // Raw JTAG lines: "ir|dr <width> <tdi>[ -> <tdo> mask=<m>[ alt=<v>/<m>]]",
-          // "tlr", "trst", "tck <n>", "rti <n>" (hex without 0x)
+          // "tlr", "trst", "sysreset [<0|1>]", "cdcwait", "tck <n>", "rti <n>"
           if (items[0] == "ir" | items[0] == "dr" | items[0] == "tlr" |
-              items[0] == "tck" | items[0] == "rti" | items[0] == "trst") begin
+              items[0] == "tck" | items[0] == "rti" | items[0] == "trst" |
+              items[0] == "sysreset" | items[0] == "cdcwait") begin
             rawop_t r;
             r.kind = items[0];
             r.width = (items.size() > 1) ? items[1].atoi() : 0;
@@ -577,6 +639,11 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
           // Optional "mask=<hex>": compare only these data bits
           if (items.size() > 7 && items[7].substr(0, 4) == "mask=")
             cmpmask[cmpmask.size()-1][33:2] = 32'(items[7].substr(5, 12).atohex());
+
+          sameflag.push_back(1'b0);
+          if ((items.size() > 7 && items[7] == "same") ||
+              (items.size() > 8 && items[8] == "same"))
+            sameflag[sameflag.size()-1] = 1'b1;
         end
       end
 
@@ -798,6 +865,7 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
       // Reset errors back to zero
       error_locations = {};
       setDebuggerErrors(0);
+      foreach (same_seen[j]) same_seen[j] = 1'b0;
       this.getEndVector();
       rp = 0;
       foreach (testvectors[i]) begin
@@ -838,8 +906,39 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
         // Update State after using the previous state to determine exception value
         this.changeState(testvectors[i]);
 
+        // "same": compare this response's data to the previous Wally
+        // response from the same DM register, not to Spike. The
+        // capturing scan is a NOP (request addr 00); key off the
+        // register in the expected response (and, when recording,
+        // off the address of the preceding read).
+        if (sameflag[i]) begin
+          logic [6:0] saddr;
+          string red    = "\033[1;31m";
+          string normal = "\033[0m";
+          saddr = expected_outputs[i][40:34];
+          if (!same_seen[saddr]) begin
+            $display("%sFAILED:%s same-check at vector %0d has no earlier Wally response from addr %2h",
+                     red, normal, i, saddr);
+            error_locations.push_back(i);
+          end else if (this.dmireg.result[33:2] != same_data[saddr]) begin
+            $display("%sFAILED:%s Wally response changed at addr %2h (duplicated side effect?)",
+                     red, normal, saddr);
+            $display("  Previous[%0d] data = %8h", i, same_data[saddr]);
+            $display("  Actual[%0d]   data = %8h", i, this.dmireg.result[33:2]);
+            error_locations.push_back(i);
+          end
+        end
+
+        // Record NOP captures that complete a read. Do not use the
+        // request address (00 on a capturing NOP) and do not record
+        // write echoes, which would overwrite the value tv_same needs.
+        if (i > 0 && testvectors[i][1:0] == 2'b00 && testvectors[i-1][1:0] == 2'b01) begin
+          same_data[testvectors[i-1][40:34]] = this.dmireg.result[33:2];
+          same_seen[testvectors[i-1][40:34]] = 1'b1;
+        end
+
         // Assert that the output should equal what Spike outputs.
-        assert(((this.dmireg.result ^ expected_outputs[i]) & cmpmask[i]) == '0 | exception | i == 0) begin
+        assert(((this.dmireg.result ^ expected_outputs[i]) & cmpmask[i]) == '0 | exception | i == 0 | sameflag[i]) begin
           string green   = "\033[1;32m"; // Green text
           string normal  = "\033[0m";    // Reset to default
           exception = 0;
@@ -857,6 +956,11 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
           $display("  Actual[%0d] =  addr: %2h, data: %8h, op: %2b", i, this.dmireg.result[40:34], this.dmireg.result[33:2], this.dmireg.result[1:0]);
           error_locations.push_back(i);
         end
+      end
+      // Raw lines after the last DMI vector (vecidx == size)
+      while (rp < rawops.size()) begin
+        this.run_rawop(rawops[rp], rp);
+        rp++;
       end
     endtask
 
@@ -876,6 +980,8 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
           jtag_trst();
           setCurIr(5'h01); // IDCODE
         end
+        "sysreset": jtag_sysreset(r.width == 0 && r.text == "sysreset" ? -1 : r.width);
+        "cdcwait": cdc_wait();
         default: begin
           raw_scan(r.kind == "ir", r.width, r.tdi, out);
           if (r.kind == "ir") setCurIr(5'(r.tdi >> (r.width - 5))); // last 5 bits in
@@ -926,10 +1032,10 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
 
   // Debug Commands
   initial begin
-    JTAG_DR #(32) idcode = new();
-    JTAG_DR #(32) dtmcs = new();
-    DMI dmireg = new();
-    Debugger debugger = new();
+    static JTAG_DR #(32) idcode = new();
+    static JTAG_DR #(32) dtmcs = new();
+    static DMI dmireg = new();
+    static Debugger debugger = new();
 
     // Park JTAG pins: TCK high, TMS high (TAP stays in Test-Logic-Reset).
     // TAP is also held in reset by system reset; these pins stay parked for
@@ -939,11 +1045,14 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
     tdi = 1'b0;
     trstn = 1'b1;
     trstnReq = 1'b1;
+    sysreset_req = 1'b0;
+    sysresetReq = 1'b0;
 
     fork : debugger_main
       begin
         forever begin
           @(negedge reset);
+          if (mid_test_reset) continue; // mid-test sysreset, keep going
           disable fork;
 
           fork
@@ -958,6 +1067,9 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
       end
     join_none
   end
+
+
+  /* verilator lint_on ZERODLY */
 endmodule
 
 // typedef string stringarr[];
