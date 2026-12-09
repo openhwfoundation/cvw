@@ -37,6 +37,7 @@ module vdispatcher import cvw::*;  #(parameter cvw_t P) (
   input  logic [4:0]  Vs1D, Vs2D, VdD,
   input  logic        Vs1EnD, Vs2EnD,          // vs1/vs2 field is a vector register, not scalar or imm
   input  logic [3:0]  MicroOpsD,
+  input  logic        Vs1HalfD, Vs2HalfD,      // source register steps every other micro-op (widening)
   // EU requirements
   input  logic [2:0]  VEUTypeD,                // type of EU an instruction needs (INT, FP, LSU)
   input  logic [4:0]  VOpClassD,               // execution block requirement for EU
@@ -110,7 +111,7 @@ module vdispatcher import cvw::*;  #(parameter cvw_t P) (
   flopr #(1) DirectAccessReg(clk, reset, DirectAccessNextD, DirectAccessD);
 
   lmulsequencer lmulsequencer(.clk, .reset, .VectorStallD(DispatchStallD), .VectorFlushD,
-                                   .VectorD, .Vs1D, .Vs2D, .VdD, .Vs1EnD, .Vs2EnD, .MicroOpsD,
+                                   .VectorD, .Vs1D, .Vs2D, .VdD, .Vs1EnD, .Vs2EnD, .MicroOpsD, .Vs1HalfD, .Vs2HalfD,
                                    .AnyExecutionUnitReadyD, .Vs1FinalD, .Vs2FinalD, .VdFinalD,
                               .MicroVectorD, .MicroOpNotLastD, .MicroOpIndexD, .VHazardD, .VHazardStallD, .EUBusyStallD);
 

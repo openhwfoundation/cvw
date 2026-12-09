@@ -120,8 +120,8 @@ module vcontroller import cvw::*;  #(parameter cvw_t P) (
       default:  MicroOpsD = 4'd1; // m1, mf2, mf4, mf8 (mf2 widening fills one vd register)
     endcase
 
-  assign Vs1HalfD = VdWideD & (Vs1EEWD != VdEEWD);
-  assign Vs2HalfD = VdWideD & (Vs2EEWD != VdEEWD);  // vwadd.w: vs2 is 2*SEW and steps with vd
+  assign Vs1HalfD = VdWideD & (Vs1EEWD != VdEEWD);  // the second check is for the (.wv) forms
+  assign Vs2HalfD = VdWideD & (Vs2EEWD != VdEEWD);
 
 
   vdecoder #(P) vdecoder(.clk, .reset, .VectorStallD, .VectorFlushD,
