@@ -284,66 +284,17 @@ typedef struct packed {
   int           PMPCFG_ENTRIES;
 
   // Floating point constants for Quad, Double, Single, and Half precisions
-  int           Q_LEN;
-  int           Q_NE;
-  int           Q_NF;
-  int           Q_BIAS;
-  logic [1:0]   Q_FMT;
-  int           D_LEN;
-  int           D_NE;
-  int           D_NF;
-  int           D_BIAS;
-  logic [1:0]   D_FMT;
-  int           S_LEN;
-  int           S_NE;
-  int           S_NF;
-  int           S_BIAS;
-  logic [1:0]   S_FMT;
-  int           H_LEN;
-  int           H_NE;
-  int           H_NF;
-  int           H_BIAS;
-  logic [1:0]   H_FMT;
 
   // Floating point length FLEN and number of exponent (NE) and fraction (NF) bits
   int           FLEN;
-  int           LOGFLEN;
-  int           NE;
-  int           NF;
-  logic [1:0]   FMT;
-  int           BIAS;
 
   // Floating point constants needed for FPU parameterization
-  int           FPSIZES;
-  int           FMTBITS;
-  int           LEN1;
-  int           NE1;
-  int           NF1;
-  logic [1:0]   FMT1;
-  int           BIAS1;
-  int           LEN2;
-  int           NE2;
-  int           NF2;
-  logic [1:0]   FMT2;
-  int           BIAS2;
 
   // largest length in IEU/FPU
-  int           CVTLEN;
   int           LLEN;
-  int           LOGCVTLEN;
-  int           NORMSHIFTSZ;
-  int           LOGNORMSHIFTSZ;
-  int           FMALEN;
 
   // division constants
-  int           LOGR;
-  int           RK;
-  int           FPDUR;
-  int           DURLEN;
-  int           DIVb;
-  int           DIVBLEN;
   // integer division/remainder constants
-  int           INTDIVb;
 
   // Vector extensions
   int            VLEN;

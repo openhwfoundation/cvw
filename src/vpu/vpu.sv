@@ -92,6 +92,8 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   logic [2:0] VALUSelectD;
   logic       VSubD;
   logic       VRSubD;
+  logic       VMaxD;
+  logic       VUnsignedD;
   logic [2:0] VLaneSelectD;                   // vlane result select
   logic [1:0] VShiftSelectD;                  // vlane shift: 00 sll, 10 srl, 11 sra
   logic [1:0] VMulSelectD;                    // vmul result: 00 low, 01 high (vmulh*), 10 widening (vwmul*)
@@ -117,6 +119,7 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
 
   localparam BEATBITLEN = $clog2((P.VLEN/P.ELEN) + 1);
   logic [P.VPU_BLEN-1:0] VRD1D [P.VPU_BANKS-1:0], VRD2D [P.VPU_BANKS-1:0], VRD3D [P.VPU_BANKS-1:0]; // beat from each VRF bank
+  logic [P.VPU_BLEN-1:0] EUVRD1D [P.VPU_EU-1:0], EUVRD2D [P.VPU_EU-1:0], EUVRD3D [P.VPU_EU-1:0];      // beat of each EU's request
 
   logic            VRegWriteW, RegWriteW;
   logic [P.VPU_QUEUEDEPTH-1:0] HeadOrderW;
@@ -163,7 +166,7 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   vcontroller #(P) vcontroller(.clk, .reset, .VectorStallD, .VectorFlushD, .StallW,
                                .InstrD, .VectorD, .STATUS_VS, .VTYPED, .Vs1FinalD, .Vs2FinalD, .VdFinalD,
                                .VMD, .Funct6D, .Funct3D, .VWriteIntD, .VWriteFPD, .VRegWriteD, .VALUSrcAD, .VALUSrcBD,
-                               .VALUResultSrcD, .VALUSelectD, .VSubD, .VRSubD, .VLaneSelectD, .VShiftSelectD, .VMulSelectD, .VMulSignD,
+                               .VALUResultSrcD, .VALUSelectD, .VSubD, .VRSubD, .VMaxD, .VUnsignedD, .VLaneSelectD, .VShiftSelectD, .VMulSelectD, .VMulSignD,
                                .IllegalVPUInstrD, .VMemRWD, .VsetD, .VsetvlD, .VsetivliD, .VTYPEImmD,
                                .ControllerValidD, .ExecutionUnitReadyD,
                                .ExecutionUnitOrderD, .EnqueueD, .OrderD, .MicroOpIndexD, .BanksDrainedD, .DirectAccessD, .VdEEWD, .VMaskedD, .VWriteElementsD,
@@ -202,9 +205,10 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   assign DirectVs2D = '0;
 
   vregfile #(P) vregfile(.clk, .reset, .VectorStallE,
-                              .Vs1D(Vs1FinalD), .Vs2D(Vs2FinalD), .VdD(VdFinalD), .OldVdD(EnqueueD), .OrderD,
+                              .Vs1D(Vs1FinalD), .Vs2D(Vs2FinalD), .VdD(VdFinalD), .OldVdD(EnqueueD), .OrderD, .EUD(ControllerValidD),
                               .DirectAccessD, .DirectVs1D, .DirectVs2D, .BanksDrainedD,
-                              .VRD1(VRD1D), .VRD2(VRD2D), .VRD3(VRD3D), .OldVdValid, .OldVdOrder, .V0(v0D),
+                              .VRD1(VRD1D), .VRD2(VRD2D), .VRD3(VRD3D), .EUVRD1(EUVRD1D), .EUVRD2(EUVRD2D), .EUVRD3(EUVRD3D),
+                              .OldVdValid, .OldVdOrder, .V0(v0D),
                               .VRegWriteW, .VdW(HeadVdW), .DataW(HeadDataW), .ByteMaskW('1));
 
 
@@ -213,9 +217,9 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
                    .ExecutionUnitResultValidW(ExecutionUnitResultValidW[i]),
                    .InstrD, .PCD, .ExecutionUnitOrderD(ExecutionUnitOrderD[i]), .ExecutionUnitOrderW(ExecutionUnitOrderW[i]),
                    .ControllerValidD(ControllerValidD[i]), .ExecutionUnitReadyD(ExecutionUnitReadyD[i]), .VMD, .Funct3D, .Funct6D,
-                   .VdFinalD, .RegWriteD(VWriteIntD), .VRegWriteD, .VALUSrcAD, .VALUResultSrcD, .VSEWD(VTYPED[5:3]), .VALUSelectD, .VSubD, .VRSubD,
+                   .VdFinalD, .RegWriteD(VWriteIntD), .VRegWriteD, .VALUSrcAD, .VALUResultSrcD, .VSEWD(VTYPED[5:3]), .VALUSelectD, .VSubD, .VRSubD, .VMaxD, .VUnsignedD,
                    .VLaneSelectD, .VShiftSelectD, .VMulSelectD, .VMulSignD, .VLD(VLD[$clog2(P.VLEN):0]),
-                   .VRD1D, .VRD2D, .VRD3D, .v0D, .R1D, .VIEUResultToScalarW(VIEUResultToScalarW[i]),
+                   .VRD1D(EUVRD1D[i]), .VRD2D(EUVRD2D[i]), .VRD3D(EUVRD3D[i]), .v0D, .R1D, .VIEUResultToScalarW(VIEUResultToScalarW[i]),
                    .VIEUResultW(VIEUResultW[i]), .VIEURegWriteW(VIEURegWriteW[i]), .VIEUVRegWriteW(VIEUVRegWriteW[i]), .VIEUByteMaskW(VIEUByteMaskW[i]),
                    .VIEUBeatValidW(VIEUBeatValidW[i]), .VIEUBeatW(VIEUBeatW[i]), .VIEUVdFinalW(VIEUVdFinalW[i]));
   end
