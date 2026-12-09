@@ -77,7 +77,11 @@ module wallypipelinedsoc import cvw::*; #(parameter cvw_t P) (
     .HWRITE, .HSIZE, .HBURST, .HPROT, .HTRANS, .HMASTLOCK, .ExternalStall,
     .ESValid, .ESBist, .ESBits, .ESDead, .ESReady
   );
-  assign {ESValid, ESBist, ESBits, ESDead} = '0;  // no stub ES yet, set to 0 to pass lint
+
+  if (P.ZKR_SUPPORTED)
+    entropysrc entropysrc(.clk, .reset, .ESReady, .ESValid, .ESBits, .ESBist, .ESDead);
+  else
+    assign {ESValid, ESBist, ESBits, ESDead} = '0;
 
   // instantiate uncore if a bus interface exists
   if (P.BUS_SUPPORTED) begin : uncoregen
