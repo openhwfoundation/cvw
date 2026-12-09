@@ -142,6 +142,8 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   logic [P.VLEN/8-1:0]         ActiveByteMaskD;            // bytes of vd that the micro-op writes
   logic [2:0]                  MicroOpIndexD;
   logic [2:0]                  VdEEWD;
+  logic                        VdWideD;                    // vd is 2*SEW (widening)
+  logic                        VWideHalfD;                 // widening micro-op that takes the high half of its sources
   logic                        VMaskedD;
   logic [1:0]                  VWriteElementsD;
   logic                        BanksDrainedD, DirectAccessD; // direct bank access for vrgather / vcompress
@@ -169,7 +171,7 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
                                .VALUResultSrcD, .VALUSelectD, .VSubD, .VRSubD, .VMaxD, .VUnsignedD, .VLaneSelectD, .VShiftSelectD, .VMulSelectD, .VMulSignD,
                                .IllegalVPUInstrD, .VMemRWD, .VsetD, .VsetvlD, .VsetivliD, .VTYPEImmD,
                                .ControllerValidD, .ExecutionUnitReadyD,
-                               .ExecutionUnitOrderD, .EnqueueD, .OrderD, .MicroOpIndexD, .BanksDrainedD, .DirectAccessD, .VdEEWD, .VMaskedD, .VWriteElementsD,
+                               .ExecutionUnitOrderD, .EnqueueD, .OrderD, .MicroOpIndexD, .BanksDrainedD, .DirectAccessD, .VdEEWD, .VdWideD, .VMaskedD, .VWriteElementsD,
                                .HeadOrderW, .HeadCompleteW, .CommitW,
                                .VPUFrontEndBusyD);
 
@@ -212,13 +214,17 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
                               .VRegWriteW, .VdW(HeadVdW), .DataW(HeadDataW), .ByteMaskW('1));
 
 
+  // a widening micro-op writes one vd register from half a source register
+  // odd micro-ops take the higher half and even micro-ops take the lower half
+  assign VWideHalfD = VdWideD & MicroOpIndexD[0];
+
   for(i = 0; i < P.VPU_INT_EU; i++) begin : vieu
     vieu #(P) vieu(.clk, .reset, .VectorStallE, .StallM, .StallW, .VectorFlushE, .VectorFlushM, .FlushW,
                    .ExecutionUnitResultValidW(ExecutionUnitResultValidW[i]),
                    .InstrD, .PCD, .ExecutionUnitOrderD(ExecutionUnitOrderD[i]), .ExecutionUnitOrderW(ExecutionUnitOrderW[i]),
                    .ControllerValidD(ControllerValidD[i]), .ExecutionUnitReadyD(ExecutionUnitReadyD[i]), .VMD, .Funct3D, .Funct6D,
                    .VdFinalD, .RegWriteD(VWriteIntD), .VRegWriteD, .VALUSrcAD, .VALUResultSrcD, .VSEWD(VTYPED[5:3]), .VALUSelectD, .VSubD, .VRSubD, .VMaxD, .VUnsignedD,
-                   .VLaneSelectD, .VShiftSelectD, .VMulSelectD, .VMulSignD, .VLD(VLD[$clog2(P.VLEN):0]),
+                   .VLaneSelectD, .VShiftSelectD, .VMulSelectD, .VMulSignD, .VdWideD, .VWideHalfD, .VLD(VLD[$clog2(P.VLEN):0]),
                    .VRD1D(EUVRD1D[i]), .VRD2D(EUVRD2D[i]), .VRD3D(EUVRD3D[i]), .v0D, .R1D, .VIEUResultToScalarW(VIEUResultToScalarW[i]),
                    .VIEUResultW(VIEUResultW[i]), .VIEURegWriteW(VIEURegWriteW[i]), .VIEUVRegWriteW(VIEUVRegWriteW[i]), .VIEUByteMaskW(VIEUByteMaskW[i]),
                    .VIEUBeatValidW(VIEUBeatValidW[i]), .VIEUBeatW(VIEUBeatW[i]), .VIEUVdFinalW(VIEUVdFinalW[i]));
