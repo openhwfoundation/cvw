@@ -31,7 +31,7 @@
 --override cpu/Svnapot_page_mask=65536 # 64 KiB continuous huge pages supported
 
 # Crypto extensions
---override cpu/Zkr=F # Zkr entropy source and seed register not supported.
+--override cpu/Zkr=T
 --override cpu/Zksed=F # ShangMi Crypto not supported
 --override cpu/Zksh=F # ShangMi Crypto not supported
 --override cpu/mnoise_undefined=T # nonratified mnoise register not implemented
