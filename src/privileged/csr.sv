@@ -107,7 +107,7 @@ module csr import cvw::*; #(parameter cvw_t P) (
   logic [P.XLEN-1:0]       UnalignedNextEPCM, NextEPCM, NextXtvalM;
   logic [5:0]              NextCauseM;
   logic [11:0]             CSRAdrM;
-  logic                    IllegalCSRCAccessM, IllegalCSRMAccessM, IllegalCSRSAccessM, IllegalCSRUAccessM, IllegalCSRZAccessM;
+  logic                    IllegalCSRCAccessM, IllegalCSRMAccessM, IllegalCSRSAccessM, IllegalCSRUAccessM, IllegalCSRZkrAccessM;
   logic                    InsufficientCSRPrivilegeM;
   logic [63:0]             MSTATEEN0_REGW;
   logic [3:1]              MSTATEENSE_REGW;
@@ -273,13 +273,13 @@ module csr import cvw::*; #(parameter cvw_t P) (
   if (P.ZKR_SUPPORTED) begin : csrzkr
     csrzkr #(P) csrzkr(.clk, .reset,
                         .CSRAdrM, .PrivilegeModeW,
-                        .CSRWriteM, .CSRUWriteM,
+                        .CSRWriteM, .InstrValidNotFlushedM,
                         .SSEED(MSECCFG_REGW[9]), .USEED(MSECCFG_REGW[8]),
                         .ESValid, .ESBits, .ESBist, .ESDead, .ESReady,
-                        .CSRZkrReadValM, .IllegalCSRZAccessM);
+                        .CSRZkrReadValM, .IllegalCSRZkrAccessM);
   end else begin
     assign CSRZkrReadValM = '0;
-    assign IllegalCSRZAccessM = 1'b1;
+    assign IllegalCSRZkrAccessM = 1'b1;
     assign ESReady = 1'b0;
   end
 
@@ -328,6 +328,6 @@ module csr import cvw::*; #(parameter cvw_t P) (
   assign InsufficientCSRPrivilegeM = (CSRAdrM[9:8] == 2'b11 & PrivilegeModeW != P.M_MODE) |
                                      (CSRAdrM[9:8] == 2'b01 & PrivilegeModeW == P.U_MODE);
   assign IllegalCSRAccessM = ((IllegalCSRCAccessM & IllegalCSRMAccessM &
-    IllegalCSRSAccessM & IllegalCSRUAccessM & IllegalCSRZAccessM |
+    IllegalCSRSAccessM & IllegalCSRUAccessM & IllegalCSRZkrAccessM |
     InsufficientCSRPrivilegeM) & CSRReadM) | IllegalCSRMWriteReadonlyM;
 endmodule

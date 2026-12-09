@@ -227,7 +227,7 @@ module csrm import cvw::*; #(parameter cvw_t P) (
   // MSECCFG register
   // mseccfg is 64 bits wide even in RV32, where the upper half is accessed as mseccfgh.
   // It exists only if an extension defining one of its fields is implemented (P.MSECCFG_SUPPORTED);
-  // otherwise mseccfg and mseccfgh are illegal.  Wally currently only has the Zkr extention implemented,
+  // otherwise mseccfg and mseccfgh are illegal.  Wally currently only has the Zkr extension implemented,
   // so every other field is presently read-only 0.  Uncomment the terms below as each
   // extension is added.
   // Note that the Smepmp fields also need sticky/locking behavior: MML and MMWP cannot be
