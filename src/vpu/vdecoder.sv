@@ -53,6 +53,7 @@ module vdecoder import cvw::*;  #(parameter cvw_t P) (
   output logic        Vs1EnD, Vs2EnD,           // vs1/vs2 field is a vector register, not scalar or imm
   output logic        DirectReadD,              // vector instr requiring direct bank access (e.g. vrgather/vcompress)
   output logic [2:0]  VdEEWD, Vs2EEWD, Vs1EEWD, // log2(EEW) of Vd/Vs2/Vs1: 000 1b (mask), 011 8b ... 110 64b
+  output logic        VdWideD,                  // vd is 2*SEW (widening): one micro-op per vd register
   output logic        VMaskedD,                 // v0 masks the vd write (vm=0 and v0 is not an operand)
   output logic [1:0]  VWriteElementsD,          // vd elements written: 00 below vl, 01 element 0, 10 mask result, 11 whole register
   output logic [1:0]  VALUSrcAD,
@@ -518,6 +519,7 @@ module vdecoder import cvw::*;  #(parameter cvw_t P) (
   mux4 #(3) VdEEWMux (SewD, WideSewD, 3'b000, VLSEEWD,                          VdEEWSelD,  VdEEWD);   // load/store data
   mux4 #(3) Vs2EEWMux(SewD, WideSewD, 3'b000, VLoadStoreD ? VLSEEWD : VExtEEWD, Vs2EEWSelD, Vs2EEWD);  // indexed index, vzext/vsext
   mux4 #(3) Vs1EEWMux(SewD, WideSewD, 3'b000, 3'd4,                             Vs1EEWSelD, Vs1EEWD);  // vrgatherei16 index
+  assign VdWideD = (VdEEWSelD == 2'b01);
 
   // Legality of instruction decode
   assign VFunctD      = ValidFunct6D[Funct6D[2:0]] & (~VUnaryD | ValidUnaryD) &
