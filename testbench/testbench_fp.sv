@@ -41,55 +41,55 @@ module testbench_fp;
   logic [31:0] errors=0;                       // how many errors
   logic [31:0] VectorNum=0;                    // index for test vector
   logic [31:0] FrmNum=0;                       // index for rounding mode
-  logic [P.Q_LEN*4+7:0]  TestVectors[MAXVECTORS-1:0]; // list of test vectors
+  logic [FP.Q_LEN*4+7:0]  TestVectors[MAXVECTORS-1:0]; // list of test vectors
 
   logic [1:0] FmtVal;                          // value of the current Fmt
   logic [2:0] UnitVal, OpCtrlVal, FrmVal;      // value of the current Unit/OpCtrl/FrmVal
   logic       WriteIntVal;                     // value of the current WriteInt
-  logic [P.Q_LEN-1:0]  X, Y, Z;                // inputs read from TestFloat
-  logic [P.FLEN-1:0]   XPostBox;               // inputs read from TestFloat
+  logic [FP.Q_LEN-1:0]  X, Y, Z;                // inputs read from TestFloat
+  logic [FP.FLEN-1:0]   XPostBox;               // inputs read from TestFloat
   logic [P.XLEN-1:0]   SrcA;                   // integer input
-  logic [P.Q_LEN-1:0]  Ans;                    // correct answer from TestFloat
-  logic [P.Q_LEN-1:0]  Res;                    // result from other units
+  logic [FP.Q_LEN-1:0]  Ans;                    // correct answer from TestFloat
+  logic [FP.Q_LEN-1:0]  Res;                    // result from other units
   logic [4:0] AnsFlg;                          // correct flags read from testfloat
   logic [4:0] ResFlg, Flg;                     // Result flags
-  logic [P.FMTBITS-1:0] ModFmt;                // format - 10 = half, 00 = single, 01 = double, 11 = quad
-  logic [P.FLEN-1:0]    FpRes, FpCmpRes;       // Results from each unit
+  logic [FP.FMTBITS-1:0] ModFmt;                // format - 10 = half, 00 = single, 01 = double, 11 = quad
+  logic [FP.FLEN-1:0]    FpRes, FpCmpRes;       // Results from each unit
   logic [P.XLEN-1:0]    IntRes, CmpRes;        // Results from each unit
-  logic [P.Q_LEN-1:0]   FpResExtended;         // FpRes extended to same length as Ans/Res
+  logic [FP.Q_LEN-1:0]   FpResExtended;         // FpRes extended to same length as Ans/Res
   logic [4:0] FmaFlg, CvtFlg, DivFlg, CmpFlg;  // Outputted flags
   logic            AnsNaN, ResNaN, NaNGood;
   logic            Xs, Ys, Zs;                 // sign of the inputs
-  logic [P.NE-1:0] Xe, Ye, Ze;                 // exponent of the inputs
-  logic [P.NF:0]   Xm, Ym, Zm;                 // mantissas of the inputs
+  logic [FP.NE-1:0] Xe, Ye, Ze;                 // exponent of the inputs
+  logic [FP.NF:0]   Xm, Ym, Zm;                 // mantissas of the inputs
   logic            XNaN, YNaN, ZNaN;           // is the input NaN
   logic            XSNaN, YSNaN, ZSNaN;        // is the input a signaling NaN
   logic            XSubnorm, ZSubnorm;         // is the input denormalized
   logic            XInf, YInf, ZInf;           // is the input infinity
   logic            XZero, YZero, ZZero;        // is the input zero
   logic            XExpMax, YExpMax, ZExpMax;  // is the input's exponent all ones
-  logic [P.CVTLEN-1:0] CvtLzcInE;              // input to the Leading Zero Counter (priority encoder)
+  logic [FP.CVTLEN-1:0] CvtLzcInE;              // input to the Leading Zero Counter (priority encoder)
   logic                IntZero;
   logic                CvtResSgnE;
-  logic [P.NE:0] CvtCalcExpE;                  // the calculated exponent
-  logic [P.LOGCVTLEN-1:0] CvtShiftAmtE;        // how much to shift by
-  logic [P.DIVb:0] Quot;
+  logic [FP.NE:0] CvtCalcExpE;                  // the calculated exponent
+  logic [FP.LOGCVTLEN-1:0] CvtShiftAmtE;        // how much to shift by
+  logic [FP.DIVb:0] Quot;
   logic CvtResSubnormUfE;
   logic DivStart;
   logic FDivBusyE;
   logic OldFDivBusyE;
   logic reset = 1'b0;
-  logic [$clog2(P.NF+2)-1:0] XZeroCnt, YZeroCnt;
+  logic [$clog2(FP.NF+2)-1:0] XZeroCnt, YZeroCnt;
 
   // in-between FMA signals
   logic Mult;
   logic Ss;
-  logic [P.NE+1:0] Pe;
-  logic [P.NE+1:0] Se;
+  logic [FP.NE+1:0] Pe;
+  logic [FP.NE+1:0] Se;
   logic ASticky;
   logic KillProd;
-  logic [$clog2(P.FMALEN+1)-1:0] SCnt;
-  logic [P.FMALEN-1:0] Sm;
+  logic [$clog2(FP.FMALEN+1)-1:0] SCnt;
+  logic [FP.FMALEN-1:0] Sm;
   logic InvA;
   logic NegSum;
   logic As;
@@ -97,7 +97,7 @@ module testbench_fp;
   logic DivSticky;
   logic DivDone;
   logic DivNegSticky;
-  logic [P.NE+1:0] DivCalcExp;
+  logic [FP.NE+1:0] DivCalcExp;
   logic            divsqrtop;
 
   // Missing logic vectors fdivsqrt
@@ -106,16 +106,16 @@ module testbench_fp;
   logic       FlushE;
   logic       IFDivStartE;
   logic       FDivDoneE;
-  logic [P.NE+1:0]   UeM;
-  logic [P.DIVb:0]   UmM;
+  logic [FP.NE+1:0]   UeM;
+  logic [FP.DIVb:0]   UmM;
   logic [P.XLEN-1:0] FIntDivResultM;
   logic ResMatch;                   // Check if result match
   logic FlagMatch;                  // Check if IEEE flags match
   logic CheckNow;                   // Final check
   logic FMAop;                      // Is this a FMA operation?
 
-  logic [P.NE-2:0]      BiasE;      // Bias of exponent
-  logic [P.LOGFLEN-1:0] NfE;        // Number of fractional bits
+  logic [FP.NE-2:0]      BiasE;      // Bias of exponent
+  logic [FP.LOGFLEN-1:0] NfE;        // Number of fractional bits
 
   // FSM for testing each item per clock
   typedef enum logic [2:0] {S0, Start, S2, Done} statetype;
@@ -673,7 +673,7 @@ module testbench_fp;
   //    - 1 for the larger precision
   //    - 0 for the smaller precision
   always_comb begin
-    if (P.FMTBITS == 1) ModFmt = {1'b0, FmtVal == P.FMT};
+    if (FP.FMTBITS == 1) ModFmt = {1'b0, FmtVal == FP.FMT};
     else ModFmt = FmtVal;
   end
 
@@ -731,11 +731,11 @@ module testbench_fp;
   if (TEST === "cmp" | TEST === "all") begin: fcmp
     fcmp #(FP) fcmp (.Fmt(ModFmt), .OpCtrl(OpCtrlVal), .Zfa(1'b0), .Xs, .Ys, .Xe, .Ye,
       .Xm, .Ym, .XZero, .YZero, .CmpIntRes(CmpRes),
-      .XNaN, .YNaN, .XSNaN, .YSNaN, .X(X[P.FLEN-1:0]), .Y(Y[P.FLEN-1:0]), .CmpNV(CmpFlg[4]), .CmpFpRes(FpCmpRes));
+      .XNaN, .YNaN, .XSNaN, .YSNaN, .X(X[FP.FLEN-1:0]), .Y(Y[FP.FLEN-1:0]), .CmpNV(CmpFlg[4]), .CmpFpRes(FpCmpRes));
   end
 
   if (TEST === "div" | TEST === "sqrt" | TEST === "all") begin: fdivsqrt
-    fdivsqrt #(P) fdivsqrt(.clk, .reset, .XsE(Xs), .FmtE(ModFmt), .XmE(Xm), .YmE(Ym),
+    fdivsqrt #(FP) fdivsqrt(.clk, .reset, .XsE(Xs), .FmtE(ModFmt), .XmE(Xm), .YmE(Ym),
       .XeE(Xe), .YeE(Ye), .SqrtE(OpCtrlVal[0]), .SqrtM(OpCtrlVal[0]),
       .XInfE(XInf), .YInfE(YInf), .XZeroE(XZero), .YZeroE(YZero),
       .XNaNE(XNaN), .YNaNE(YNaN), .NfE, .BiasE,
@@ -774,52 +774,52 @@ module testbench_fp;
     end else if (UnitVal === `CVTFPUNIT) begin
       case (OpCtrlVal[1:0])
         2'b11: begin // quad
-          AnsNaN = &Ans[P.Q_LEN-2:P.NF]&(|Ans[P.Q_NF-1:0]);
-          ResNaN = &Res[P.Q_LEN-2:P.NF]&(|Res[P.Q_NF-1:0]);
+          AnsNaN = &Ans[FP.Q_LEN-2:FP.NF]&(|Ans[FP.Q_NF-1:0]);
+          ResNaN = &Res[FP.Q_LEN-2:FP.NF]&(|Res[FP.Q_NF-1:0]);
         end
         2'b01: begin // double
-          AnsNaN = &Ans[P.D_LEN-2:P.D_NF]&(|Ans[P.D_NF-1:0]);
-          ResNaN = &Res[P.D_LEN-2:P.D_NF]&(|Res[P.D_NF-1:0]);
+          AnsNaN = &Ans[FP.D_LEN-2:FP.D_NF]&(|Ans[FP.D_NF-1:0]);
+          ResNaN = &Res[FP.D_LEN-2:FP.D_NF]&(|Res[FP.D_NF-1:0]);
         end
         2'b00: begin // single
-          AnsNaN = &Ans[P.S_LEN-2:P.S_NF]&(|Ans[P.S_NF-1:0]);
-          ResNaN = &Res[P.S_LEN-2:P.S_NF]&(|Res[P.S_NF-1:0]);
+          AnsNaN = &Ans[FP.S_LEN-2:FP.S_NF]&(|Ans[FP.S_NF-1:0]);
+          ResNaN = &Res[FP.S_LEN-2:FP.S_NF]&(|Res[FP.S_NF-1:0]);
         end
         2'b10: begin // half
-          AnsNaN = &Ans[P.H_LEN-2:P.H_NF]&(|Ans[P.H_NF-1:0]);
-          ResNaN = &Res[P.H_LEN-2:P.H_NF]&(|Res[P.H_NF-1:0]);
+          AnsNaN = &Ans[FP.H_LEN-2:FP.H_NF]&(|Ans[FP.H_NF-1:0]);
+          ResNaN = &Res[FP.H_LEN-2:FP.H_NF]&(|Res[FP.H_NF-1:0]);
         end
       endcase
     end else begin
       case (FmtVal)
         2'b11: begin // quad
-          AnsNaN = &Ans[P.Q_LEN-2:P.Q_NF]&(|Ans[P.Q_NF-1:0]);
-          ResNaN = &Res[P.Q_LEN-2:P.Q_NF]&(|Res[P.Q_NF-1:0]);
+          AnsNaN = &Ans[FP.Q_LEN-2:FP.Q_NF]&(|Ans[FP.Q_NF-1:0]);
+          ResNaN = &Res[FP.Q_LEN-2:FP.Q_NF]&(|Res[FP.Q_NF-1:0]);
         end
         2'b01: begin // double
-          AnsNaN = &Ans[P.D_LEN-2:P.D_NF]&(|Ans[P.D_NF-1:0]);
-          ResNaN = &Res[P.D_LEN-2:P.D_NF]&(|Res[P.D_NF-1:0]);
+          AnsNaN = &Ans[FP.D_LEN-2:FP.D_NF]&(|Ans[FP.D_NF-1:0]);
+          ResNaN = &Res[FP.D_LEN-2:FP.D_NF]&(|Res[FP.D_NF-1:0]);
         end
         2'b00: begin // single
-          AnsNaN = &Ans[P.S_LEN-2:P.S_NF]&(|Ans[P.S_NF-1:0]);
-          ResNaN = &Res[P.S_LEN-2:P.S_NF]&(|Res[P.S_NF-1:0]);
+          AnsNaN = &Ans[FP.S_LEN-2:FP.S_NF]&(|Ans[FP.S_NF-1:0]);
+          ResNaN = &Res[FP.S_LEN-2:FP.S_NF]&(|Res[FP.S_NF-1:0]);
         end
         2'b10: begin // half
-          AnsNaN = &Ans[P.H_LEN-2:P.H_NF]&(|Ans[P.H_NF-1:0]);
-          ResNaN = &Res[P.H_LEN-2:P.H_NF]&(|Res[P.H_NF-1:0]);
+          AnsNaN = &Ans[FP.H_LEN-2:FP.H_NF]&(|Ans[FP.H_NF-1:0]);
+          ResNaN = &Res[FP.H_LEN-2:FP.H_NF]&(|Res[FP.H_NF-1:0]);
         end
       endcase
     end
   end
 
   always_comb begin
-    FpResExtended = {{(P.Q_LEN-P.FLEN){1'b1}}, FpRes};
+    FpResExtended = {{(FP.Q_LEN-FP.FLEN){1'b1}}, FpRes};
     // select the result to check
     case (UnitVal)
       `FMAUNIT: Res = FpResExtended;
       `DIVUNIT: Res = FpResExtended;
-      `CMPUNIT: Res = {{(Q_LEN-XLEN){1'b0}}, CmpRes};
-      `CVTINTUNIT: if (WriteIntVal) Res = {{(Q_LEN-XLEN){1'b0}}, IntRes}; else Res = FpResExtended;
+      `CMPUNIT: Res = {{(FP.Q_LEN-XLEN){1'b0}}, CmpRes};
+      `CVTINTUNIT: if (WriteIntVal) Res = {{(FP.Q_LEN-XLEN){1'b0}}, IntRes}; else Res = FpResExtended;
       `CVTFPUNIT: Res = FpResExtended;
     endcase
 
@@ -898,49 +898,49 @@ module testbench_fp;
     //    - when 2 or more NaNs are inputted the NaN that is propagated doesn't matter
     if (UnitVal !== `CVTFPUNIT & UnitVal !== `CVTINTUNIT)
       case (FmtVal)
-        2'b11: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res === {1'b0, {P.Q_NE+1{1'b1}}, {P.Q_NF-1{1'b0}}})) |
-                          (AnsFlg[4]&(Res[P.Q_LEN-2:0] === {{P.Q_NE+1{1'b1}}, {P.Q_NF-1{1'b0}}})) |
-                          (XNaN&(Res[P.Q_LEN-2:0] === {X[P.Q_LEN-2:P.Q_NF],1'b1,X[P.Q_NF-2:0]})) |
-                          (YNaN&(Res[P.Q_LEN-2:0] === {Y[P.Q_LEN-2:P.Q_NF],1'b1,Y[P.Q_NF-2:0]})) |
-                          (ZNaN&(Res[P.Q_LEN-2:0] === {Z[P.Q_LEN-2:P.Q_NF],1'b1,Z[P.Q_NF-2:0]})));
-        2'b01: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res[P.D_LEN-1:0] === {1'b0, {P.D_NE+1{1'b1}}, {P.D_NF-1{1'b0}}})) |
-                          (AnsFlg[4]&(Res[P.D_LEN-2:0] === {{P.D_NE+1{1'b1}}, {P.D_NF-1{1'b0}}})) |
-                          (XNaN&(Res[P.D_LEN-2:0] === {X[P.D_LEN-2:P.D_NF],1'b1,X[P.D_NF-2:0]})) |
-                          (YNaN&(Res[P.D_LEN-2:0] === {Y[P.D_LEN-2:P.D_NF],1'b1,Y[P.D_NF-2:0]})) |
-                          (ZNaN&(Res[P.D_LEN-2:0] === {Z[P.D_LEN-2:P.D_NF],1'b1,Z[P.D_NF-2:0]})));
-        2'b00: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res[P.S_LEN-1:0] === {1'b0, {P.S_NE+1{1'b1}}, {P.S_NF-1{1'b0}}})) |
-                          (AnsFlg[4]&(Res[P.S_LEN-2:0] === {{P.S_NE+1{1'b1}}, {P.S_NF-1{1'b0}}})) |
-                          (XNaN&(Res[P.S_LEN-2:0] === {X[P.S_LEN-2:P.S_NF],1'b1,X[P.S_NF-2:0]})) |
-                          (YNaN&(Res[P.S_LEN-2:0] === {Y[P.S_LEN-2:P.S_NF],1'b1,Y[P.S_NF-2:0]})) |
-                          (ZNaN&(Res[P.S_LEN-2:0] === {Z[P.S_LEN-2:P.S_NF],1'b1,Z[P.S_NF-2:0]})));
-        2'b10: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res[P.H_LEN-1:0] === {1'b0, {P.H_NE+1{1'b1}}, {P.H_NF-1{1'b0}}})) |
-                          (AnsFlg[4]&(Res[P.H_LEN-2:0] === {{P.H_NE+1{1'b1}}, {P.H_NF-1{1'b0}}})) |
-                          (XNaN&(Res[P.H_LEN-2:0] === {X[P.H_LEN-2:P.H_NF],1'b1,X[P.H_NF-2:0]})) |
-                          (YNaN&(Res[P.H_LEN-2:0] === {Y[P.H_LEN-2:P.H_NF],1'b1,Y[P.H_NF-2:0]})) |
-                          (ZNaN&(Res[P.H_LEN-2:0] === {Z[P.H_LEN-2:P.H_NF],1'b1,Z[P.H_NF-2:0]})));
+        2'b11: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res === {1'b0, {FP.Q_NE+1{1'b1}}, {FP.Q_NF-1{1'b0}}})) |
+                          (AnsFlg[4]&(Res[FP.Q_LEN-2:0] === {{FP.Q_NE+1{1'b1}}, {FP.Q_NF-1{1'b0}}})) |
+                          (XNaN&(Res[FP.Q_LEN-2:0] === {X[FP.Q_LEN-2:FP.Q_NF],1'b1,X[FP.Q_NF-2:0]})) |
+                          (YNaN&(Res[FP.Q_LEN-2:0] === {Y[FP.Q_LEN-2:FP.Q_NF],1'b1,Y[FP.Q_NF-2:0]})) |
+                          (ZNaN&(Res[FP.Q_LEN-2:0] === {Z[FP.Q_LEN-2:FP.Q_NF],1'b1,Z[FP.Q_NF-2:0]})));
+        2'b01: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res[FP.D_LEN-1:0] === {1'b0, {FP.D_NE+1{1'b1}}, {FP.D_NF-1{1'b0}}})) |
+                          (AnsFlg[4]&(Res[FP.D_LEN-2:0] === {{FP.D_NE+1{1'b1}}, {FP.D_NF-1{1'b0}}})) |
+                          (XNaN&(Res[FP.D_LEN-2:0] === {X[FP.D_LEN-2:FP.D_NF],1'b1,X[FP.D_NF-2:0]})) |
+                          (YNaN&(Res[FP.D_LEN-2:0] === {Y[FP.D_LEN-2:FP.D_NF],1'b1,Y[FP.D_NF-2:0]})) |
+                          (ZNaN&(Res[FP.D_LEN-2:0] === {Z[FP.D_LEN-2:FP.D_NF],1'b1,Z[FP.D_NF-2:0]})));
+        2'b00: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res[FP.S_LEN-1:0] === {1'b0, {FP.S_NE+1{1'b1}}, {FP.S_NF-1{1'b0}}})) |
+                          (AnsFlg[4]&(Res[FP.S_LEN-2:0] === {{FP.S_NE+1{1'b1}}, {FP.S_NF-1{1'b0}}})) |
+                          (XNaN&(Res[FP.S_LEN-2:0] === {X[FP.S_LEN-2:FP.S_NF],1'b1,X[FP.S_NF-2:0]})) |
+                          (YNaN&(Res[FP.S_LEN-2:0] === {Y[FP.S_LEN-2:FP.S_NF],1'b1,Y[FP.S_NF-2:0]})) |
+                          (ZNaN&(Res[FP.S_LEN-2:0] === {Z[FP.S_LEN-2:FP.S_NF],1'b1,Z[FP.S_NF-2:0]})));
+        2'b10: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res[FP.H_LEN-1:0] === {1'b0, {FP.H_NE+1{1'b1}}, {FP.H_NF-1{1'b0}}})) |
+                          (AnsFlg[4]&(Res[FP.H_LEN-2:0] === {{FP.H_NE+1{1'b1}}, {FP.H_NF-1{1'b0}}})) |
+                          (XNaN&(Res[FP.H_LEN-2:0] === {X[FP.H_LEN-2:FP.H_NF],1'b1,X[FP.H_NF-2:0]})) |
+                          (YNaN&(Res[FP.H_LEN-2:0] === {Y[FP.H_LEN-2:FP.H_NF],1'b1,Y[FP.H_NF-2:0]})) |
+                          (ZNaN&(Res[FP.H_LEN-2:0] === {Z[FP.H_LEN-2:FP.H_NF],1'b1,Z[FP.H_NF-2:0]})));
       endcase
     else if (UnitVal === `CVTFPUNIT) // if converting from FP to FP OpCtrl contains the final FP format
       case (OpCtrlVal[1:0])
-        2'b11: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res === {1'b0, {P.Q_NE+1{1'b1}}, {P.Q_NF-1{1'b0}}})) |
-                          (AnsFlg[4]&(Res[P.Q_LEN-2:0] === {{P.Q_NE+1{1'b1}}, {P.Q_NF-1{1'b0}}})) |
-                          (AnsNaN&(Res[P.Q_LEN-2:0] === Ans[P.Q_LEN-2:0])) |
-                          (XNaN&(Res[P.Q_LEN-2:0] === {X[P.Q_LEN-2:P.Q_NF],1'b1,X[P.Q_NF-2:0]})) |
-                          (YNaN&(Res[P.Q_LEN-2:0] === {Y[P.Q_LEN-2:P.Q_NF],1'b1,Y[P.Q_NF-2:0]})));
-        2'b01: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res[P.D_LEN-1:0] === {1'b0, {P.D_NE+1{1'b1}}, {P.D_NF-1{1'b0}}})) |
-                          (AnsFlg[4]&(Res[P.D_LEN-2:0] === {{P.D_NE+1{1'b1}}, {P.D_NF-1{1'b0}}})) |
-                          (AnsNaN&(Res[P.D_LEN-2:0] === Ans[P.D_LEN-2:0])) |
-                          (XNaN&(Res[P.D_LEN-2:0] === {X[P.D_LEN-2:P.D_NF],1'b1,X[P.D_NF-2:0]})) |
-                          (YNaN&(Res[P.D_LEN-2:0] === {Y[P.D_LEN-2:P.D_NF],1'b1,Y[P.D_NF-2:0]})));
-        2'b00: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res[P.S_LEN-1:0] === {1'b0, {P.S_NE+1{1'b1}}, {P.S_NF-1{1'b0}}})) |
-                          (AnsFlg[4]&(Res[P.S_LEN-2:0] === {{P.S_NE+1{1'b1}}, {P.S_NF-1{1'b0}}})) |
-                          (AnsNaN&(Res[P.S_LEN-2:0] === Ans[P.S_LEN-2:0])) |
-                          (XNaN&(Res[P.S_LEN-2:0] === {X[P.S_LEN-2:P.S_NF],1'b1,X[P.S_NF-2:0]})) |
-                          (YNaN&(Res[P.S_LEN-2:0] === {Y[P.S_LEN-2:P.S_NF],1'b1,Y[P.S_NF-2:0]})));
-        2'b10: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res[P.H_LEN-1:0] === {1'b0, {P.H_NE+1{1'b1}}, {P.H_NF-1{1'b0}}})) |
-                          (AnsFlg[4]&(Res[P.H_LEN-2:0] === {{P.H_NE+1{1'b1}}, {P.H_NF-1{1'b0}}})) |
-                          (AnsNaN&(Res[P.H_LEN-2:0] === Ans[P.H_LEN-2:0])) |
-                          (XNaN&(Res[P.H_LEN-2:0] === {X[P.H_LEN-2:P.H_NF],1'b1,X[P.H_NF-2:0]})) |
-                          (YNaN&(Res[P.H_LEN-2:0] === {Y[P.H_LEN-2:P.H_NF],1'b1,Y[P.H_NF-2:0]})));
+        2'b11: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res === {1'b0, {FP.Q_NE+1{1'b1}}, {FP.Q_NF-1{1'b0}}})) |
+                          (AnsFlg[4]&(Res[FP.Q_LEN-2:0] === {{FP.Q_NE+1{1'b1}}, {FP.Q_NF-1{1'b0}}})) |
+                          (AnsNaN&(Res[FP.Q_LEN-2:0] === Ans[FP.Q_LEN-2:0])) |
+                          (XNaN&(Res[FP.Q_LEN-2:0] === {X[FP.Q_LEN-2:FP.Q_NF],1'b1,X[FP.Q_NF-2:0]})) |
+                          (YNaN&(Res[FP.Q_LEN-2:0] === {Y[FP.Q_LEN-2:FP.Q_NF],1'b1,Y[FP.Q_NF-2:0]})));
+        2'b01: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res[FP.D_LEN-1:0] === {1'b0, {FP.D_NE+1{1'b1}}, {FP.D_NF-1{1'b0}}})) |
+                          (AnsFlg[4]&(Res[FP.D_LEN-2:0] === {{FP.D_NE+1{1'b1}}, {FP.D_NF-1{1'b0}}})) |
+                          (AnsNaN&(Res[FP.D_LEN-2:0] === Ans[FP.D_LEN-2:0])) |
+                          (XNaN&(Res[FP.D_LEN-2:0] === {X[FP.D_LEN-2:FP.D_NF],1'b1,X[FP.D_NF-2:0]})) |
+                          (YNaN&(Res[FP.D_LEN-2:0] === {Y[FP.D_LEN-2:FP.D_NF],1'b1,Y[FP.D_NF-2:0]})));
+        2'b00: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res[FP.S_LEN-1:0] === {1'b0, {FP.S_NE+1{1'b1}}, {FP.S_NF-1{1'b0}}})) |
+                          (AnsFlg[4]&(Res[FP.S_LEN-2:0] === {{FP.S_NE+1{1'b1}}, {FP.S_NF-1{1'b0}}})) |
+                          (AnsNaN&(Res[FP.S_LEN-2:0] === Ans[FP.S_LEN-2:0])) |
+                          (XNaN&(Res[FP.S_LEN-2:0] === {X[FP.S_LEN-2:FP.S_NF],1'b1,X[FP.S_NF-2:0]})) |
+                          (YNaN&(Res[FP.S_LEN-2:0] === {Y[FP.S_LEN-2:FP.S_NF],1'b1,Y[FP.S_NF-2:0]})));
+        2'b10: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res[FP.H_LEN-1:0] === {1'b0, {FP.H_NE+1{1'b1}}, {FP.H_NF-1{1'b0}}})) |
+                          (AnsFlg[4]&(Res[FP.H_LEN-2:0] === {{FP.H_NE+1{1'b1}}, {FP.H_NF-1{1'b0}}})) |
+                          (AnsNaN&(Res[FP.H_LEN-2:0] === Ans[FP.H_LEN-2:0])) |
+                          (XNaN&(Res[FP.H_LEN-2:0] === {X[FP.H_LEN-2:FP.H_NF],1'b1,X[FP.H_NF-2:0]})) |
+                          (YNaN&(Res[FP.H_LEN-2:0] === {Y[FP.H_LEN-2:FP.H_NF],1'b1,Y[FP.H_NF-2:0]})));
       endcase
     else NaNGood = 1'b0; // integers can't be NaNs
 
@@ -955,7 +955,7 @@ module testbench_fp;
     ///////////////////////////////////////////////////////////////////////////////////////////////
 
     // check if result is correct
-    assign ResMatch = ((Res[P.FLEN-1:0] === Ans[P.FLEN-1:0]) | NaNGood | (NaNGood === 1'bx));
+    assign ResMatch = ((Res[FP.FLEN-1:0] === Ans[FP.FLEN-1:0]) | NaNGood | (NaNGood === 1'bx));
     assign FlagMatch = ((ResFlg === AnsFlg) | (AnsFlg === 5'bx));
     assign divsqrtop = (OpCtrlVal == `SQRT_OPCTRL) | (OpCtrlVal == `DIV_OPCTRL);
     assign FMAop = (OpCtrlVal == `FMAUNIT);
@@ -969,7 +969,7 @@ module testbench_fp;
       $display("\nError in %s", Tests[TestNum]);
       $display("TestNum %d VectorNum %d OpCtrl %d", TestNum, VectorNum, OpCtrl[TestNum]);
       $display("inputs: %h %h %h\nSrcA: %h\n Res: %h %h\n Expected: %h %h",
-        X[P.FLEN-1:0], Y[P.FLEN-1:0], Z[P.FLEN-1:0], SrcA, Res[P.FLEN-1:0], ResFlg, Ans[P.FLEN-1:0], AnsFlg);
+        X[FP.FLEN-1:0], Y[FP.FLEN-1:0], Z[FP.FLEN-1:0], SrcA, Res[FP.FLEN-1:0], ResFlg, Ans[FP.FLEN-1:0], AnsFlg);
       //$display("  fma.Xs %h Xe %h Xm %h Ys %h Ye %h Ym %h Ss %h Se %h Sm %h", fma.Xs, fma.Xe, fma.Xm, fma.Ys, fma.Ye, fma.Ym, fma.Ss, fma.Se, fma.Sm);
       //$display("  readvectors.unpack.X %h Xs %h Xe %h Xm %h", readvectors.unpack.X, readvectors.unpack.Xs, readvectors.unpack.Xe, readvectors.unpack.Xm);
 `ifdef QUESTA
@@ -1016,29 +1016,29 @@ endmodule
 
 module readvectors import cvw::*, fpu_pkg::*; #(parameter cvw_t P, parameter fpu_t FP) (
   input  logic clk,
-  input  logic [P.Q_LEN*4+7:0] TestVector,
-  input  logic [P.FMTBITS-1:0] ModFmt,
+  input  logic [FP.Q_LEN*4+7:0] TestVector,
+  input  logic [FP.FMTBITS-1:0] ModFmt,
   input  logic [1:0]  Fmt,
   input  logic [2:0]  Unit,
   input  logic [31:0] VectorNum,
   input  logic [31:0] TestNum,
   input  logic [2:0]  OpCtrl,
-  output logic [P.Q_LEN-1:0] Ans,
+  output logic [FP.Q_LEN-1:0] Ans,
   output logic [P.XLEN-1:0]  SrcA,
   output logic [4:0] AnsFlg,
   output logic            Xs, Ys, Zs,          // sign bits of XYZ
-  output logic [P.NE-1:0] Xe, Ye, Ze,          // exponents of XYZ (converted to largest supported precision)
-  output logic [P.NF:0]   Xm, Ym, Zm,          // mantissas of XYZ (converted to largest supported precision)
+  output logic [FP.NE-1:0] Xe, Ye, Ze,          // exponents of XYZ (converted to largest supported precision)
+  output logic [FP.NF:0]   Xm, Ym, Zm,          // mantissas of XYZ (converted to largest supported precision)
   output logic            XNaN, YNaN, ZNaN,    // is XYZ a NaN
   output logic            XSNaN, YSNaN, ZSNaN, // is XYZ a signaling NaN
   output logic            XSubnorm, ZSubnorm,  // is XYZ denormalized
   output logic            XZero, YZero, ZZero, // is XYZ zero
   output logic            XInf, YInf, ZInf,    // is XYZ infinity
   output logic            XExpMax,
-  output logic [P.Q_LEN-1:0]   X, Y, Z,
-  output logic [P.FLEN-1:0]    XPostBox,
-  output logic [P.NE-2:0]      BiasE,          // Bias of exponent
-  output logic [P.LOGFLEN-1:0] NfE             // Number of fractional bits
+  output logic [FP.Q_LEN-1:0]   X, Y, Z,
+  output logic [FP.FLEN-1:0]    XPostBox,
+  output logic [FP.NE-2:0]      BiasE,          // Bias of exponent
+  output logic [FP.LOGFLEN-1:0] NfE             // Number of fractional bits
 );
 
   localparam Q_LEN = 32'd128;
@@ -1058,125 +1058,125 @@ module readvectors import cvw::*, fpu_pkg::*; #(parameter cvw_t P, parameter fpu
         case (Fmt)
           2'b11:  if (P.Q_SUPPORTED) begin // quad
                     if (OpCtrl === `FMA_OPCTRL) begin
-                      X = TestVector[8+4*(P.Q_LEN)-1:8+3*(P.Q_LEN)];
-                      Y = TestVector[8+3*(P.Q_LEN)-1:8+2*(P.Q_LEN)];
-                      Z = TestVector[8+2*(P.Q_LEN)-1:8+P.Q_LEN];
+                      X = TestVector[8+4*(FP.Q_LEN)-1:8+3*(FP.Q_LEN)];
+                      Y = TestVector[8+3*(FP.Q_LEN)-1:8+2*(FP.Q_LEN)];
+                      Z = TestVector[8+2*(FP.Q_LEN)-1:8+FP.Q_LEN];
                     end else begin
-                      X = TestVector[8+3*(P.Q_LEN)-1:8+2*(P.Q_LEN)];
-                      if (OpCtrl === `MUL_OPCTRL) Y = TestVector[8+2*(P.Q_LEN)-1:8+(P.Q_LEN)];
-                      else Y = {2'b0, {P.Q_NE-1{1'b1}}, (P.Q_NF)'(0)};
+                      X = TestVector[8+3*(FP.Q_LEN)-1:8+2*(FP.Q_LEN)];
+                      if (OpCtrl === `MUL_OPCTRL) Y = TestVector[8+2*(FP.Q_LEN)-1:8+(FP.Q_LEN)];
+                      else Y = {2'b0, {FP.Q_NE-1{1'b1}}, (FP.Q_NF)'(0)};
                       if (OpCtrl === `MUL_OPCTRL) Z = 0;
-                      else Z = TestVector[8+2*(P.Q_LEN)-1:8+(P.Q_LEN)];
+                      else Z = TestVector[8+2*(FP.Q_LEN)-1:8+(FP.Q_LEN)];
                     end
-                    Ans = TestVector[8+(P.Q_LEN-1):8];
+                    Ans = TestVector[8+(FP.Q_LEN-1):8];
                   end
           2'b01:  if (P.D_SUPPORTED) begin // double
                     if (OpCtrl === `FMA_OPCTRL) begin
-                      X = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+4*(P.D_LEN)-1:8+3*(P.D_LEN)]};
-                      Y = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+3*(P.D_LEN)-1:8+2*(P.D_LEN)]};
-                      Z = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+2*(P.D_LEN)-1:8+P.D_LEN]};
+                      X = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+4*(FP.D_LEN)-1:8+3*(FP.D_LEN)]};
+                      Y = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+3*(FP.D_LEN)-1:8+2*(FP.D_LEN)]};
+                      Z = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+2*(FP.D_LEN)-1:8+FP.D_LEN]};
                     end else begin
-                      X = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+3*(P.D_LEN)-1:8+2*(P.D_LEN)]};
-                      if (OpCtrl === `MUL_OPCTRL) Y = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+2*(P.D_LEN)-1:8+(P.D_LEN)]};
-                      else Y = {{P.Q_LEN-P.D_LEN{1'b1}}, 2'b0, {P.D_NE-1{1'b1}}, (P.D_NF)'(0)};
-                      if (OpCtrl === `MUL_OPCTRL) Z = {{P.Q_LEN-P.D_LEN{1'b1}}, {P.D_LEN{1'b0}}};
-                      else Z = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+2*(P.D_LEN)-1:8+(P.D_LEN)]};
+                      X = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+3*(FP.D_LEN)-1:8+2*(FP.D_LEN)]};
+                      if (OpCtrl === `MUL_OPCTRL) Y = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+2*(FP.D_LEN)-1:8+(FP.D_LEN)]};
+                      else Y = {{FP.Q_LEN-FP.D_LEN{1'b1}}, 2'b0, {FP.D_NE-1{1'b1}}, (FP.D_NF)'(0)};
+                      if (OpCtrl === `MUL_OPCTRL) Z = {{FP.Q_LEN-FP.D_LEN{1'b1}}, {FP.D_LEN{1'b0}}};
+                      else Z = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+2*(FP.D_LEN)-1:8+(FP.D_LEN)]};
                     end
-                    Ans = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+(P.D_LEN-1):8]};
+                    Ans = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+(FP.D_LEN-1):8]};
                   end
           2'b00:  if (P.F_SUPPORTED) begin // single
                     if (OpCtrl === `FMA_OPCTRL) begin
-                      X = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+4*(P.S_LEN)-1:8+3*(P.S_LEN)]};
-                      Y = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+3*(P.S_LEN)-1:8+2*(P.S_LEN)]};
-                      Z = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+2*(P.S_LEN)-1:8+P.S_LEN]};
+                      X = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+4*(FP.S_LEN)-1:8+3*(FP.S_LEN)]};
+                      Y = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+3*(FP.S_LEN)-1:8+2*(FP.S_LEN)]};
+                      Z = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+2*(FP.S_LEN)-1:8+FP.S_LEN]};
                     end else begin
-                      X = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+3*(P.S_LEN)-1:8+2*(P.S_LEN)]};
-                      if (OpCtrl === `MUL_OPCTRL) Y = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+2*(P.S_LEN)-1:8+(P.S_LEN)]};
-                      else Y = {{P.Q_LEN-P.S_LEN{1'b1}}, 2'b0, {P.S_NE-1{1'b1}}, (P.S_NF)'(0)};
-                      if (OpCtrl === `MUL_OPCTRL) Z = {{P.Q_LEN-P.S_LEN{1'b1}}, {P.S_LEN{1'b0}}};
-                      else Z = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+2*(P.S_LEN)-1:8+(P.S_LEN)]};
+                      X = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+3*(FP.S_LEN)-1:8+2*(FP.S_LEN)]};
+                      if (OpCtrl === `MUL_OPCTRL) Y = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+2*(FP.S_LEN)-1:8+(FP.S_LEN)]};
+                      else Y = {{FP.Q_LEN-FP.S_LEN{1'b1}}, 2'b0, {FP.S_NE-1{1'b1}}, (FP.S_NF)'(0)};
+                      if (OpCtrl === `MUL_OPCTRL) Z = {{FP.Q_LEN-FP.S_LEN{1'b1}}, {FP.S_LEN{1'b0}}};
+                      else Z = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+2*(FP.S_LEN)-1:8+(FP.S_LEN)]};
                     end
-                    Ans = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+(P.S_LEN-1):8]};
+                    Ans = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+(FP.S_LEN-1):8]};
                   end
           2'b10:  begin // half
                     if (OpCtrl === `FMA_OPCTRL) begin
-                      X = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+4*(P.H_LEN)-1:8+3*(P.H_LEN)]};
-                      Y = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+3*(P.H_LEN)-1:8+2*(P.H_LEN)]};
-                      Z = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+2*(P.H_LEN)-1:8+P.H_LEN]};
+                      X = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+4*(FP.H_LEN)-1:8+3*(FP.H_LEN)]};
+                      Y = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+3*(FP.H_LEN)-1:8+2*(FP.H_LEN)]};
+                      Z = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+2*(FP.H_LEN)-1:8+FP.H_LEN]};
                     end else begin
-                      X = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+3*(P.H_LEN)-1:8+2*(P.H_LEN)]};
-                      if (OpCtrl === `MUL_OPCTRL) Y = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+2*(P.H_LEN)-1:8+(P.H_LEN)]};
-                      else Y = {{P.Q_LEN-P.H_LEN{1'b1}}, 2'b0, {P.H_NE-1{1'b1}}, (P.H_NF)'(0)};
-                      if (OpCtrl === `MUL_OPCTRL) Z = {{P.Q_LEN-P.H_LEN{1'b1}}, {P.H_LEN{1'b0}}};
-                      else Z = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+2*(P.H_LEN)-1:8+(P.H_LEN)]};
+                      X = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+3*(FP.H_LEN)-1:8+2*(FP.H_LEN)]};
+                      if (OpCtrl === `MUL_OPCTRL) Y = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+2*(FP.H_LEN)-1:8+(FP.H_LEN)]};
+                      else Y = {{FP.Q_LEN-FP.H_LEN{1'b1}}, 2'b0, {FP.H_NE-1{1'b1}}, (FP.H_NF)'(0)};
+                      if (OpCtrl === `MUL_OPCTRL) Z = {{FP.Q_LEN-FP.H_LEN{1'b1}}, {FP.H_LEN{1'b0}}};
+                      else Z = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+2*(FP.H_LEN)-1:8+(FP.H_LEN)]};
                     end
-                    Ans = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+(P.H_LEN-1):8]};
+                    Ans = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+(FP.H_LEN-1):8]};
                   end
         endcase
       `DIVUNIT:
         if (OpCtrl[0])
           case (Fmt)
             2'b11: begin // quad
-              X = TestVector[8+2*(P.Q_LEN)-1:8+(P.Q_LEN)];
-              Ans = TestVector[8+(P.Q_LEN-1):8];
+              X = TestVector[8+2*(FP.Q_LEN)-1:8+(FP.Q_LEN)];
+              Ans = TestVector[8+(FP.Q_LEN-1):8];
             end
             2'b01: if (P.D_SUPPORTED) begin // double
-              X = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+2*(P.D_LEN)-1:8+(P.D_LEN)]};
-              Ans = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+(P.D_LEN-1):8]};
+              X = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+2*(FP.D_LEN)-1:8+(FP.D_LEN)]};
+              Ans = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+(FP.D_LEN-1):8]};
             end
             2'b00: if (P.F_SUPPORTED) begin // single
-              X = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+2*(P.S_LEN)-1:8+1*(P.S_LEN)]};
-              Ans = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+(P.S_LEN-1):8]};
+              X = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+2*(FP.S_LEN)-1:8+1*(FP.S_LEN)]};
+              Ans = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+(FP.S_LEN-1):8]};
             end
             2'b10: begin // half
-              X = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+2*(P.H_LEN)-1:8+(P.H_LEN)]};
-              Ans = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+(P.H_LEN-1):8]};
+              X = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+2*(FP.H_LEN)-1:8+(FP.H_LEN)]};
+              Ans = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+(FP.H_LEN-1):8]};
             end
           endcase
         else
           case (Fmt)
             2'b11: begin // quad
-              X = TestVector[8+3*(P.Q_LEN)-1:8+2*(P.Q_LEN)];
-              Y = TestVector[8+2*(P.Q_LEN)-1:8+(P.Q_LEN)];
-              Ans = TestVector[8+(P.Q_LEN-1):8];
+              X = TestVector[8+3*(FP.Q_LEN)-1:8+2*(FP.Q_LEN)];
+              Y = TestVector[8+2*(FP.Q_LEN)-1:8+(FP.Q_LEN)];
+              Ans = TestVector[8+(FP.Q_LEN-1):8];
             end
             2'b01: if (P.D_SUPPORTED) begin // double
-                X = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+3*(P.D_LEN)-1:8+2*(P.D_LEN)]};
-                Y = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+2*(P.D_LEN)-1:8+(P.D_LEN)]};
-                Ans = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+(P.D_LEN-1):8]};
+                X = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+3*(FP.D_LEN)-1:8+2*(FP.D_LEN)]};
+                Y = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+2*(FP.D_LEN)-1:8+(FP.D_LEN)]};
+                Ans = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+(FP.D_LEN-1):8]};
             end
             2'b00: if (P.F_SUPPORTED) begin // single
-              X = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+3*(P.S_LEN)-1:8+2*(P.S_LEN)]};
-              Y = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+2*(P.S_LEN)-1:8+1*(P.S_LEN)]};
-              Ans = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+(P.S_LEN-1):8]};
+              X = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+3*(FP.S_LEN)-1:8+2*(FP.S_LEN)]};
+              Y = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+2*(FP.S_LEN)-1:8+1*(FP.S_LEN)]};
+              Ans = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+(FP.S_LEN-1):8]};
             end
             2'b10: begin // half
-              X = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+3*(P.H_LEN)-1:8+2*(P.H_LEN)]};
-              Y = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+2*(P.H_LEN)-1:8+(P.H_LEN)]};
-              Ans = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+(P.H_LEN-1):8]};
+              X = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+3*(FP.H_LEN)-1:8+2*(FP.H_LEN)]};
+              Y = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+2*(FP.H_LEN)-1:8+(FP.H_LEN)]};
+              Ans = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+(FP.H_LEN-1):8]};
             end
           endcase
       `CMPUNIT:
         case (Fmt)
           2'b11: begin // quad
-            X = TestVector[12+2*(P.Q_LEN)-1:12+(P.Q_LEN)];
-            Y = TestVector[12+(P.Q_LEN)-1:12];
-            Ans = {{P.Q_LEN-1{1'b0}}, TestVector[8]};
+            X = TestVector[12+2*(FP.Q_LEN)-1:12+(FP.Q_LEN)];
+            Y = TestVector[12+(FP.Q_LEN)-1:12];
+            Ans = {{FP.Q_LEN-1{1'b0}}, TestVector[8]};
           end
           2'b01: if (P.D_SUPPORTED) begin // double
-            X = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[12+2*(P.D_LEN)-1:12+(P.D_LEN)]};
-            Y = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[12+(P.D_LEN)-1:12]};
-            Ans = {{P.Q_LEN-1{1'b0}}, TestVector[8]};
+            X = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[12+2*(FP.D_LEN)-1:12+(FP.D_LEN)]};
+            Y = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[12+(FP.D_LEN)-1:12]};
+            Ans = {{FP.Q_LEN-1{1'b0}}, TestVector[8]};
           end
           2'b00: if (P.F_SUPPORTED) begin // single
-            X = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[12+2*(P.S_LEN)-1:12+(P.S_LEN)]};
-            Y = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[12+(P.S_LEN)-1:12]};
-            Ans = {{P.Q_LEN-1{1'b0}}, TestVector[8]};
+            X = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[12+2*(FP.S_LEN)-1:12+(FP.S_LEN)]};
+            Y = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[12+(FP.S_LEN)-1:12]};
+            Ans = {{FP.Q_LEN-1{1'b0}}, TestVector[8]};
           end
           2'b10: begin // half
-            X = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[12+2*(P.H_LEN)-1:12+(P.H_LEN)]};
-            Y = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[12+(P.H_LEN)-1:12]};
-            Ans = {{P.Q_LEN-1{1'b0}}, TestVector[8]};
+            X = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[12+2*(FP.H_LEN)-1:12+(FP.H_LEN)]};
+            Y = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[12+(FP.H_LEN)-1:12]};
+            Ans = {{FP.Q_LEN-1{1'b0}}, TestVector[8]};
           end
         endcase
       `CVTFPUNIT:
@@ -1184,80 +1184,80 @@ module readvectors import cvw::*, fpu_pkg::*; #(parameter cvw_t P, parameter fpu
           2'b11: begin // quad
             case (OpCtrl[1:0])
               2'b11: begin // quad
-                X = {TestVector[8+P.Q_LEN+P.Q_LEN-1:8+(P.Q_LEN)]};
-                Ans = TestVector[8+(P.Q_LEN-1):8];
+                X = {TestVector[8+FP.Q_LEN+FP.Q_LEN-1:8+(FP.Q_LEN)]};
+                Ans = TestVector[8+(FP.Q_LEN-1):8];
               end
               2'b01: if (P.D_SUPPORTED) begin // double
-                X = {TestVector[8+P.Q_LEN+P.D_LEN-1:8+(P.D_LEN)]};
-                Ans = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+(P.D_LEN-1):8]};
+                X = {TestVector[8+FP.Q_LEN+FP.D_LEN-1:8+(FP.D_LEN)]};
+                Ans = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+(FP.D_LEN-1):8]};
               end
               2'b00: begin // single
-                X = {TestVector[8+P.Q_LEN+P.S_LEN-1:8+(P.S_LEN)]};
-                Ans = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+(P.S_LEN-1):8]};
+                X = {TestVector[8+FP.Q_LEN+FP.S_LEN-1:8+(FP.S_LEN)]};
+                Ans = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+(FP.S_LEN-1):8]};
               end
               2'b10: begin // half
-                X = {TestVector[8+P.Q_LEN+P.H_LEN-1:8+(P.H_LEN)]};
-                Ans = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+(P.H_LEN-1):8]};
+                X = {TestVector[8+FP.Q_LEN+FP.H_LEN-1:8+(FP.H_LEN)]};
+                Ans = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+(FP.H_LEN-1):8]};
               end
             endcase
           end
           2'b01: if (P.D_SUPPORTED) begin // double
             case (OpCtrl[1:0])
               2'b11: begin // quad
-                X = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+P.D_LEN+P.Q_LEN-1:8+(P.Q_LEN)]};
-                Ans = TestVector[8+(P.Q_LEN-1):8];
+                X = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+FP.D_LEN+FP.Q_LEN-1:8+(FP.Q_LEN)]};
+                Ans = TestVector[8+(FP.Q_LEN-1):8];
               end
               2'b01: begin // double
-                X = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+P.D_LEN+P.D_LEN-1:8+(P.D_LEN)]};
-                Ans = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+(P.D_LEN-1):8]};
+                X = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+FP.D_LEN+FP.D_LEN-1:8+(FP.D_LEN)]};
+                Ans = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+(FP.D_LEN-1):8]};
               end
               2'b00: begin // single
-                X = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+P.D_LEN+P.S_LEN-1:8+(P.S_LEN)]};
-                Ans = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+(P.S_LEN-1):8]};
+                X = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+FP.D_LEN+FP.S_LEN-1:8+(FP.S_LEN)]};
+                Ans = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+(FP.S_LEN-1):8]};
               end
               2'b10: begin // half
-                X = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+P.D_LEN+P.H_LEN-1:8+(P.H_LEN)]};
-                Ans = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+(P.H_LEN-1):8]};
+                X = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+FP.D_LEN+FP.H_LEN-1:8+(FP.H_LEN)]};
+                Ans = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+(FP.H_LEN-1):8]};
               end
             endcase
           end
           2'b00: if (P.F_SUPPORTED) begin // single
             case (OpCtrl[1:0])
               2'b11: begin // quad
-                X = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+P.S_LEN+P.Q_LEN-1:8+(P.Q_LEN)]};
-                Ans = TestVector[8+(P.Q_LEN-1):8];
+                X = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+FP.S_LEN+FP.Q_LEN-1:8+(FP.Q_LEN)]};
+                Ans = TestVector[8+(FP.Q_LEN-1):8];
               end
               2'b01: if (P.D_SUPPORTED) begin // double
-                X = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+P.S_LEN+P.D_LEN-1:8+(P.D_LEN)]};
-                Ans = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+(P.D_LEN-1):8]};
+                X = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+FP.S_LEN+FP.D_LEN-1:8+(FP.D_LEN)]};
+                Ans = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+(FP.D_LEN-1):8]};
               end
               2'b00: begin // single
-                X = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+P.S_LEN+P.S_LEN-1:8+(P.S_LEN)]};
-                Ans = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+(P.S_LEN-1):8]};
+                X = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+FP.S_LEN+FP.S_LEN-1:8+(FP.S_LEN)]};
+                Ans = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+(FP.S_LEN-1):8]};
               end
               2'b10: begin // half
-                X = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+P.S_LEN+P.H_LEN-1:8+(P.H_LEN)]};
-                Ans = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+(P.H_LEN-1):8]};
+                X = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+FP.S_LEN+FP.H_LEN-1:8+(FP.H_LEN)]};
+                Ans = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+(FP.H_LEN-1):8]};
               end
             endcase
           end
           2'b10: begin // half
             case (OpCtrl[1:0])
               2'b11: begin // quad
-                X = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+P.H_LEN+P.Q_LEN-1:8+(P.Q_LEN)]};
-                Ans = TestVector[8+(P.Q_LEN-1):8];
+                X = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+FP.H_LEN+FP.Q_LEN-1:8+(FP.Q_LEN)]};
+                Ans = TestVector[8+(FP.Q_LEN-1):8];
               end
               2'b01: if (P.D_SUPPORTED) begin // double
-                X = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+P.H_LEN+P.D_LEN-1:8+(P.D_LEN)]};
-                Ans = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+(P.D_LEN-1):8]};
+                X = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+FP.H_LEN+FP.D_LEN-1:8+(FP.D_LEN)]};
+                Ans = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+(FP.D_LEN-1):8]};
               end
               2'b00: if (P.F_SUPPORTED) begin // single
-                X = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+P.H_LEN+P.S_LEN-1:8+(P.S_LEN)]};
-                Ans = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+(P.S_LEN-1):8]};
+                X = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+FP.H_LEN+FP.S_LEN-1:8+(FP.S_LEN)]};
+                Ans = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+(FP.S_LEN-1):8]};
               end
               2'b10: begin // half
-                X = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+P.H_LEN+P.H_LEN-1:8+(P.H_LEN)]};
-                Ans = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+(P.H_LEN-1):8]};
+                X = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+FP.H_LEN+FP.H_LEN-1:8+(FP.H_LEN)]};
+                Ans = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+(FP.H_LEN-1):8]};
               end
             endcase
           end
@@ -1268,25 +1268,25 @@ module readvectors import cvw::*, fpu_pkg::*; #(parameter cvw_t P, parameter fpu
             // {is the integer a long, is the operation to an integer}
             casez ({OpCtrl[2:1]})
               2'b11: begin // long -> quad
-                X = {P.Q_LEN{1'bx}};
-                SrcA = TestVector[8+P.Q_LEN+P.XLEN-1:8+(P.Q_LEN)];
-                Ans = TestVector[8+(P.Q_LEN-1):8];
+                X = {FP.Q_LEN{1'bx}};
+                SrcA = TestVector[8+FP.Q_LEN+P.XLEN-1:8+(FP.Q_LEN)];
+                Ans = TestVector[8+(FP.Q_LEN-1):8];
               end
               2'b10: begin // int -> quad
                 // correctly sign extend the integer depending on if it's a signed/unsigned test
-                X = {P.Q_LEN{1'bx}};
-                SrcA = {{P.XLEN-32{TestVector[8+P.Q_LEN+32-1]}}, TestVector[8+P.Q_LEN+32-1:8+(P.Q_LEN)]};
-                Ans = TestVector[8+(P.Q_LEN-1):8];
+                X = {FP.Q_LEN{1'bx}};
+                SrcA = {{P.XLEN-32{TestVector[8+FP.Q_LEN+32-1]}}, TestVector[8+FP.Q_LEN+32-1:8+(FP.Q_LEN)]};
+                Ans = TestVector[8+(FP.Q_LEN-1):8];
               end
               2'b01: begin // quad -> long
-                X = {TestVector[8+P.XLEN+P.Q_LEN-1:8+(P.XLEN)]};
+                X = {TestVector[8+P.XLEN+FP.Q_LEN-1:8+(P.XLEN)]};
                 SrcA = {P.XLEN{1'bx}};
-                Ans = {{(P.Q_LEN-64){1'b0}}, TestVector[8+(64-1):8]};
+                Ans = {{(FP.Q_LEN-64){1'b0}}, TestVector[8+(64-1):8]};
               end
               2'b00: begin // quad -> int
-                X = {TestVector[8+32+P.Q_LEN-1:8+(32)]};
+                X = {TestVector[8+32+FP.Q_LEN-1:8+(32)]};
                 SrcA = {P.XLEN{1'bx}};
-                Ans = {{(P.Q_LEN-32){TestVector[8+32-1]}},TestVector[8+(32-1):8]};
+                Ans = {{(FP.Q_LEN-32){TestVector[8+32-1]}},TestVector[8+(32-1):8]};
               end
             endcase
           end
@@ -1294,25 +1294,25 @@ module readvectors import cvw::*, fpu_pkg::*; #(parameter cvw_t P, parameter fpu
             // {Int->Fp?, is the integer a long}
             casez ({OpCtrl[2:1]})
               2'b11: begin // long -> double
-                X = {P.Q_LEN{1'bx}};
-                SrcA = TestVector[8+P.D_LEN+P.XLEN-1:8+(P.D_LEN)];
-                Ans = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+(P.D_LEN-1):8]};
+                X = {FP.Q_LEN{1'bx}};
+                SrcA = TestVector[8+FP.D_LEN+P.XLEN-1:8+(FP.D_LEN)];
+                Ans = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+(FP.D_LEN-1):8]};
               end
               2'b10: begin // int -> double
                 // correctly sign extend the integer depending on if it's a signed/unsigned test
-                X = {P.Q_LEN{1'bx}};
-                SrcA = {{P.XLEN-32{TestVector[8+P.D_LEN+32-1]}}, TestVector[8+P.D_LEN+32-1:8+(P.D_LEN)]};
-                Ans = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+(P.D_LEN-1):8]};
+                X = {FP.Q_LEN{1'bx}};
+                SrcA = {{P.XLEN-32{TestVector[8+FP.D_LEN+32-1]}}, TestVector[8+FP.D_LEN+32-1:8+(FP.D_LEN)]};
+                Ans = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+(FP.D_LEN-1):8]};
               end
               2'b01: begin // double -> long
-                X = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+P.XLEN+P.D_LEN-1:8+(P.XLEN)]};
+                X = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+P.XLEN+FP.D_LEN-1:8+(P.XLEN)]};
                 SrcA = {P.XLEN{1'bx}};
-                Ans = {{(P.Q_LEN-64){1'b0}}, TestVector[8+(64-1):8]};
+                Ans = {{(FP.Q_LEN-64){1'b0}}, TestVector[8+(64-1):8]};
               end
               2'b00: begin // double -> int
-                X = {{P.Q_LEN-P.D_LEN{1'b1}}, TestVector[8+32+P.D_LEN-1:8+(32)]};
+                X = {{FP.Q_LEN-FP.D_LEN{1'b1}}, TestVector[8+32+FP.D_LEN-1:8+(32)]};
                 SrcA = {P.XLEN{1'bx}};
-                Ans = {{P.Q_LEN-32{TestVector[8+32-1]}},TestVector[8+(32-1):8]};
+                Ans = {{FP.Q_LEN-32{TestVector[8+32-1]}},TestVector[8+(32-1):8]};
               end
             endcase
           end
@@ -1320,25 +1320,25 @@ module readvectors import cvw::*, fpu_pkg::*; #(parameter cvw_t P, parameter fpu
             // {is the integer a long, is the operation to an integer}
             casez ({OpCtrl[2:1]})
               2'b11: begin // long -> single
-                X = {P.Q_LEN{1'bx}};
-                SrcA = TestVector[8+P.S_LEN+P.XLEN-1:8+(P.S_LEN)];
-                Ans = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+(P.S_LEN-1):8]};
+                X = {FP.Q_LEN{1'bx}};
+                SrcA = TestVector[8+FP.S_LEN+P.XLEN-1:8+(FP.S_LEN)];
+                Ans = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+(FP.S_LEN-1):8]};
               end
               2'b10: begin // int -> single
                 // correctly sign extend the integer depending on if it's a signed/unsigned test
-                X = {P.Q_LEN{1'bx}};
-                SrcA = {{P.XLEN-32{TestVector[8+P.S_LEN+32-1]}}, TestVector[8+P.S_LEN+32-1:8+(P.S_LEN)]};
-                Ans = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+(P.S_LEN-1):8]};
+                X = {FP.Q_LEN{1'bx}};
+                SrcA = {{P.XLEN-32{TestVector[8+FP.S_LEN+32-1]}}, TestVector[8+FP.S_LEN+32-1:8+(FP.S_LEN)]};
+                Ans = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+(FP.S_LEN-1):8]};
               end
               2'b01: begin // single -> long
-                X = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+P.XLEN+P.S_LEN-1:8+(P.XLEN)]};
+                X = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+P.XLEN+FP.S_LEN-1:8+(P.XLEN)]};
                 SrcA = {P.XLEN{1'bx}};
-                Ans = {{(P.Q_LEN-64){1'b0}}, TestVector[8+(64-1):8]};
+                Ans = {{(FP.Q_LEN-64){1'b0}}, TestVector[8+(64-1):8]};
               end
               2'b00: begin // single -> int
-                X = {{P.Q_LEN-P.S_LEN{1'b1}}, TestVector[8+32+P.S_LEN-1:8+(32)]};
+                X = {{FP.Q_LEN-FP.S_LEN{1'b1}}, TestVector[8+32+FP.S_LEN-1:8+(32)]};
                 SrcA = {P.XLEN{1'bx}};
-                Ans = {{(P.Q_LEN-32){TestVector[8+32-1]}},TestVector[8+(32-1):8]};
+                Ans = {{(FP.Q_LEN-32){TestVector[8+32-1]}},TestVector[8+(32-1):8]};
               end
             endcase
           end
@@ -1346,25 +1346,25 @@ module readvectors import cvw::*, fpu_pkg::*; #(parameter cvw_t P, parameter fpu
             // {is the integer a long, is the operation to an integer}
             casez ({OpCtrl[2:1]})
               2'b11: begin // long -> half
-                X = {P.Q_LEN{1'bx}};
-                SrcA = TestVector[8+P.H_LEN+P.XLEN-1:8+(P.H_LEN)];
-                Ans = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+(P.H_LEN-1):8]};
+                X = {FP.Q_LEN{1'bx}};
+                SrcA = TestVector[8+FP.H_LEN+P.XLEN-1:8+(FP.H_LEN)];
+                Ans = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+(FP.H_LEN-1):8]};
               end
               2'b10: begin // int -> half
                 // correctly sign extend the integer depending on if it's a signed/unsigned test
-                X = {P.Q_LEN{1'bx}};
-                SrcA = {{P.XLEN-32{TestVector[8+P.H_LEN+32-1]}}, TestVector[8+P.H_LEN+32-1:8+(P.H_LEN)]};
-                Ans = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+(P.H_LEN-1):8]};
+                X = {FP.Q_LEN{1'bx}};
+                SrcA = {{P.XLEN-32{TestVector[8+FP.H_LEN+32-1]}}, TestVector[8+FP.H_LEN+32-1:8+(FP.H_LEN)]};
+                Ans = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+(FP.H_LEN-1):8]};
               end
               2'b01: begin // half -> long
-                X = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+P.XLEN+P.H_LEN-1:8+(P.XLEN)]};
+                X = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+P.XLEN+FP.H_LEN-1:8+(P.XLEN)]};
                 SrcA = {P.XLEN{1'bx}};
-                Ans = {{(P.Q_LEN-64){1'b0}}, TestVector[8+(64-1):8]};
+                Ans = {{(FP.Q_LEN-64){1'b0}}, TestVector[8+(64-1):8]};
               end
               2'b00: begin // half -> int
-                X = {{P.Q_LEN-P.H_LEN{1'b1}}, TestVector[8+32+P.H_LEN-1:8+(32)]};
+                X = {{FP.Q_LEN-FP.H_LEN{1'b1}}, TestVector[8+32+FP.H_LEN-1:8+(32)]};
                 SrcA = {P.XLEN{1'bx}};
-                Ans = {{(P.Q_LEN-32){TestVector[8+32-1]}}, TestVector[8+(32-1):8]};
+                Ans = {{(FP.Q_LEN-32){TestVector[8+32-1]}}, TestVector[8+(32-1):8]};
               end
             endcase
           end
@@ -1377,7 +1377,7 @@ module readvectors import cvw::*, fpu_pkg::*; #(parameter cvw_t P, parameter fpu
   assign ZEn = (Unit == `FMAUNIT);
   assign FPUActive = 1'b1;
 
-  unpack #(FP) unpack(.X(X[P.FLEN-1:0]), .Y(Y[P.FLEN-1:0]), .Z(Z[P.FLEN-1:0]), .Fmt(ModFmt), .FPUActive, .Xs, .Ys, .Zs, .Xe, .Ye, .Ze,
+  unpack #(FP) unpack(.X(X[FP.FLEN-1:0]), .Y(Y[FP.FLEN-1:0]), .Z(Z[FP.FLEN-1:0]), .Fmt(ModFmt), .FPUActive, .Xs, .Ys, .Zs, .Xe, .Ye, .Ze,
                      .Xm, .Ym, .Zm, .XNaN, .YNaN, .ZNaN, .XSNaN, .YSNaN, .ZSNaN,
                      .XSubnorm, .XZero, .YZero, .ZZero, .XInf, .YInf, .ZInf,
                      .XEn, .YEn, .ZEn, .XExpMax, .XPostBox, .Bias(BiasE), .Nf(NfE));
