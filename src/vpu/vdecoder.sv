@@ -30,13 +30,14 @@
 
 /* verilator lint_off UNUSEDPARAM */
 // *** this will be useful later. Remove the lint_off when ready
-module vdecoder import cvw::*;  #(parameter cvw_t P) (
+module vdecoder import cvw::*, fpu_pkg::*;  #(parameter cvw_t P) (
 /* verilator lint_on UNUSEDPARAM */
   input  logic        clk, reset,
   // Decode stage control signals
   input  logic        VectorStallD, VectorFlushD,          // Stall, flush Decode stage
   input  logic [31:0] InstrD,                   // lmul sequenced micro-op instruction in Decode stage
   // CSR state
+  input  logic [1:0]        STATUS_FS,          // vector FP illegal when FS off
   input  logic [1:0]        STATUS_VS,
   input  logic [P.XLEN-1:0] VTYPED,             // vtype, forwarded from an older in-flight vset
   // Decode stage outputs
@@ -65,6 +66,14 @@ module vdecoder import cvw::*;  #(parameter cvw_t P) (
   output logic        VUnsignedD,
   output logic [2:0]  VLaneSelectD,             // vlane result: 00 valu, 01 vmul, 10 move, 11 shift
   output logic [1:0]  VShiftSelectD,            // vlane shift: 00 sll, 10 srl, 11 sra
+  output logic [2:0]  VFUnitD,                  // vflane unit
+  output logic [2:0]  VFOpCtrlD,                // vflane operation control
+  output logic        VFToIntD,                 // convert to integer
+  output logic [1:0]  VFOperandOrderD,          // vflane operand order
+  output logic        VFStaticRmD,              // VFRmD replaces frm (true for cvt)
+  output logic [2:0]  VFRmD,                    // rounding mode of vfcvt.rtz and vfncvt.rod
+  output logic        VFMoveD, VFMergeD,        // vfmv/vfmerge, vfmerge
+  output logic        VScalarMoveD,             // vmv.s.x, vfmv.s.f, vmv.x.s, vfmv.f.s: element 0 only
   output logic [1:0]  VMulSelectD,              // vmul result: 00 vmul, 01 vmulh, 10 vwmul
   output logic [1:0]  VMulSignD,                // vmul signedness: {vs1 signed, vs2 signed}
   output logic        IllegalVPUInstrD,
@@ -519,9 +528,21 @@ module vdecoder import cvw::*;  #(parameter cvw_t P) (
   mux4 #(3) Vs2EEWMux(SewD, WideSewD, 3'b000, VLoadStoreD ? VLSEEWD : VExtEEWD, Vs2EEWSelD, Vs2EEWD);  // indexed index, vzext/vsext
   mux4 #(3) Vs1EEWMux(SewD, WideSewD, 3'b000, 3'd4,                             Vs1EEWSelD, Vs1EEWD);  // vrgatherei16 index
 
+  // FP format is SEW, but 2*SEW for converts between SEW integers and 2*SEW floats
+  logic       VFIntConvertD;                       // converts between SEW integer and 2*SEW FP
+  logic       VFHalfConvertD;                      // vfwcvt.f.f.v, vfncvt.f.f.w: the only half-precision ops in Zvfhmin
+  logic [2:0] VFEEWD;                              // log2(EEW) of the FP operand
+  logic       VFEEWSupportedD;                     // FP operand has a supported format
+
+  assign VFIntConvertD   = (VOpClassD == VOPCLASS_FCVT) & (Vs1D[3] ? (Vs1D[2:1] == 2'b01) : Vs1D[4] & VFToIntD);
+  assign VFHalfConvertD  = (VOpClassD == VOPCLASS_FCVT) & (Vs1D[4:3] != 2'b00) & (Vs1D[2:0] == 3'b100);
+  mux2 #(3) VFEEWMux(SewD, WideSewD, VFIntConvertD, VFEEWD);
+  assign VFEEWSupportedD = (VFEEWD == 3'd4) & (P.ZVFH_SUPPORTED | P.ZVFHMIN_SUPPORTED & VFHalfConvertD) |
+                           (VFEEWD == 3'd5) & P.ZVE32F_SUPPORTED | (VFEEWD == 3'd6) & P.ZVE64D_SUPPORTED;  // TODO: FP side of widening
+
   // Legality of instruction decode
   assign VFunctD      = ValidFunct6D[Funct6D[2:0]] & (~VUnaryD | ValidUnaryD) &
-                        (~(OPFVVD | OPFVFD) | P.ZVE32F_SUPPORTED);
+                        (~(OPFVVD | OPFVFD) | (STATUS_FS != 2'b00) & VFEEWSupportedD);
 
   // Main vector instruction decoder
   always_comb
@@ -605,9 +626,77 @@ module vdecoder import cvw::*;  #(parameter cvw_t P) (
   // vmulhu 00, vmul 01, vmulhsu 10, vmulh 11, others flavors are unsigned. This does not handle widening multiplies yet
   assign VMulSignD = (VMulOpD & (Funct6D[5:2] == 4'b1001)) ? {Funct6D[1] & Funct6D[0], Funct6D[1]} : 2'b00;
 
+
+  // FP lane decoder
+  //   VFUnit: 000 FMA, 001 divide/sqrt, 010 convert, 011 compare, 100 sign injection, 101 classify, 110 rec7/rsqrt7
+  //   VFOperandOrder {X, Y, Z}: 00 vs2 vs1 vd, 01 vs1 vs2 vd, 10 vs1 vd vs2, 11 vs2 vs1 vs1 (reduction)
+  //   Move sign-injects its source with itself
+  always_comb begin
+    VFUnitD         = 3'b000;
+    VFOpCtrlD       = 3'b000;
+    VFToIntD        = 1'b0;
+    VFOperandOrderD = VReductionD ? 2'b11 : 2'b00;
+    VFMoveD         = 1'b0;
+    case (VOpClassD)
+      VOPCLASS_FMA: casez (Funct6D)
+        6'b0000?1, 6'b1100?1: VFOpCtrlD = 3'b110;                             // vf(w)redusum vf(w)redosum
+        6'b100100, 6'b111000: VFOpCtrlD = 3'b100;                             // vfmul vfwmul
+        6'b100111: begin      VFOpCtrlD = 3'b111; VFOperandOrderD = 2'b01; end // vfrsub
+        6'b1010??: begin                                                      // vfmadd vfnmadd vfmsub vfnmsub
+          VFOpCtrlD = {1'b0, Funct6D[0], ^Funct6D[1:0]}; VFOperandOrderD = 2'b10;
+        end
+        6'b1?11??: begin                                                      // vf(w)macc vf(w)nmacc vf(w)msac vf(w)nmsac
+          VFOpCtrlD = {1'b0, Funct6D[0], ^Funct6D[1:0]}; VFOperandOrderD = 2'b01;
+        end
+        default:              VFOpCtrlD = {2'b11, Funct6D[1]};                // vf(w)add vf(w)sub vfwadd.w vfwsub.w
+      endcase
+      VOPCLASS_FDIV: begin
+        VFUnitD   = 3'b001;
+        VFOpCtrlD = {2'b00, Funct6D == 6'b010011};                            // vfsqrt
+        if (Funct6D == 6'b100001) VFOperandOrderD = 2'b01;                    // vfrdiv
+      end
+      VOPCLASS_FCVT: begin                                                    // vs1 field selects conversion type
+        VFUnitD   = 3'b010;
+        VFToIntD  = ~(Vs1D[2] ^ Vs1D[1]);
+        VFOpCtrlD = {Vs1D[2:1] == 2'b01, (VFToIntD ? VdEEWD : Vs2EEWD) == 3'd6, Vs1D[0]};  // IntToFp Int64 Signed
+      end
+      VOPCLASS_FCMP: begin
+        VFUnitD = 3'b011;
+        casez (Funct6D)
+          6'b0001??:            VFOpCtrlD = {1'b1, ~Funct6D[1], Funct6D[1]};  // vfmin vfmax vfredmin vfredmax
+          6'b011000:            VFOpCtrlD = 3'b010;                           // vmfeq
+          6'b011001:            VFOpCtrlD = 3'b011;                           // vmfle
+          6'b011011:            VFOpCtrlD = 3'b001;                           // vmflt
+          6'b011100:            VFOpCtrlD = 3'b111;                           // vmfne
+          6'b011101: begin      VFOpCtrlD = 3'b001; VFOperandOrderD = 2'b01; end // vmfgt
+          6'b011111: begin      VFOpCtrlD = 3'b011; VFOperandOrderD = 2'b01; end // vmfge
+          default:              VFOpCtrlD = 3'b000;
+        endcase
+      end
+      VOPCLASS_FMISC: case (Funct6D)
+        6'b010011: begin                                                      // VFUNARY1
+          VFUnitD   = Vs1D[4] ? 3'b101 : 3'b110;                              // vfclass, or vfrsqrt7 vfrec7
+          VFOpCtrlD = {2'b00, ~Vs1D[0]};                                      // vfrsqrt7
+        end
+        6'b010000, 6'b010111: begin                                           // vfmv.f.s vfmv.s.f vfmv.v.f vfmerge
+          VFUnitD = 3'b100;
+          VFMoveD = 1'b1;
+        end
+        default: begin                                                        // vfsgnj vfsgnjn vfsgnjx
+          VFUnitD   = 3'b100;
+          VFOpCtrlD = {1'b0, Funct6D[1:0]};
+        end
+      endcase
+      default: ;                                                              // TODO: vfslide1up/down belong in the integer EU?
+    endcase
+  end
+
+  assign VFMergeD    = VFMoveD & Funct6D[0] & ~VMD;                           // vs2 in the elements whose mask bit is clear
+  assign VFStaticRmD = (VOpClassD == VOPCLASS_FCVT) & ((Vs1D[2:1] == 2'b11) | (Vs1D == 5'b10101));
+  assign VFRmD       = Vs1D[1] ? RM_RTZ : RM_ROD;                             // vf(w/n)cvt.rtz, or vfncvt.rod
+
   // Reserved operands: element width, group size and alignment, and overlap
   logic VdEnD;                                     // a vector register is used as an operand
-  logic VScalarMoveD;                              // vmv.s.x, vfmv.s.f, vmv.x.s, vfmv.f.s: element 0 only
   logic VWholeRegD;                                // vmv<nr>r.v, vl<nr>r.v, vs<nr>r.v
   logic VdNoOverlapD;                              // vd may not overlap a source, nor v0 when masked
 

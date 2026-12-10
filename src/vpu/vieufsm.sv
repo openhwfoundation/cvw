@@ -28,15 +28,14 @@
 // and limitations under the License.
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-module vieufsm import cvw::*;  #(parameter     cvw_t P,
-                                 parameter int BEATBITLEN)
+module vieufsm import cvw::*;  #(parameter int BEATBITLEN)
   (
    input logic                   clk,
    input logic                   reset,
    input logic                   LocalStallE,
    input logic                   VectorFlushE,
    input logic                   ControllerValidD,
-   input logic                   ExtraBeatE,  // run one extra beat past the last for slidedown
+   input logic [BEATBITLEN-1:0]  LastBeatE,                 // index of the micro-op's last beat
    output logic                  ExecutionUnitReadyD,
    output logic                  CaptureD,                   // EU takes the micro-op in Decode
    output logic [BEATBITLEN-1:0] BeatE,
@@ -63,7 +62,7 @@ module vieufsm import cvw::*;  #(parameter     cvw_t P,
   counter #(BEATBITLEN) beatcounter(clk, BeatResetD, BeatIncrD, BeatE);
 
   assign BeatIncrD = BeatValidE & ~LocalStallE;
-  assign DoneE = BeatE == BEATBITLEN'(P.VPU_INT_MAX_BEATS - 1) + BEATBITLEN'(ExtraBeatE);
+  assign DoneE = BeatE == LastBeatE;
   assign ExecutionUnitReadyD = (DoneE & ExecutionUnitResultValidE) | ReadyE;
   assign ExecutionUnitResultValidE = DoneE & BeatValidE;
 
