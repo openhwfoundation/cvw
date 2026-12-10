@@ -70,6 +70,7 @@ module vieu import cvw::*;  #(parameter cvw_t P)
   input logic [P.VPU_BLEN-1:0]        VRD1D, VRD2D,
   input logic [P.VPU_BLEN-1:0]        VRD3D,                          // vd as an operand (vmacc, vslideup)
   input logic [P.VLEN-1:0]            v0D,                            // v0 as an operand (vmerge, vadc), whole register
+  input logic [2:0]                   MicroOpIndexD,                  // current micro-op register group index
    //
   // from/to the scalar core
   input logic [P.XLEN-1:0]            R1D,                            // Scalar rs1 read in Decode (from IEU)
@@ -169,7 +170,6 @@ module vieu import cvw::*;  #(parameter cvw_t P)
   // vmerge picks vs1 or vs2, so the lanes need the mask bits of their own elements here in Execute.
   // v0 is loaded with the micro-op and shifts right by one beat of elements (BLEN/SEW bits) after each beat,
   // so the mask bit of the current beat's first element is always v0E[0] (vmerge, vadc, vmadc, vsbc, vmsbc)
-  // *** currently supports LMUL = 1 only
   always_comb
     case (VSEWE)
       3'b000:  V0NextE = v0E >> (P.VPU_INT_BLEN/8);
@@ -177,7 +177,11 @@ module vieu import cvw::*;  #(parameter cvw_t P)
       3'b010:  V0NextE = v0E >> (P.VPU_INT_BLEN/32);
       default: V0NextE = v0E >> (P.VPU_INT_BLEN/64);   // 64 (1xx is reserved)
     endcase
-  mux2 #(P.VLEN) v0mux(V0NextE, v0D, CaptureD, V0LoadD);
+  // with LMUL > 1, micro-op k computes register k of the group, whose first element is element k * VLEN/SEW,
+  // so its v0 is shifted right by k * VLEN/SEW bits to put that element's mask bit at bit 0
+  logic [P.VLEN-1:0] V0MicroOpD;                       // v0 of the micro-op, first element's mask bit at bit 0
+  assign V0MicroOpD = v0D >> ((32'(MicroOpIndexD) << $clog2(P.VLEN/8)) >> VSEWD);
+  mux2 #(P.VLEN) v0mux(V0NextE, V0MicroOpD, CaptureD, V0LoadD);
   flopenrc #(P.VLEN) v0EReg  (clk, reset, VectorFlushE, ~VectorStallE & (CaptureD | BeatValidE), V0LoadD, v0E);
 
   // take one beat per cycle from the stream
