@@ -39,6 +39,19 @@ module privileged import cvw::*; #(parameter cvw_t P) (
   input  logic [P.XLEN-1:0] IEUAdrxTvalM,                                   // address from IEU
   input  logic [P.XLEN-1:0] PCM,                                            // program counter
   input  logic [P.XLEN-1:0] PCSpillM,                                       // program counter
+  // Sdtrig matches
+  input  logic [P.XLEN-1:0] IEUAdrM, WriteDataM,
+  input  logic [2:0]        Funct3M,
+  input  logic [1:0]        MemRWM,
+  input  logic [3:0]        CMOpM,
+  input  logic              FpLoadStoreM,
+  input  logic              InstrValidW,
+  input  logic [P.XLEN-1:0] IEUAdrW,
+  input  logic [P.LLEN-1:0] ReadDataW,
+  input  logic [2:0]        Funct3W,
+  input  logic [1:0]        MemRWW,
+  input  logic [3:0]        CMOpW,
+  input  logic              FpLoadStoreW,
   // control signals
   input  logic              InstrValidM,                                    // Current instruction is valid (not flushed)
   input  logic              CommittedM, CommittedF,                         // current instruction is using bus; don't interrupt
@@ -97,7 +110,8 @@ module privileged import cvw::*; #(parameter cvw_t P) (
   input  logic              InvalidateICacheM,                              // fence.i instruction
   output logic              BigEndianM,                                     // Use big endian in current privilege mode
   // Fault outputs
-  output logic              WaitM                                           // wfi is waiting for an interrupt: stall the pipeline
+  output logic              WaitM,                                          // wfi is waiting for an interrupt: stall the pipeline
+  output logic              TriggerM                                        // trigger breakpoint: squash the access
 );
 
   logic [4:0]               CauseM;                                         // trap cause
@@ -122,6 +136,15 @@ module privileged import cvw::*; #(parameter cvw_t P) (
 
   logic                     IntPendingM;                                    // a locally enabled interrupt is pending
   logic                     WaitedM;                                        // wfi in M has waited
+  logic                     CSRMWriteM, CSRSWriteM;                         // CSR writes from M and S mode
+  logic [11:0]              CSRAdrM;                                        // CSR address
+  logic [P.XLEN-1:0]        CSRWriteValM;                                   // CSR write value
+  logic                     InstrValidNotFlushedM;                          // instruction retires or traps
+  logic                     MTrapM, STrapM;                                 // trap into M and S mode
+  logic [P.XLEN-1:0]        CSRTReadValM;                                   // Sdtrig CSR read value
+  logic                     IllegalCSRTAccessM;                             // not an Sdtrig CSR
+  logic                     InstrTriggerM, ZeroTvalTriggerM, DataTriggerM, WStageTriggerM; // trigger breakpoints
+  logic [P.XLEN-1:0]        WStageTvalM;                                    // load data trigger xtval
 
   // track the current privilege level
   privmode #(P) privmode(.clk, .reset, .StallW, .TrapM, .mretM, .sretM, .DelegateM,
@@ -149,7 +172,23 @@ module privileged import cvw::*; #(parameter cvw_t P) (
     .SATP_REGW, .PMPCFG_ARRAY_REGW, .PMPADDR_ARRAY_REGW,
     .SetFflagsM, .FRM_REGW, .ENVCFG_CBE, .ENVCFG_PBMTE, .ENVCFG_ADUE,
     .EPCM, .TrapVectorM,
-    .CSRReadValW, .IllegalCSRAccessM, .BigEndianM);
+    .CSRReadValW, .IllegalCSRAccessM, .BigEndianM,
+    .CSRMWriteM, .CSRSWriteM, .CSRAdrM, .CSRWriteValM, .InstrValidNotFlushedM, .MTrapM, .STrapM, .CSRTReadValM, .IllegalCSRTAccessM, .ZeroTvalTriggerM, .DataTriggerM, .WStageTriggerM, .WStageTvalM);
+
+  // Sdtrig debug triggers
+  if (P.SDTRIG_SUPPORTED) begin : sdtrig
+    sdtrig #(P) sdtrig(.clk, .reset, .CSRSWriteM, .CSRMWriteM, .CSRAdrM, .CSRWriteValM,
+      .PrivilegeModeW, .SATP_REGW, .InstrValidM, .InstrValidNotFlushedM,
+      .TrapM, .InterruptM, .ExceptionM, .StallW, .mretM, .MTrapM, .STrapM, .CauseM,
+      .PCM, .IEUAdrM, .WriteDataM, .InstrOrigM, .ReadDataW, .Funct3M, .MemRWM, .CMOpM,
+      .IEUAdrW, .Funct3W, .MemRWW, .CMOpW, .InstrValidW, .FpLoadStoreM, .FpLoadStoreW,
+      .CSRTReadValM, .IllegalCSRTAccessM, .InstrTriggerM, .ZeroTvalTriggerM, .DataTriggerM, .WStageTriggerM, .WStageTvalM, .TriggerM);
+  end else begin
+    assign CSRTReadValM = '0;
+    assign IllegalCSRTAccessM = 1'b1;
+    assign {InstrTriggerM, ZeroTvalTriggerM, DataTriggerM, WStageTriggerM, TriggerM} = '0;
+    assign WStageTvalM = '0;
+  end
 
   // pipeline early-arriving trap sources
   privpiperegs ppr(.clk, .reset, .StallD, .StallE, .StallM, .FlushD, .FlushE, .FlushM,
@@ -164,5 +203,6 @@ module privileged import cvw::*; #(parameter cvw_t P) (
     .LoadPageFaultM, .StoreAmoPageFaultM, .PrivilegeModeW,
     .MIP_REGW, .MIE_REGW, .MIDELEG_REGW, .MEDELEG_REGW, .STATUS_MIE, .STATUS_SIE,
     .InstrValidM, .CommittedM, .CommittedF,
+    .InstrTriggerM, .DataTriggerM, .TriggerM,
     .TrapM, .WaitedM, .InterruptM, .ExceptionM, .IntPendingM, .DelegateM, .CauseM);
 endmodule

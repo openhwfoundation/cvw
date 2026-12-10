@@ -87,7 +87,7 @@ module csrm import cvw::*; #(parameter cvw_t P) (
   // Constants
   // Delegable exceptions: causes 0-9, 12, 13, 15.  Cause 11 (ecall from M-mode) cannot be delegated and 10, 14 are reserved.
   // when compressed instructions are supported, there can't be misaligned instructions
-  localparam MEDELEG_MASK  = P.ZCA_SUPPORTED ? 16'hB3FE : 16'hB3FF;
+  localparam MEDELEG_MASK  = (P.ZCA_SUPPORTED ? 16'hB3FE : 16'hB3FF) & ~{12'b0, P.SDTRIG_SUPPORTED, 3'b0}; // Sdtrig tcontrol reentrancy hardwires breakpoint delegation to 0
   localparam MIDELEG_MASK  = 12'h222; // we choose to not make machine interrupts delegable
   // only nonzero counters can be inhibited; TM (bit 1) is read-only 0 because the time counter lives in the CLINT
   localparam COUNTERINHIBIT_MASK = (32'hFFFFFFFF >> (32 - P.COUNTERS)) & 32'hFFFFFFFD;

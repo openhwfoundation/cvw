@@ -20,6 +20,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   input  logic                     clk, reset,
   input  logic                     StallM, FlushM, StallW, FlushW,
   input  logic                     CommittedF,                           // IFU fetch in flight: the walker holds a fault until the trap
+  input  logic                     TriggerM,                             // trigger breakpoint: squash the access
   output logic                     LSUStallM,                            // LSU stalls pipeline during a multicycle operation
   // connected to cpu (controls)
   input  logic [1:0]               MemRWE,                               // Read/Write control
@@ -39,6 +40,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   output logic [P.XLEN-1:0]        IEUAdrM,                              // Memory stage memory address
   input  logic [P.XLEN-1:0]        WriteDataM,                           // Write data from IEU
   output logic [P.LLEN-1:0]        ReadDataW,                            // Read data to IEU or FPU
+  output logic [P.XLEN-1:0]        IEUAdrW,                              // for Sdtrig load data
   // cpu privilege
   input  logic [1:0]               PrivilegeModeW,                       // Current privilege mode
   input  logic                     BigEndianM,                           // Swap byte order to big endian
@@ -295,7 +297,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   // Discard memory request on pipeline flush or when the access itself faults: TrapM waits for a committed
   // IFU fetch (~CommittedF, #412), so FlushW alone would let the faulting access proceed.  The walker's accesses are exempt.
   assign SelfFaultM = ~SelHPTW & (LSULoadPageFaultM | LSUStoreAmoPageFaultM | LSULoadAccessFaultM |
-                                 LSUStoreAmoAccessFaultM | LoadMisalignedFaultM | StoreAmoMisalignedFaultM);
+                                 LSUStoreAmoAccessFaultM | LoadMisalignedFaultM | StoreAmoMisalignedFaultM | TriggerM);
   assign LSUFlushW = HPTWFlushW | FlushW | SelfFaultM;
 
   if (P.DTIM_SUPPORTED) begin : dtim
@@ -449,6 +451,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   // A performed access whose result was captured while the pipeline was stalled retires from the hold register
   mux2 #(P.LLEN) readdataselmux(ReadDataM, ReadDataHoldM, MemAccessDoneM, ReadDataSelM);
   flopen #(P.LLEN) ReadDataMWReg(clk, ~StallW, ReadDataSelM, ReadDataW);
+  flopen #(P.XLEN) AddressWReg(clk, ~StallW, IEUAdrM, IEUAdrW);
 
   /////////////////////////////////////////////////////////////////////////////////////////////
   // Big Endian Byte Swapper
