@@ -125,6 +125,12 @@ module vfeu import cvw::*, fpu_pkg::*;  #(parameter cvw_t P, parameter fpu_t FP)
 
   genvar                      i, j, e, b;
 
+  // a beat writes one sVRF bank, so its lanes must fit in one bank
+  // *** maybe allow multiple banks per beat later
+  if (P.VPU_FP_BLEN > P.VPU_BLEN) begin : beatwiderthanbank
+    $error("vfeu: VPU_FP_LANES * ELEN = %0d must not exceed the VRF bank width VPU_BLEN = %0d", P.VPU_FP_BLEN, P.VPU_BLEN);
+  end
+
   // Local hazard unit
   assign LocalStallE = VectorStallE | DivBusyE | StallM;
   assign BubbleM     = LocalStallE & ~StallM;
