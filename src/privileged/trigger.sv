@@ -52,6 +52,7 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   input  logic                      FpLoadStoreW,
   // outputs
   output logic [P.NUM_TRIGGERS-1:0] MatchM, SetPendingM, FireM,
+  output logic [P.NUM_TRIGGERS-1:0] WStageTrigger,                // load data trigger: matches in W
   output logic                      InstrTriggerM,                // execute, icount, itrigger, or etrigger
   output logic                      ZeroTvalTriggerM,             // icount, itrigger, or etrigger: xtval = 0
   output logic                      DataTriggerM,                 // load/store
@@ -80,7 +81,6 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   logic [P.NUM_TRIGGERS-1:0] select, execute, store, load, rawmatch, matchen, sizematch, valmatch;
   logic [P.NUM_TRIGGERS-1:0] matcheq, matchnapot, matchge, matchmasklow, matchmaskhigh;
   logic [P.NUM_TRIGGERS-1:0] mcontrol6match;
-  logic [P.NUM_TRIGGERS-1:0] WStageTrigger;         // trigger matches the instruction in W
   logic [P.XLEN-1:0]         TrigIEUAdr[P.NUM_TRIGGERS];
   logic [1:0]                TrigMemRW[P.NUM_TRIGGERS];
   logic [2:0]                TrigFunct3[P.NUM_TRIGGERS];

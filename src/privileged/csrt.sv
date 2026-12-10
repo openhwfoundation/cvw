@@ -25,6 +25,7 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   input  logic [P.XLEN-1:0]         CSRWriteValM,                 // CSR write value
   input  logic                      MTrapM, StallW, mretM,
   input  logic [P.NUM_TRIGGERS-1:0] MatchM, SetPendingM, FireM,   // from trigger match logic
+  input  logic [P.NUM_TRIGGERS-1:0] WStageTrigger,                // load data trigger
   output logic [P.XLEN-1:0]         CSRTReadValM,                 // Sdtrig CSR read value
   output logic                      IllegalCSRTAccessM,           // not an Sdtrig CSR
   output logic [P.XLEN-1:0]         TDATA1_REGW[P.NUM_TRIGGERS],  // trigger type and config
@@ -62,6 +63,7 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   localparam MCONTROL6_CHAIN     = 11;
   localparam MCONTROL6_SIZE_LSB  = 16;
   localparam MCONTROL6_HIT0      = 22;
+  localparam MCONTROL6_HIT1      = 25;
   // icount
   localparam ICOUNT_U            = 6;
   localparam ICOUNT_S            = 7;
@@ -245,7 +247,10 @@ module csrt import cvw::*; #(parameter cvw_t P) (
       else begin
         case (TypeM[t])
           MCONTROL6_TYPE: begin
-            if (MatchM[t]) TDATA1_REGW[t][MCONTROL6_HIT0] <= 1; // hit0; {hit1,hit0}=01 fired before instruction // TODO Have hit bit match timing
+            if (FireM[t] & ~StallW) begin // {hit1, hit0}: 1 = before, 3 = immediately after (load data)
+              TDATA1_REGW[t][MCONTROL6_HIT1] <= WStageTrigger[t];
+              TDATA1_REGW[t][MCONTROL6_HIT0] <= 1'b1;
+            end
           end
           ICOUNT_TYPE: begin
             // Decrement count

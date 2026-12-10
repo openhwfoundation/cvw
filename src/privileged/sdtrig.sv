@@ -71,14 +71,14 @@ module sdtrig  import cvw::*;  #(parameter cvw_t P) (
   logic [P.XLEN-1:0]         MCONTEXT_REGW;
   logic [3:0]                TypeM[P.NUM_TRIGGERS];
   logic [P.NUM_TRIGGERS-1:0] ChainedM;
-  logic [P.NUM_TRIGGERS-1:0] MatchM, SetPendingM, FireM;
+  logic [P.NUM_TRIGGERS-1:0] MatchM, SetPendingM, FireM, WStageTrigger;
 
   ///////////////////////////////////////////
   // CSRs
   ///////////////////////////////////////////
 
   csrt #(P) csrt(.clk, .reset, .CSRSWriteM, .CSRMWriteM, .CSRAdrM, .CSRWriteValM,
-    .MTrapM, .StallW, .mretM, .MatchM, .SetPendingM, .FireM,
+    .MTrapM, .StallW, .mretM, .MatchM, .SetPendingM, .FireM, .WStageTrigger,
     .CSRTReadValM, .IllegalCSRTAccessM,
     .TDATA1_REGW, .TypeM, .ChainedM, .TDATA2_REGW, .TDATA3_REGW, .TCONTROL_REGW, .SCONTEXT_REGW, .MCONTEXT_REGW);
 
@@ -91,6 +91,6 @@ module sdtrig  import cvw::*;  #(parameter cvw_t P) (
     .PCM, .IEUAdrM, .WriteDataM, .InstrOrigM, .ReadDataW, .Funct3M, .MemRWM, .CMOpM,
     .IEUAdrW, .Funct3W, .MemRWW, .CMOpW, .InstrValidW, .FpLoadStoreM, .FpLoadStoreW,
     .TDATA1_REGW, .TypeM, .ChainedM, .TDATA2_REGW, .TDATA3_REGW, .TCONTROL_REGW, .SCONTEXT_REGW, .MCONTEXT_REGW,
-    .MatchM, .SetPendingM, .FireM, .InstrTriggerM, .ZeroTvalTriggerM, .DataTriggerM, .WStageTriggerM, .WStageTvalM, .TriggerM);
+    .MatchM, .SetPendingM, .FireM, .WStageTrigger, .InstrTriggerM, .ZeroTvalTriggerM, .DataTriggerM, .WStageTriggerM, .WStageTvalM, .TriggerM);
 
 endmodule
