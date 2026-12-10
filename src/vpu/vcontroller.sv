@@ -56,6 +56,7 @@ module vcontroller import cvw::*;  #(parameter cvw_t P) (
   output logic                        VSubD,
   output logic                        VRSubD,
   output logic                        VMaxD,
+  output logic                        VUnsignedD,
   output logic [2:0]                  VLaneSelectD,               // vlane result: 00 valu, 01 vmul, 10 move, 11 shift
   output logic [1:0]                  VShiftSelectD,              // vlane shift: 00 sll, 10 srl, 11 sra
   output logic [2:0]                  VFUnitD, VFOpCtrlD,         // vflane unit and op control
@@ -128,7 +129,7 @@ module vcontroller import cvw::*;  #(parameter cvw_t P) (
                          .Funct6D, .Funct3D, .VWriteIntD, .VWriteFPD, .VRegWriteD,
                          .VEUTypeD, .VOpClassD, .VLSModeD, .VReductionD, .Vs1EnD, .Vs2EnD, .DirectReadD,
                          .VdEEWD, .Vs2EEWD, .Vs1EEWD, .VMaskedD, .VWriteElementsD,
-                         .VALUSrcAD, .VALUSrcBD, .VALUResultSrcD, .VALUSelectD, .VSubD, .VRSubD, .VMaxD, .VLaneSelectD,
+                         .VALUSrcAD, .VALUSrcBD, .VALUResultSrcD, .VALUSelectD, .VSubD, .VRSubD, .VMaxD, .VUnsignedD, .VLaneSelectD,
                          .VShiftSelectD, .VMulSelectD, .VMulSignD,
                          .VFUnitD, .VFOpCtrlD, .VFToIntD, .VFOperandOrderD, .VFStaticRmD, .VFRmD,
                          .VFMoveD, .VFMergeD, .VScalarMoveD, .IllegalVPUInstrD,

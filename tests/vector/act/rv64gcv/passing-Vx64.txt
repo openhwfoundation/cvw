@@ -8,11 +8,15 @@ vand.vv
 vand.vx
 vmax.vv
 vmax.vx
+vmaxu.vv
+vmaxu.vx
 vmerge.vim
 vmerge.vvm
 vmerge.vxm
 vmin.vv
 vmin.vx
+vminu.vv
+vminu.vx
 vmul.vv
 vmul.vx
 vmv.s.x
