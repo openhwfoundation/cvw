@@ -184,8 +184,10 @@ module dtm import cvw::*; #(parameter cvw_t P) (
   assign RspDeliver = RspValid & ~Discard;
   assign NextData   = (DMIOP == RD) ? RspData : DMINextReg[33:2];
 
-  always_ff @(posedge tck or posedge reset) begin
-    if (reset | ~resetn | DTMHardReset) begin
+  always_ff @(posedge tck or negedge trstn) begin
+    if (~trstn) begin
+      DMINextReg <= '0;
+    end else if (~resetn | DTMHardReset) begin
       DMINextReg <= '0;
     end else if (RspDeliver) begin
       DMINextReg[33:0] <= {NextData, RspOp};
