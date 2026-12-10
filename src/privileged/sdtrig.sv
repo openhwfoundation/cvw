@@ -35,10 +35,9 @@ module sdtrig  import cvw::*;  #(parameter cvw_t P) (
   input  logic              TrapM, InterruptM, ExceptionM, mretM,
   input  logic              MTrapM, STrapM,            // trap into M and S mode
   input  logic [4:0]        CauseM,
-  input  logic              CommittedF,
   // Memory stage matches
   input  logic [P.XLEN-1:0] PCM, IEUAdrM, WriteDataM,
-  input  logic [31:0]       InstrM, InstrOrigM,
+  input  logic [31:0]       InstrOrigM,
   input  logic [2:0]        Funct3M,
   input  logic [1:0]        MemRWM,
   input  logic [3:0]        CMOpM,
@@ -70,6 +69,8 @@ module sdtrig  import cvw::*;  #(parameter cvw_t P) (
   logic [P.XLEN-1:0]         TCONTROL_REGW;
   logic [P.XLEN-1:0]         SCONTEXT_REGW;
   logic [P.XLEN-1:0]         MCONTEXT_REGW;
+  logic [3:0]                TypeM[P.NUM_TRIGGERS];
+  logic [P.NUM_TRIGGERS-1:0] ChainedM;
   logic [P.NUM_TRIGGERS-1:0] MatchM, SetPendingM, FireM;
 
   ///////////////////////////////////////////
@@ -79,17 +80,17 @@ module sdtrig  import cvw::*;  #(parameter cvw_t P) (
   csrt #(P) csrt(.clk, .reset, .CSRSWriteM, .CSRMWriteM, .CSRAdrM, .CSRWriteValM,
     .MTrapM, .StallW, .mretM, .MatchM, .SetPendingM, .FireM,
     .CSRTReadValM, .IllegalCSRTAccessM,
-    .TDATA1_REGW, .TDATA2_REGW, .TDATA3_REGW, .TCONTROL_REGW, .SCONTEXT_REGW, .MCONTEXT_REGW);
+    .TDATA1_REGW, .TypeM, .ChainedM, .TDATA2_REGW, .TDATA3_REGW, .TCONTROL_REGW, .SCONTEXT_REGW, .MCONTEXT_REGW);
 
   ///////////////////////////////////////////
   // Trigger match
   ///////////////////////////////////////////
 
   trigger #(P) trigger(.clk, .reset, .PrivilegeModeW, .SATP_REGW, .InstrValidM, .InstrValidNotFlushedM,
-    .TrapM, .InterruptM, .ExceptionM, .CauseM, .StallW, .STrapM, .CommittedF,
-    .PCM, .IEUAdrM, .WriteDataM, .InstrM, .InstrOrigM, .ReadDataW, .Funct3M, .MemRWM, .CMOpM,
+    .TrapM, .InterruptM, .ExceptionM, .CauseM, .StallW, .STrapM,
+    .PCM, .IEUAdrM, .WriteDataM, .InstrOrigM, .ReadDataW, .Funct3M, .MemRWM, .CMOpM,
     .IEUAdrW, .Funct3W, .MemRWW, .CMOpW, .InstrValidW, .FpLoadStoreM, .FpLoadStoreW,
-    .TDATA1_REGW, .TDATA2_REGW, .TDATA3_REGW, .TCONTROL_REGW, .SCONTEXT_REGW, .MCONTEXT_REGW,
+    .TDATA1_REGW, .TypeM, .ChainedM, .TDATA2_REGW, .TDATA3_REGW, .TCONTROL_REGW, .SCONTEXT_REGW, .MCONTEXT_REGW,
     .MatchM, .SetPendingM, .FireM, .InstrTriggerM, .ZeroTvalTriggerM, .DataTriggerM, .WStageTriggerM, .WStageTvalM, .TriggerM);
 
 endmodule

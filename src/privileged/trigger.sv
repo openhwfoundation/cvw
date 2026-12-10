@@ -25,6 +25,8 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   input  logic [P.XLEN-1:0]         TCONTROL_REGW, SCONTEXT_REGW, MCONTEXT_REGW,
   // trigger CSRs
   input  var logic [P.XLEN-1:0]     TDATA1_REGW[P.NUM_TRIGGERS],
+  input  var logic [3:0]            TypeM[P.NUM_TRIGGERS],        // tdata1 type field
+  input  logic [P.NUM_TRIGGERS-1:0] ChainedM,                     // mcontrol6 with chain = 1
   input  var logic [P.XLEN-1:0]     TDATA2_REGW[P.NUM_TRIGGERS],
   input  var logic [P.XLEN-1:0]     TDATA3_REGW[P.NUM_TRIGGERS],
   // traps
@@ -33,10 +35,9 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   input  logic [4:0]                CauseM,
   input  logic                      StallW,
   input  logic                      STrapM,                       // trap into S mode
-  input  logic                      CommittedF,
   // Memory stage matches
   input  logic [P.XLEN-1:0]         PCM, IEUAdrM, WriteDataM,
-  input  logic [31:0]               InstrM, InstrOrigM,
+  input  logic [31:0]               InstrOrigM,
   input  logic [2:0]                Funct3M,
   input  logic [1:0]                MemRWM,
   input  logic [3:0]                CMOpM,
@@ -60,21 +61,8 @@ module trigger import cvw::*; #(parameter cvw_t P) (
 );
 
   ///////////////////////////////////////////
-  // Parameters
-  ///////////////////////////////////////////
-
-  // tdata1 types
-  localparam MCONTROL6_TYPE = 4'b0110;
-  localparam ICOUNT_TYPE    = 4'b0011;
-  localparam ITRIGGER_TYPE  = 4'b0100;
-  localparam ETRIGGER_TYPE  = 4'b0101;
-
-  ///////////////////////////////////////////
   // Signals
   ///////////////////////////////////////////
-
-  // type
-  logic [3:0]                TypeM[P.NUM_TRIGGERS];  // tdata1 type field
 
   // privilege
   logic [P.NUM_TRIGGERS-1:0] MEnM, SEnM, UEnM;      // trigger enabled in M, S, U mode
@@ -89,7 +77,7 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   logic [3:0]                match[P.NUM_TRIGGERS];
   logic [P.XLEN-1:0]         matchval[P.NUM_TRIGGERS], napotmask[P.NUM_TRIGGERS];
   logic [P.XLEN-1:0]         datamask[P.NUM_TRIGGERS], cmpval[P.NUM_TRIGGERS], cmptdata2[P.NUM_TRIGGERS];
-  logic [P.NUM_TRIGGERS-1:0] select, execute, store, load, chain, rawmatch, matchen, sizematch, valmatch;
+  logic [P.NUM_TRIGGERS-1:0] select, execute, store, load, rawmatch, matchen, sizematch, valmatch;
   logic [P.NUM_TRIGGERS-1:0] matcheq, matchnapot, matchge, matchmasklow, matchmaskhigh;
   logic [P.NUM_TRIGGERS-1:0] mcontrol6match;
   logic [P.NUM_TRIGGERS-1:0] WStageTrigger;         // trigger matches the instruction in W
@@ -116,11 +104,6 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   ///////////////////////////////////////////
   // Privilege
   ///////////////////////////////////////////
-
-  // Type
-  always_comb
-    for (int i = 0; i < P.NUM_TRIGGERS; i++)
-      TypeM[i] = TDATA1_REGW[i][P.XLEN-1:P.XLEN-4];
 
   always_comb
     for (int i = 0; i < P.NUM_TRIGGERS; i++) begin
@@ -157,18 +140,18 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   if (P.XLEN == 32) begin
     always_comb
       for (int i = 0; i < P.NUM_TRIGGERS; i++) begin
-        casez (TDATA3_REGW[i][25:23]) // tdata3.mhselect
-          3'b000: mmatch[i] = 1; // ignore mhvalue
+        casez (TDATA3_REGW[i][25:23])                                        // tdata3.mhselect
+          3'b000: mmatch[i] = 1;                                             // ignore mhvalue
           3'b100: mmatch[i] = (MCONTEXT_REGW[5:0] == TDATA3_REGW[i][31:26]); // mcontext
-          default: mmatch[i] = 0; // reserved values don't match
+          default: mmatch[i] = 0;                                            // reserved values don't match
         endcase
         if (P.S_SUPPORTED)
-          case (TDATA3_REGW[i][1:0]) // tdata3.sselect
-            2'b00: smatch[i] = 1; // ignore svalue
+          case (TDATA3_REGW[i][1:0])                                                                 // tdata3.sselect
+            2'b00: smatch[i] = 1;                                                                    // ignore svalue
             2'b01: smatch[i] = ((SCONTEXT_REGW[7:0]  == TDATA3_REGW[i][9:2])   | TDATA3_REGW[i][18]) &
                               ((SCONTEXT_REGW[15:8] == TDATA3_REGW[i][17:10]) | TDATA3_REGW[i][19]); // scontext
-            2'b10: smatch[i] = (SATP_ASID == TDATA3_REGW[i][P.ASID_BITS+1:2]); // asid
-            default: smatch[i] = 0; // reserved values don't match
+            2'b10: smatch[i] = (SATP_ASID == TDATA3_REGW[i][P.ASID_BITS+1:2]);                       // asid
+            default: smatch[i] = 0;                                                                  // reserved values don't match
           endcase
         else smatch[i] = 1;
         ContextMatchM[i] = mmatch[i] & smatch[i];
@@ -176,20 +159,20 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   end else begin
     always_comb
       for (int i = 0; i < P.NUM_TRIGGERS; i++) begin
-        casez (TDATA3_REGW[i][50:48]) // tdata3.mhselect
-          3'b000: mmatch[i] = 1; // ignore mhvalue
+        casez (TDATA3_REGW[i][50:48])                                         // tdata3.mhselect
+          3'b000: mmatch[i] = 1;                                              // ignore mhvalue
           3'b100: mmatch[i] = (MCONTEXT_REGW[12:0] == TDATA3_REGW[i][63:51]); // mcontext
-          default: mmatch[i] = 0; // reserved values don't match
+          default: mmatch[i] = 0;                                             // reserved values don't match
         endcase
         if (P.S_SUPPORTED)
-          case (TDATA3_REGW[i][1:0]) // tdata3.sselect
-            2'b00: smatch[i] = 1; // ignore svalue
+          case (TDATA3_REGW[i][1:0])                                                                    // tdata3.sselect
+            2'b00: smatch[i] = 1;                                                                       // ignore svalue
             2'b01: smatch[i] = ((SCONTEXT_REGW[7:0]   == TDATA3_REGW[i][9:2])   | TDATA3_REGW[i][36]) &
                                 ((SCONTEXT_REGW[15:8]  == TDATA3_REGW[i][17:10]) | TDATA3_REGW[i][37]) &
                                 ((SCONTEXT_REGW[23:16] == TDATA3_REGW[i][25:18]) | TDATA3_REGW[i][38]) &
                                 ((SCONTEXT_REGW[31:24] == TDATA3_REGW[i][33:26]) | TDATA3_REGW[i][39]); // scontext
-            2'b10: smatch[i] = (SATP_ASID == TDATA3_REGW[i][P.ASID_BITS+1:2]); // asid
-            default: smatch[i] = 0; // reserved values don't match
+            2'b10: smatch[i] = (SATP_ASID == TDATA3_REGW[i][P.ASID_BITS+1:2]);                          // asid
+            default: smatch[i] = 0;                                                                     // reserved values don't match
           endcase
         else smatch[i] = 1;
         ContextMatchM[i] = mmatch[i] & smatch[i];
@@ -209,7 +192,6 @@ module trigger import cvw::*; #(parameter cvw_t P) (
       execute[i] = TDATA1_REGW[i][2];
       store[i] = TDATA1_REGW[i][1];
       load[i] = TDATA1_REGW[i][0];
-      chain[i] = (TypeM[i] == MCONTROL6_TYPE) & TDATA1_REGW[i][11];
 
       // load data matches use W stage
       WStageTrigger[i]   = ({select[i], execute[i], store[i], load[i]} == 4'b1001) & (TypeM[i] == MCONTROL6_TYPE);
@@ -226,18 +208,18 @@ module trigger import cvw::*; #(parameter cvw_t P) (
 
       // Match value
       casez ({select[i], execute[i], store[i], load[i]})
-        4'b01??: matchval[i] = PCM;        // Execute Address
-        4'b001?: matchval[i] = TrigIEUAdr[i]; // Store address
-        4'b0001: matchval[i] = TrigIEUAdr[i]; // LoadAddress
+        4'b01??: matchval[i] = PCM;                               // Execute Address
+        4'b001?: matchval[i] = TrigIEUAdr[i];                     // Store address
+        4'b0001: matchval[i] = TrigIEUAdr[i];                     // LoadAddress
         4'b11??: matchval[i] = {{(P.XLEN-32){1'b0}}, InstrOrigM}; // Instruction, as encoded (16 or 32 bits)
-        4'b101?: matchval[i] = WriteDataM; // Store Data
-        4'b1001: matchval[i] = ReadDataW[P.XLEN-1:0]; // Load Data
-        default: matchval[i] = '0; // no type selected
+        4'b101?: matchval[i] = WriteDataM;                        // Store Data
+        4'b1001: matchval[i] = ReadDataW[P.XLEN-1:0];             // Load Data
+        default: matchval[i] = '0;                                // no type selected
       endcase
 
       // Access size
       if (execute[i]) sizeval[i] = (InstrOrigM[1:0] != 2'b11) ? 3'd2 : 3'd3; // 16-bit compressed or 32-bit instruction
-      else if (TrigQuad[i]) sizeval[i] = 3'd6; // 128 bits
+      else if (TrigQuad[i]) sizeval[i] = 3'd6;                               // 128 bits
       else if ((load[i] | store[i]) & ~|TrigCMOp[i])
         case (TrigFunct3[i][1:0])
           2'b00:   sizeval[i] = 3'd1; // 8 bits
@@ -245,7 +227,7 @@ module trigger import cvw::*; #(parameter cvw_t P) (
           2'b10:   sizeval[i] = 3'd3; // 32 bits
           default: sizeval[i] = 3'd5; // 64 bits
         endcase
-      else sizeval[i] = 3'b0; // CBOs have no size
+      else sizeval[i] = 3'b0;                                  // CBOs have no size
       sizematch[i] = (size[i] == 0) | (size[i] == sizeval[i]); // size matches or "any" is selected
 
       // Data mask
@@ -270,17 +252,17 @@ module trigger import cvw::*; #(parameter cvw_t P) (
       matchmaskhigh[i] = (cmpval[i][P.XLEN-1:P.XLEN/2] & TDATA2_REGW[i][P.XLEN-1:P.XLEN/2]) == TDATA2_REGW[i][P.XLEN/2-1:0];
       // Match mode
       case (match[i])
-        4'b0000: valmatch[i] = matcheq[i]; // equal
-        4'b0001: valmatch[i] = matchnapot[i]; // napot
-        4'b0010: valmatch[i] = matchge[i]; // ge
-        4'b0011: valmatch[i] = ~matchge[i]; // lt
-        4'b0100: valmatch[i] = matchmasklow[i]; // masklow
-        4'b0101: valmatch[i] = matchmaskhigh[i]; // mask high
-        4'b1000: valmatch[i] = ~matcheq[i]; // not equal
-        4'b1001: valmatch[i] = ~matchnapot[i]; // not napot
-        4'b1100: valmatch[i] = ~matchmasklow[i]; // not masklow
+        4'b0000: valmatch[i] = matcheq[i];        // equal
+        4'b0001: valmatch[i] = matchnapot[i];     // napot
+        4'b0010: valmatch[i] = matchge[i];        // ge
+        4'b0011: valmatch[i] = ~matchge[i];       // lt
+        4'b0100: valmatch[i] = matchmasklow[i];   // masklow
+        4'b0101: valmatch[i] = matchmaskhigh[i];  // mask high
+        4'b1000: valmatch[i] = ~matcheq[i];       // not equal
+        4'b1001: valmatch[i] = ~matchnapot[i];    // not napot
+        4'b1100: valmatch[i] = ~matchmasklow[i];  // not masklow
         4'b1101: valmatch[i] = ~matchmaskhigh[i]; // not maskhigh
-        default: valmatch[i] = 0; // reserved
+        default: valmatch[i] = 0;                 // reserved
       endcase
 
       // Raw match
@@ -292,7 +274,7 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   always_comb begin
     mcontrol6match[0] = rawmatch[0];
     for (int i = 1; i < P.NUM_TRIGGERS; i++)
-      mcontrol6match[i] = rawmatch[i] & (~chain[i-1] | rawmatch[i-1]);
+      mcontrol6match[i] = rawmatch[i] & (~ChainedM[i-1] | rawmatch[i-1]);
   end
 
   ///////////////////////////////////////////
@@ -321,7 +303,7 @@ module trigger import cvw::*; #(parameter cvw_t P) (
           TypeMatchM[i] = InterruptM & |(TDATA2_REGW[i][31:0] & CauseOneHotM);
         end
         ETRIGGER_TYPE: begin
-          TypeMatchM[i] = ExceptionM & |(TDATA2_REGW[i][31:0] & CauseOneHotM);
+          TypeMatchM[i] = ExceptionM & ~InterruptM & |(TDATA2_REGW[i][31:0] & CauseOneHotM);
         end
         default: TypeMatchM[i] = 0;
       endcase
@@ -344,7 +326,7 @@ module trigger import cvw::*; #(parameter cvw_t P) (
       NextExceptionTriggerPendingM[i] = ExceptionTriggerSetM[i] | (ExceptionTriggerPendingM[i] & ~ExceptionTriggerClearM[i]);
 
       // Trigger Fire Logic
-      MControl6FireM[i]        = (TypeM[i] == MCONTROL6_TYPE) & mcontrol6match[i] & PrivEnabledM[i] & ContextMatchM[i] & ~chain[i];
+      MControl6FireM[i]        = (TypeM[i] == MCONTROL6_TYPE) & mcontrol6match[i] & PrivEnabledM[i] & ContextMatchM[i] & ~ChainedM[i];
       ICountFireM[i]           = (TypeM[i] == ICOUNT_TYPE) & ICountPendingM[i] & PrivEnabledM[i] & InstrValidM;
       InterruptTriggerFireM[i] = (TypeM[i] == ITRIGGER_TYPE) & InterruptTriggerPendingM[i] & HandlerInstrM;
       ExceptionTriggerFireM[i] = (TypeM[i] == ETRIGGER_TYPE) & ExceptionTriggerPendingM[i] & HandlerInstrM;

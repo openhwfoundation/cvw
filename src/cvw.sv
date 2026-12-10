@@ -53,6 +53,13 @@ package cvw;
   localparam logic [2:0] TERAPAGE = 3'd3;
   localparam logic [2:0] PETAPAGE = 3'd4;
 
+  // Sdtrig tdata1 types
+  localparam logic [3:0] ICOUNT_TYPE    = 4'b0011;
+  localparam logic [3:0] ITRIGGER_TYPE  = 4'b0100;
+  localparam logic [3:0] ETRIGGER_TYPE  = 4'b0101;
+  localparam logic [3:0] MCONTROL6_TYPE = 4'b0110;
+  localparam logic [3:0] DISABLED_TYPE  = 4'b1111;
+
   // Bit positions in the one-hot cache management operation CMOp
   localparam CMO_INVAL = 0; // cbo.inval
   localparam CMO_CLEAN = 1; // cbo.clean

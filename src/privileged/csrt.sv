@@ -28,6 +28,8 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   output logic [P.XLEN-1:0]         CSRTReadValM,                 // Sdtrig CSR read value
   output logic                      IllegalCSRTAccessM,           // not an Sdtrig CSR
   output logic [P.XLEN-1:0]         TDATA1_REGW[P.NUM_TRIGGERS],  // trigger type and config
+  output logic [3:0]                TypeM[P.NUM_TRIGGERS],        // tdata1 type field
+  output logic [P.NUM_TRIGGERS-1:0] ChainedM,                     // trigger i is mcontrol6 with chain = 1
   output logic [P.XLEN-1:0]         TDATA2_REGW[P.NUM_TRIGGERS],  // match value
   output logic [P.XLEN-1:0]         TDATA3_REGW[P.NUM_TRIGGERS],  // textra
   output logic [P.XLEN-1:0]         TCONTROL_REGW, SCONTEXT_REGW, MCONTEXT_REGW
@@ -52,13 +54,6 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   // tselect
   localparam NUM_TRIGGERS_XLEN = {{(P.XLEN-32){1'b0}}, P.NUM_TRIGGERS}; // tselect writes at or above this are ignored
   localparam TSELECT_LEN = $clog2(P.NUM_TRIGGERS > 1 ? P.NUM_TRIGGERS : 2);
-
-  // tdata1 types
-  localparam MCONTROL6_TYPE = 4'b0110;
-  localparam ICOUNT_TYPE    = 4'b0011;
-  localparam ITRIGGER_TYPE  = 4'b0100;
-  localparam ETRIGGER_TYPE  = 4'b0101;
-  localparam DISABLED_TYPE  = 4'b1111;
 
   // tdata1 fields
   localparam TYPE_LSB            = P.XLEN-4;
@@ -123,8 +118,6 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   logic [TSELECT_LEN-1:0]    TSelM;                 // index of the selected trigger
 
   // tdata1
-  logic [3:0]                TypeM[P.NUM_TRIGGERS]; // tdata1 type field
-  logic [P.NUM_TRIGGERS-1:0] ChainedM;              // trigger i is mcontrol6 with chain = 1
   logic [P.XLEN-1:0]         TDATA1WriteValLegalizedM[P.NUM_TRIGGERS];
 
   // tdata2
@@ -214,11 +207,11 @@ module csrt import cvw::*; #(parameter cvw_t P) (
         4'd0, 4'd1, 4'd2, 4'd3, 4'd4, 4'd5, 4'd8, 4'd9, 4'd12, 4'd13: TDATA1MatchLegalM = 1'b1;
         default: TDATA1MatchLegalM = 1'b0;
       endcase
-      case (CSRWriteValM[MCONTROL6_SIZE_LSB +: 3]) // size: only access sizes Wally can make
-        3'd0, 3'd1, 3'd2, 3'd3: TDATA1SizeLegalM = 1'b1;       // any, 8, 16, 32 bits
+      case (CSRWriteValM[MCONTROL6_SIZE_LSB +: 3])                                 // size: only access sizes Wally can make
+        3'd0, 3'd1, 3'd2, 3'd3: TDATA1SizeLegalM = 1'b1;                           // any, 8, 16, 32 bits
         3'd5:                   TDATA1SizeLegalM = (P.XLEN == 64) | P.D_SUPPORTED; // 64 bits
-        3'd6:                   TDATA1SizeLegalM = P.Q_SUPPORTED; // 128 bits
-        default:                TDATA1SizeLegalM = 1'b0;       // 48-bit instructions, reserved
+        3'd6:                   TDATA1SizeLegalM = P.Q_SUPPORTED;                  // 128 bits
+        default:                TDATA1SizeLegalM = 1'b0;                           // 48-bit instructions, reserved
       endcase
       TDATA1MControl6MaskM = MCONTROL6_MASK;
       if (~TDATA1MatchLegalM) TDATA1MControl6MaskM[MCONTROL6_MATCH_LSB +: 4] = '0;
@@ -247,7 +240,7 @@ module csrt import cvw::*; #(parameter cvw_t P) (
 
     // Register with hardware updates
     always_ff @(posedge clk) begin
-      if (reset) TDATA1_REGW[t] <= {4'b1111, {(P.XLEN-4){1'b0}}}; // reset to disabled state
+      if (reset) TDATA1_REGW[t] <= {4'b1111, {(P.XLEN-4){1'b0}}};                                 // reset to disabled state
       else if (WriteTDATA1M & (TSELECT_REGW == t)) TDATA1_REGW[t] <= TDATA1WriteValLegalizedM[t]; // tdata1 write
       else begin
         case (TypeM[t])

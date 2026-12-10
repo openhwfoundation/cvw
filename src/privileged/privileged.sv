@@ -179,8 +179,8 @@ module privileged import cvw::*; #(parameter cvw_t P) (
   if (P.SDTRIG_SUPPORTED) begin : sdtrig
     sdtrig #(P) sdtrig(.clk, .reset, .CSRSWriteM, .CSRMWriteM, .CSRAdrM, .CSRWriteValM,
       .PrivilegeModeW, .SATP_REGW, .InstrValidM, .InstrValidNotFlushedM,
-      .TrapM, .InterruptM, .ExceptionM, .StallW, .mretM, .MTrapM, .STrapM, .CauseM, .CommittedF,
-      .PCM, .IEUAdrM, .WriteDataM, .InstrM, .InstrOrigM, .ReadDataW, .Funct3M, .MemRWM, .CMOpM,
+      .TrapM, .InterruptM, .ExceptionM, .StallW, .mretM, .MTrapM, .STrapM, .CauseM,
+      .PCM, .IEUAdrM, .WriteDataM, .InstrOrigM, .ReadDataW, .Funct3M, .MemRWM, .CMOpM,
       .IEUAdrW, .Funct3W, .MemRWW, .CMOpW, .InstrValidW, .FpLoadStoreM, .FpLoadStoreW,
       .CSRTReadValM, .IllegalCSRTAccessM, .InstrTriggerM, .ZeroTvalTriggerM, .DataTriggerM, .WStageTriggerM, .WStageTvalM, .TriggerM);
   end else begin
