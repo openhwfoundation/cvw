@@ -53,6 +53,8 @@ When you implement an instruction:
 - **No vector loads or stores** (`--loadstore move`, the default, `VECTOR_LOADSTORE=move`): operands are set with a
   scalar load and `vmv.v.x`, and results are read with `vmv.x.s`. Use `--loadstore vector` once `vle64.v` and
   `vse64.v` work.
+- **No fflags check** (`--fflags skip`, the default, `VECTOR_FFLAGS=skip`): the Vf tests check results but not
+  fflags, because the VPU does not set fflags yet. Use `--fflags check` once it does.
 - Vx64 and Vf64 on rv64gcv: SEW=64. The ACT configuration declares Zve64d, not full V, so the 9 tests that need
   full V at SEW=64 (`vmulh*`, `vsmul`) are not built.
 

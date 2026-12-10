@@ -56,7 +56,6 @@ module vfeu import cvw::*, fpu_pkg::*;  #(parameter cvw_t P, parameter fpu_t FP)
   output logic [P.VPU_INT_BLEN-1:0]    VFEUResultW,              // result bank (to sVRF)
   output logic                         VFEUBeatValidW,           // result bank is valid
   output logic [$clog2((P.VLEN/P.ELEN) + 1)-1:0] VFEUBeatW,      // bank number of result
-  output logic [4:0]                   VFEUSetFflagsM,           // fflags of the micro-op, as its last beat enters W
   output logic                         VFEUVRegWriteW,           // writes vd
   output logic [4:0]                   VFEUVdFinalW              // vd register of the result
 );
@@ -118,8 +117,6 @@ module vfeu import cvw::*, fpu_pkg::*;  #(parameter cvw_t P, parameter fpu_t FP)
   logic [P.ELEN-1:0]          ScalarDE, ScalarE;
 
   logic [P.VPU_FP_BLEN-1:0]   BeatResultM;
-  logic [4:0]                 LaneFlagsM [P.VPU_FP_LANES-1:0];
-  logic [4:0]                 BeatFlagsM, FlagsNextM, FlagsW;  // flags of this beat, of the micro-op so far
   logic [P.VPU_FP_LANES-1:0]  LaneDivBusyE;
   logic [P.VLEN-1:0]          OldVdM;
   logic [P.VLEN-1:0]          VdResultM [7:0];                 // beat demuxed to its place in vd, indexed by log2(VdEEW)
@@ -208,7 +205,6 @@ module vfeu import cvw::*, fpu_pkg::*;  #(parameter cvw_t P, parameter fpu_t FP)
     logic [LOGVLEN-1:0] ElementE, GroupElementE;
     logic [P.ELEN-1:0]  VRD1ElemE, VRD2ElemE, VRD3ElemE, VSrcAE, VSrcBE;
     logic               MaskBitE, ScalarSelE;
-    logic [4:0]         VfFlgM;
 
     assign ElementE      = ElementBaseE + LOGVLEN'(i);
     assign GroupElementE = GroupBaseE + ElementE;
@@ -248,10 +244,7 @@ module vfeu import cvw::*, fpu_pkg::*;  #(parameter cvw_t P, parameter fpu_t FP)
       .FmaOpE, .DivOpE, .CvtOpE, .CmpOpE, .SgnOpE, .ClassOpE, .RecOpE, .OpCtrlE(VFOpCtrlE), .ToIntE(VFToIntE),
       .VReductionE(VReductionE & ActiveE[i]), .VReductionStartE(VReductionE & ~ReductionStartedE), .FrmE(FrmFinalE),
       .FPUActiveE(ActiveE[i]), .FDivStartE(DivStartE), .FDivBusyE(LaneDivBusyE[i]), .FDivDoneE(),
-      .VfResM(BeatResultM[i*P.ELEN +: P.ELEN]), .VfFlgM(VfFlgM));
-
-    // only active elements set flags
-    assign LaneFlagsM[i] = VfFlgM & {5{ActiveM[i]}};
+      .VfResM(BeatResultM[i*P.ELEN +: P.ELEN]), .VfFlgM());
   end
 
   assign DivBusyE = |LaneDivBusyE;
@@ -299,12 +292,7 @@ module vfeu import cvw::*, fpu_pkg::*;  #(parameter cvw_t P, parameter fpu_t FP)
   // Beat writes its bank of ResultW; the sVRF keeps old vd in banks no beat writes
   assign VdBankM = SVRFBEATW'((VdBeatM << (3'(LOGLANES) + VdEEWM)) >> LOGBLEN);  // mask vd: log2(EEW) 000 is one bit
 
-  // fflags
-  or_rows #(P.VPU_FP_LANES, 5) flagsor(LaneFlagsM, BeatFlagsM);
-  assign FlagsNextM = BeatFlagsM | (FlagsW & {5{BeatM != '0}});
-  flopenr #(5) FlagsWReg(clk, reset, BeatDoneM, FlagsNextM, FlagsW);
-  // TODO: set fflags once with the instruction's last micro-op, not with each micro-op
-  assign VFEUSetFflagsM = FlagsNextM & {5{BeatDoneM & ExecutionUnitResultValidM & ~FlushW}};
+  // *** fflags not set yet: OR the active lanes' VfFlgM into fflags at the M->W edge once a vector fp instr always commits after Execute
 
   flopenrc #(8+SVRFBEATW+P.VPU_QUEUEDEPTH) ControlRegW(clk, reset, FlushW, ~StallW,
     {VdFinalM, VRegWriteM, VdBankM, BeatDoneM, BeatDoneM & ExecutionUnitResultValidM, ExecutionUnitOrderM},

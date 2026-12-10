@@ -95,7 +95,6 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   logic                          FRegWriteM;
   logic                          FpLoadStoreM;
   logic [4:0]                    SetFflagsM;
-  logic [4:0]                    VSetFflagsM;
   logic [P.FLEN-1:0]             FRD1D;
   logic                          VReadFPD;
   logic [P.XLEN-1:0]             FIntDivResultW;
@@ -324,7 +323,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
       .InstrMisalignedFaultM, .IllegalIEUFPUVPUInstrD,
       .LoadMisalignedFaultM, .StoreAmoMisalignedFaultM,
       .MTimerInt, .MExtInt, .SExtInt, .MSwInt,
-      .MTIME_CLINT, .IEUAdrxTvalM, .SetFflagsM, .VSetFflagsM,
+      .MTIME_CLINT, .IEUAdrxTvalM, .SetFflagsM,
       .WriteVLVTYPEM, .NewVLM, .NewVTYPEM, .NewVILLM, .SetVXSATM, .ClearVSTARTM,
       .VTYPE_REGW, .VL_REGW, .VSTART_REGW, .VXRM_REGW,
       .InstrAccessFaultF, .HPTWInstrAccessFaultF(HPTWInstrAccessFaultHeldF), .HPTWInstrPageFaultF(HPTWInstrPageFaultHeldF), .LoadAccessFaultM, .StoreAmoAccessFaultM, .SelHPTW,
@@ -392,12 +391,12 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
                  .VPUFrontEndBusyD, .VPUBackEndBusyE,
                  .PCD, .InstrD, .VectorD, .ForwardedSrcAE, .ForwardedSrcBE, .R1D, .R2D, .FRD1D, .VReadFPD, .VWriteIntE, .VIntResM,
                  .VMemRWE, .VMemRWM, .VSizeM, .VWriteDataM, .VEUAdrE, .VEUAdrM, .VReadDataM,
-                 .IllegalVPUInstrD, .VIEUFPResultFinalW, .VSetFflagsM,
+                 .IllegalVPUInstrD, .VIEUFPResultFinalW,
                  .STATUS_FS, .STATUS_VS, .VTYPE_REGW, .VL_REGW, .FRM_REGW, .WriteVLVTYPEM, .NewVLM, .NewVTYPEM, .NewVILLM, .ClearVSTARTM);
 
   end else begin
     assign {VPUFrontEndBusyD, VPUBackEndBusyE, IllegalVPUInstrD, VWriteIntE, VIntResM,
-            WriteVLVTYPEM, NewVLM, NewVTYPEM, NewVILLM, ClearVSTARTM, VReadFPD, VSetFflagsM,
+            WriteVLVTYPEM, NewVLM, NewVTYPEM, NewVILLM, ClearVSTARTM, VReadFPD,
             VMemRWE, VMemRWM, VWriteDataM, VEUAdrE, VEUAdrM, VSizeM} = '0;
   end
 
