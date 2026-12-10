@@ -29,11 +29,11 @@ module sdtrig  import cvw::*;  #(parameter cvw_t P) (
   output logic              IllegalCSRTAccessM,        // not an Sdtrig CSR
   // privilege and context
   input  logic [1:0]        PrivilegeModeW,
-  input  logic [1:0]        NextPrivilegeModeM,
   input  logic [P.XLEN-1:0] SATP_REGW,                 // ASID
   // traps
   input  logic              InstrValidM, InstrValidNotFlushedM,
   input  logic              TrapM, InterruptM, ExceptionM, mretM,
+  input  logic              MTrapM, STrapM,            // trap into M and S mode
   input  logic [4:0]        CauseM,
   input  logic              CommittedF,
   // Memory stage matches
@@ -52,8 +52,8 @@ module sdtrig  import cvw::*;  #(parameter cvw_t P) (
   input  logic [3:0]        CMOpW,
   input  logic              FpLoadStoreW,
   // breakpoints
-  output logic              InstrTriggerM,             // execute or icount
-  output logic              ICountTriggerM,            // icount
+  output logic              InstrTriggerM,             // execute, icount, itrigger, or etrigger
+  output logic              ZeroTvalTriggerM,          // icount, itrigger, or etrigger: xtval = 0
   output logic              DataTriggerM,              // load/store
   output logic              WStageTriggerM,            // load data
   output logic [P.XLEN-1:0] WStageTvalM,               // load data xtval
@@ -77,7 +77,7 @@ module sdtrig  import cvw::*;  #(parameter cvw_t P) (
   ///////////////////////////////////////////
 
   csrt #(P) csrt(.clk, .reset, .CSRSWriteM, .CSRMWriteM, .CSRAdrM, .CSRWriteValM,
-    .TrapM, .StallW, .mretM, .NextPrivilegeModeM, .MatchM, .SetPendingM, .FireM,
+    .MTrapM, .StallW, .mretM, .MatchM, .SetPendingM, .FireM,
     .CSRTReadValM, .IllegalCSRTAccessM,
     .TDATA1_REGW, .TDATA2_REGW, .TDATA3_REGW, .TCONTROL_REGW, .SCONTEXT_REGW, .MCONTEXT_REGW);
 
@@ -86,10 +86,10 @@ module sdtrig  import cvw::*;  #(parameter cvw_t P) (
   ///////////////////////////////////////////
 
   trigger #(P) trigger(.clk, .reset, .PrivilegeModeW, .SATP_REGW, .InstrValidM, .InstrValidNotFlushedM,
-    .TrapM, .InterruptM, .ExceptionM, .CauseM, .CommittedF,
+    .TrapM, .InterruptM, .ExceptionM, .CauseM, .StallW, .STrapM, .CommittedF,
     .PCM, .IEUAdrM, .WriteDataM, .InstrM, .InstrOrigM, .ReadDataW, .Funct3M, .MemRWM, .CMOpM,
     .IEUAdrW, .Funct3W, .MemRWW, .CMOpW, .InstrValidW, .FpLoadStoreM, .FpLoadStoreW,
     .TDATA1_REGW, .TDATA2_REGW, .TDATA3_REGW, .TCONTROL_REGW, .SCONTEXT_REGW, .MCONTEXT_REGW,
-    .MatchM, .SetPendingM, .FireM, .InstrTriggerM, .ICountTriggerM, .DataTriggerM, .WStageTriggerM, .WStageTvalM, .TriggerM);
+    .MatchM, .SetPendingM, .FireM, .InstrTriggerM, .ZeroTvalTriggerM, .DataTriggerM, .WStageTriggerM, .WStageTvalM, .TriggerM);
 
 endmodule

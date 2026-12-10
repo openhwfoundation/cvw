@@ -31,6 +31,8 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   input  logic                      InstrValidM, InstrValidNotFlushedM,
   input  logic                      TrapM, InterruptM, ExceptionM,
   input  logic [4:0]                CauseM,
+  input  logic                      StallW,
+  input  logic                      STrapM,                       // trap into S mode
   input  logic                      CommittedF,
   // Memory stage matches
   input  logic [P.XLEN-1:0]         PCM, IEUAdrM, WriteDataM,
@@ -49,8 +51,8 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   input  logic                      FpLoadStoreW,
   // outputs
   output logic [P.NUM_TRIGGERS-1:0] MatchM, SetPendingM, FireM,
-  output logic                      InstrTriggerM,                // execute or icount
-  output logic                      ICountTriggerM,               // icount
+  output logic                      InstrTriggerM,                // execute, icount, itrigger, or etrigger
+  output logic                      ZeroTvalTriggerM,             // icount, itrigger, or etrigger: xtval = 0
   output logic                      DataTriggerM,                 // load/store
   output logic                      WStageTriggerM,               // load data
   output logic [P.XLEN-1:0]         WStageTvalM,                  // load data xtval
@@ -99,9 +101,15 @@ module trigger import cvw::*; #(parameter cvw_t P) (
 
   // trigger match
   logic [P.NUM_TRIGGERS-1:0] TypeMatchM;
-  logic [P.NUM_TRIGGERS-1:0] RetireM;               // icount: instruction retires or traps
   logic [31:0]               CauseOneHotM;          // CauseM is 5 bits, so it selects only tdata2[31:0]
-  logic [P.NUM_TRIGGERS-1:0] MControl6FireM, ICountFireM;
+  logic [P.NUM_TRIGGERS-1:0] MControl6FireM, ICountFireM, InterruptTriggerFireM, ExceptionTriggerFireM;
+  // pending
+  logic [P.NUM_TRIGGERS-1:0] ICountPendingM;
+  logic [13:0]               ICountCountM[P.NUM_TRIGGERS];
+  logic [P.NUM_TRIGGERS-1:0] InterruptTriggerSetM, InterruptTriggerClearM, NextInterruptTriggerPendingM, InterruptTriggerPendingM;
+  logic [P.NUM_TRIGGERS-1:0] ExceptionTriggerSetM, ExceptionTriggerClearM, NextExceptionTriggerPendingM, ExceptionTriggerPendingM;
+  logic                      HandlerInstrM;         // first handler instruction
+  // load data
   logic                      WStageMatch, WStagePending, WStageHit;
   logic [P.XLEN-1:0]         WStageTvalPending;
 
@@ -294,11 +302,12 @@ module trigger import cvw::*; #(parameter cvw_t P) (
   // Cause decode
   assign CauseOneHotM = 32'b1 << CauseM;
 
+  // Itrigger / etrigger break on the first handler instruction; an interrupt goes first
+  assign HandlerInstrM = InstrValidM & ~InterruptM & (PrivilegeModeW != P.M_MODE);
+
   always_comb
     for (int i = 0; i < P.NUM_TRIGGERS; i++) begin
       TypeMatchM[i] = 0;
-      RetireM[i] = 0;
-      SetPendingM[i] = 0;
       // Type match
       case (TypeM[i])
         MCONTROL6_TYPE: begin
@@ -306,48 +315,80 @@ module trigger import cvw::*; #(parameter cvw_t P) (
         end
         ICOUNT_TYPE: begin
           // Icount decrements when instruction retires or traps
-          RetireM[i] = (InstrValidNotFlushedM | TrapM); // TODO make sure stalls are handled, probably with stall to register
+          TypeMatchM[i] = InstrValidNotFlushedM | (TrapM & ~StallW);
         end
         ITRIGGER_TYPE: begin
           TypeMatchM[i] = InterruptM & |(TDATA2_REGW[i][31:0] & CauseOneHotM);
         end
         ETRIGGER_TYPE: begin
-          TypeMatchM[i] = ExceptionM & ~CommittedF & |(TDATA2_REGW[i][31:0] & CauseOneHotM);
+          TypeMatchM[i] = ExceptionM & |(TDATA2_REGW[i][31:0] & CauseOneHotM);
         end
         default: TypeMatchM[i] = 0;
       endcase
-      // Match
-      MatchM[i] = (TypeMatchM[i] | RetireM[i]) & PrivEnabledM[i] & ContextMatchM[i];
-      // Set pending
-      SetPendingM[i] = MatchM[i] & (TDATA1_REGW[i][23:10] == 14'b00000000000001) & (TypeM[i] == ICOUNT_TYPE);
-      // Fire
-      // A chain fires through its last trigger; a pending icount fires before the next instruction in an enabled mode
-      MControl6FireM[i] = (TypeM[i] == MCONTROL6_TYPE) & mcontrol6match[i] & PrivEnabledM[i] & ContextMatchM[i] & ~chain[i];
-      ICountFireM[i]    = (TypeM[i] == ICOUNT_TYPE) & TDATA1_REGW[i][8] & PrivEnabledM[i] & InstrValidM;
+
+      // Trigger Match
+      MatchM[i] = TypeMatchM[i] & PrivEnabledM[i] & ContextMatchM[i];
+
+      // Pending Logic
+      // Icount
+      ICountPendingM[i] = TDATA1_REGW[i][8];
+      ICountCountM[i]   = TDATA1_REGW[i][23:10];
+      SetPendingM[i]    = (TypeM[i] == ICOUNT_TYPE) & MatchM[i] & (ICountCountM[i] == 14'd1);
+      // Itrigger:
+      InterruptTriggerSetM[i]         = (TypeM[i] == ITRIGGER_TYPE) & MatchM[i] & STrapM;
+      InterruptTriggerClearM[i]       = (TypeM[i] != ITRIGGER_TYPE) | (InterruptTriggerPendingM[i] & HandlerInstrM & ~StallW);
+      NextInterruptTriggerPendingM[i] = InterruptTriggerSetM[i] | (InterruptTriggerPendingM[i] & ~InterruptTriggerClearM[i]);
+      // Etrigger:
+      ExceptionTriggerSetM[i]         = (TypeM[i] == ETRIGGER_TYPE) & MatchM[i] & STrapM;
+      ExceptionTriggerClearM[i]       = (TypeM[i] != ETRIGGER_TYPE) | (ExceptionTriggerPendingM[i] & HandlerInstrM & ~StallW);
+      NextExceptionTriggerPendingM[i] = ExceptionTriggerSetM[i] | (ExceptionTriggerPendingM[i] & ~ExceptionTriggerClearM[i]);
+
+      // Trigger Fire Logic
+      MControl6FireM[i]        = (TypeM[i] == MCONTROL6_TYPE) & mcontrol6match[i] & PrivEnabledM[i] & ContextMatchM[i] & ~chain[i];
+      ICountFireM[i]           = (TypeM[i] == ICOUNT_TYPE) & ICountPendingM[i] & PrivEnabledM[i] & InstrValidM;
+      InterruptTriggerFireM[i] = (TypeM[i] == ITRIGGER_TYPE) & InterruptTriggerPendingM[i] & HandlerInstrM;
+      ExceptionTriggerFireM[i] = (TypeM[i] == ETRIGGER_TYPE) & ExceptionTriggerPendingM[i] & HandlerInstrM;
       case (TypeM[i])
         MCONTROL6_TYPE: FireM[i] = MControl6FireM[i];
         ICOUNT_TYPE:    FireM[i] = ICountFireM[i];
-        ITRIGGER_TYPE:  FireM[i] = TypeMatchM[i] & PrivEnabledM[i] & ContextMatchM[i];
-        ETRIGGER_TYPE:  FireM[i] = TypeMatchM[i] & PrivEnabledM[i] & ContextMatchM[i];
+        ITRIGGER_TYPE:  FireM[i] = InterruptTriggerFireM[i];
+        ETRIGGER_TYPE:  FireM[i] = ExceptionTriggerFireM[i];
         default:        FireM[i] = 1'b0; // disabled
       endcase
     end
 
-  // Load data Break
-  // Traps on the next instruction in M. Holds the hit and the load address until a valid instruction reaches M.
+  // Pending registers
+  flopr #(P.NUM_TRIGGERS) InterruptTriggerReg(clk, reset, NextInterruptTriggerPendingM, InterruptTriggerPendingM);
+  flopr #(P.NUM_TRIGGERS) ExceptionTriggerReg(clk, reset, NextExceptionTriggerPendingM, ExceptionTriggerPendingM);
 
+  ///////////////////////////////////////////
+  // Load data breakpoint
+  ///////////////////////////////////////////
+
+  // Load data matches in W, so it traps on the next valid instruction in M
+  // Hit
   assign WStageMatch = |(MControl6FireM & WStageTrigger);
   assign WStageHit   = WStageMatch | WStagePending;
 
-  flopr  #(1)      WStagePendingReg(clk, reset, WStageHit & ~TrapM, WStagePending); // hold the hit until the trap is taken
-  flopenr #(P.XLEN) WStageTvalReg(clk, reset, WStageMatch & ~WStagePending, IEUAdrW, WStageTvalPending); // save the load address on the first cycle of the hit
-  assign WStageTvalM    = WStagePending ? WStageTvalPending : IEUAdrW;
-  assign WStageTriggerM = WStageHit & InstrValidM;
+  // Hold hit until a trap, and the first hit's load address
+  flopr   #(1)      WStagePendingReg(clk, reset, WStageHit & ~TrapM, WStagePending);
+  flopenr #(P.XLEN) WStageTvalReg(clk, reset, WStageMatch & ~WStagePending, IEUAdrW, WStageTvalPending);
 
-  // Other Breakpoints
-  assign ICountTriggerM = |ICountFireM;
-  assign InstrTriggerM = |(MControl6FireM & ~WStageTrigger & execute | ICountFireM);
-  assign DataTriggerM  = (|(MControl6FireM & ~WStageTrigger & ~execute) | WStageTriggerM) & ~InstrTriggerM;
-  assign TriggerM      = InstrTriggerM | DataTriggerM;
+  // Break
+  assign WStageTriggerM = WStageHit & InstrValidM;
+  assign WStageTvalM    = WStagePending ? WStageTvalPending : IEUAdrW;
+
+  ///////////////////////////////////////////
+  // Breakpoint outputs
+  ///////////////////////////////////////////
+
+  // icount, itrigger, etrigger
+  assign ZeroTvalTriggerM = |(ICountFireM | InterruptTriggerFireM | ExceptionTriggerFireM);
+  // above, or execute
+  assign InstrTriggerM    = |(MControl6FireM & ~WStageTrigger & execute) | ZeroTvalTriggerM;
+  // load/store; instruction triggers go first
+  assign DataTriggerM     = (|(MControl6FireM & ~WStageTrigger & ~execute) | WStageTriggerM) & ~InstrTriggerM;
+  // any
+  assign TriggerM         = InstrTriggerM | DataTriggerM;
 
 endmodule

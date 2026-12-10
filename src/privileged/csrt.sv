@@ -23,8 +23,7 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   input  logic                      CSRSWriteM, CSRMWriteM,       // CSR write from S or M mode
   input  logic [11:0]               CSRAdrM,                      // CSR address
   input  logic [P.XLEN-1:0]         CSRWriteValM,                 // CSR write value
-  input  logic                      TrapM, StallW, mretM,
-  input  logic [1:0]                NextPrivilegeModeM,           // privilege mode after trap
+  input  logic                      MTrapM, StallW, mretM,
   input  logic [P.NUM_TRIGGERS-1:0] MatchM, SetPendingM, FireM,   // from trigger match logic
   output logic [P.XLEN-1:0]         CSRTReadValM,                 // Sdtrig CSR read value
   output logic                      IllegalCSRTAccessM,           // not an Sdtrig CSR
@@ -113,9 +112,6 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   // tinfo
   logic [15:0]               TINFO_INFO;
   logic [P.XLEN-1:0]         TINFOval;              // read-only
-
-  // tcontrol
-  logic                      MTrapM;
 
   genvar t;
 
@@ -250,10 +246,10 @@ module csrt import cvw::*; #(parameter cvw_t P) (
             else if (SetPendingM[t]) TDATA1_REGW[t][8] <= 1; // set pending
           end
           ITRIGGER_TYPE: begin
-            if (MatchM[t]) TDATA1_REGW[t][P.XLEN-6] <= 1; // set hit bit on match
+            if (FireM[t] & ~StallW) TDATA1_REGW[t][P.XLEN-6] <= 1; // set hit bit on fire
           end
           ETRIGGER_TYPE: begin
-            if (MatchM[t]) TDATA1_REGW[t][P.XLEN-6] <= 1; // set hit bit on match
+            if (FireM[t] & ~StallW) TDATA1_REGW[t][P.XLEN-6] <= 1; // set hit bit on fire
           end
           default: ; // disabled: no hardware updates
         endcase
@@ -308,9 +304,6 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   ///////////////////////////////////////////
   // tcontrol
   ///////////////////////////////////////////
-
-  // Trap into M
-  assign MTrapM = TrapM & ~StallW & (NextPrivilegeModeM == P.M_MODE);
 
   // Register
   // mte gates M-mode triggers: a trap into M saves it to mpte, mret restores it // TODO gate behind reentrancy option

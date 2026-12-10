@@ -140,9 +140,10 @@ module privileged import cvw::*; #(parameter cvw_t P) (
   logic [11:0]              CSRAdrM;                                        // CSR address
   logic [P.XLEN-1:0]        CSRWriteValM;                                   // CSR write value
   logic                     InstrValidNotFlushedM;                          // instruction retires or traps
+  logic                     MTrapM, STrapM;                                 // trap into M and S mode
   logic [P.XLEN-1:0]        CSRTReadValM;                                   // Sdtrig CSR read value
   logic                     IllegalCSRTAccessM;                             // not an Sdtrig CSR
-  logic                     InstrTriggerM, ICountTriggerM, DataTriggerM, WStageTriggerM; // trigger breakpoints
+  logic                     InstrTriggerM, ZeroTvalTriggerM, DataTriggerM, WStageTriggerM; // trigger breakpoints
   logic [P.XLEN-1:0]        WStageTvalM;                                    // load data trigger xtval
 
   // track the current privilege level
@@ -172,20 +173,20 @@ module privileged import cvw::*; #(parameter cvw_t P) (
     .SetFflagsM, .FRM_REGW, .ENVCFG_CBE, .ENVCFG_PBMTE, .ENVCFG_ADUE,
     .EPCM, .TrapVectorM,
     .CSRReadValW, .IllegalCSRAccessM, .BigEndianM,
-    .CSRMWriteM, .CSRSWriteM, .CSRAdrM, .CSRWriteValM, .InstrValidNotFlushedM, .CSRTReadValM, .IllegalCSRTAccessM, .ICountTriggerM, .DataTriggerM, .WStageTriggerM, .WStageTvalM);
+    .CSRMWriteM, .CSRSWriteM, .CSRAdrM, .CSRWriteValM, .InstrValidNotFlushedM, .MTrapM, .STrapM, .CSRTReadValM, .IllegalCSRTAccessM, .ZeroTvalTriggerM, .DataTriggerM, .WStageTriggerM, .WStageTvalM);
 
   // Sdtrig debug triggers
   if (P.SDTRIG_SUPPORTED) begin : sdtrig
     sdtrig #(P) sdtrig(.clk, .reset, .CSRSWriteM, .CSRMWriteM, .CSRAdrM, .CSRWriteValM,
       .PrivilegeModeW, .SATP_REGW, .InstrValidM, .InstrValidNotFlushedM,
-      .TrapM, .InterruptM, .ExceptionM, .StallW, .mretM, .NextPrivilegeModeM, .CauseM, .CommittedF,
+      .TrapM, .InterruptM, .ExceptionM, .StallW, .mretM, .MTrapM, .STrapM, .CauseM, .CommittedF,
       .PCM, .IEUAdrM, .WriteDataM, .InstrM, .InstrOrigM, .ReadDataW, .Funct3M, .MemRWM, .CMOpM,
       .IEUAdrW, .Funct3W, .MemRWW, .CMOpW, .InstrValidW, .FpLoadStoreM, .FpLoadStoreW,
-      .CSRTReadValM, .IllegalCSRTAccessM, .InstrTriggerM, .ICountTriggerM, .DataTriggerM, .WStageTriggerM, .WStageTvalM, .TriggerM);
+      .CSRTReadValM, .IllegalCSRTAccessM, .InstrTriggerM, .ZeroTvalTriggerM, .DataTriggerM, .WStageTriggerM, .WStageTvalM, .TriggerM);
   end else begin
     assign CSRTReadValM = '0;
     assign IllegalCSRTAccessM = 1'b1;
-    assign {InstrTriggerM, ICountTriggerM, DataTriggerM, WStageTriggerM, TriggerM} = '0;
+    assign {InstrTriggerM, ZeroTvalTriggerM, DataTriggerM, WStageTriggerM, TriggerM} = '0;
     assign WStageTvalM = '0;
   end
 
