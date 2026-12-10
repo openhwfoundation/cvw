@@ -60,6 +60,32 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   localparam ETRIGGER_TYPE  = 4'b0101;
   localparam DISABLED_TYPE  = 4'b1111;
 
+  // tdata1 fields
+  localparam TYPE_LSB            = P.XLEN-4;
+  // mcontrol6
+  localparam MCONTROL6_MATCH_LSB = 7;
+  localparam MCONTROL6_CHAIN     = 11;
+  localparam MCONTROL6_SIZE_LSB  = 16;
+  localparam MCONTROL6_HIT0      = 22;
+  // icount
+  localparam ICOUNT_U            = 6;
+  localparam ICOUNT_S            = 7;
+  localparam ICOUNT_PENDING      = 8;
+  localparam ICOUNT_M            = 9;
+  localparam ICOUNT_COUNT_LSB    = 10;
+  localparam ICOUNT_HIT          = 24;
+  // itrigger and etrigger
+  localparam ITRIGGER_HIT        = P.XLEN-6;
+  localparam ETRIGGER_HIT        = P.XLEN-6;
+
+  // tdata3 fields
+  localparam SSELECT_LSB  = 0;
+  localparam MHSELECT_LSB = (P.XLEN == 32) ? 23 : 48;
+
+  // tcontrol fields
+  localparam MTE  = 3;
+  localparam MPTE = 7;
+
   // tdata1 write masks
   // mcontrol6 hardwires uncertain and uncertainen to 0
   // itrigger hardwires nmi to 0
@@ -77,7 +103,6 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   localparam TEXTRA32_MASK = {{6{1'b1}},  3'b111, 3'b000, 2'b11,           {16{1'b1}}, 2'b11};
   localparam TEXTRA64_MASK = {{13{1'b1}}, 3'b111, 8'b0,   4'b1111, 2'b00,  {32{1'b1}}, 2'b11};
   localparam TDATA3_MASK = (P.XLEN == 32) ? {{(P.XLEN-32){1'b0}}, TEXTRA32_MASK} : TEXTRA64_MASK[P.XLEN-1:0];
-  localparam MHSELECT_LSB = (P.XLEN == 32) ? 23 : 48;
 
   // tcontrol: mpte and mte
   localparam TCONTROL_MASK = {{(P.XLEN-8){1'b0}}, 1'b1, 3'b000, 1'b1, 3'b000};
@@ -103,6 +128,7 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   logic [P.XLEN-1:0]         TDATA1WriteValLegalizedM[P.NUM_TRIGGERS];
 
   // tdata2
+  logic [3:0]                Mcontrol6_MatchM;      // selected trigger's mcontrol6 match field
   logic [P.XLEN-1:0]         TDATA2WriteValM;
 
   // tdata3
@@ -143,13 +169,13 @@ module csrt import cvw::*; #(parameter cvw_t P) (
   // Top 4 bits of tdata1
   always_comb
     for (int i = 0; i < P.NUM_TRIGGERS; i++)
-      TypeM[i] = TDATA1_REGW[i][P.XLEN-1:P.XLEN-4];
+      TypeM[i] = TDATA1_REGW[i][TYPE_LSB +: 4];
 
   // Chain bits
   // Used to limit mcontrol6 chain length
   always_comb
     for (int i = 0; i < P.NUM_TRIGGERS; i++)
-      ChainedM[i] = (TypeM[i] == MCONTROL6_TYPE) & TDATA1_REGW[i][11];
+      ChainedM[i] = (TypeM[i] == MCONTROL6_TYPE) & TDATA1_REGW[i][MCONTROL6_CHAIN];
 
   for (t=0; t < P.NUM_TRIGGERS; t++) begin
     logic [3:0]        TDATA1WriteTypeM, TDATA1WriteLegalizedTypeM;
@@ -170,7 +196,7 @@ module csrt import cvw::*; #(parameter cvw_t P) (
     always_comb begin
       // Legalize type
       // Unsupported types become disabled
-      TDATA1WriteTypeM = CSRWriteValM[P.XLEN-1:P.XLEN-4];
+      TDATA1WriteTypeM = CSRWriteValM[TYPE_LSB +: 4];
       case (TDATA1WriteTypeM)
         MCONTROL6_TYPE: TDATA1WriteLegalizedTypeM = P.MCONTROL6_SUPPORTED_TRIGGERS[t] ? MCONTROL6_TYPE : DISABLED_TYPE;
         ICOUNT_TYPE:    TDATA1WriteLegalizedTypeM = P.ICOUNT_SUPPORTED_TRIGGERS[t]    ? ICOUNT_TYPE    : DISABLED_TYPE;
@@ -184,21 +210,21 @@ module csrt import cvw::*; #(parameter cvw_t P) (
 
       // Legalize WARL fields
       // Mask unsupported mcontrol6 values to 0
-      case (CSRWriteValM[10:7]) // match: 6, 7, 10, 11, 14, 15 are reserved
+      case (CSRWriteValM[MCONTROL6_MATCH_LSB +: 4]) // match: 6, 7, 10, 11, 14, 15 are reserved
         4'd0, 4'd1, 4'd2, 4'd3, 4'd4, 4'd5, 4'd8, 4'd9, 4'd12, 4'd13: TDATA1MatchLegalM = 1'b1;
         default: TDATA1MatchLegalM = 1'b0;
       endcase
-      case (CSRWriteValM[18:16]) // size: only access sizes Wally can make
+      case (CSRWriteValM[MCONTROL6_SIZE_LSB +: 3]) // size: only access sizes Wally can make
         3'd0, 3'd1, 3'd2, 3'd3: TDATA1SizeLegalM = 1'b1;       // any, 8, 16, 32 bits
         3'd5:                   TDATA1SizeLegalM = (P.XLEN == 64) | P.D_SUPPORTED; // 64 bits
         3'd6:                   TDATA1SizeLegalM = P.Q_SUPPORTED; // 128 bits
         default:                TDATA1SizeLegalM = 1'b0;       // 48-bit instructions, reserved
       endcase
       TDATA1MControl6MaskM = MCONTROL6_MASK;
-      if (~TDATA1MatchLegalM) TDATA1MControl6MaskM[10:7]  = '0;
-      if (~TDATA1SizeLegalM)  TDATA1MControl6MaskM[18:16] = '0;
-      if (t == P.NUM_TRIGGERS-1) TDATA1MControl6MaskM[11] = 1'b0; // last trigger has nothing to chain to
-      if (~TDATA1ChainLegalM) TDATA1MControl6MaskM[11] = 1'b0;    // chain would be too long
+      if (~TDATA1MatchLegalM) TDATA1MControl6MaskM[MCONTROL6_MATCH_LSB +: 4] = '0;
+      if (~TDATA1SizeLegalM)  TDATA1MControl6MaskM[MCONTROL6_SIZE_LSB +: 3]  = '0;
+      if (t == P.NUM_TRIGGERS-1) TDATA1MControl6MaskM[MCONTROL6_CHAIN] = 1'b0; // last trigger has nothing to chain to
+      if (~TDATA1ChainLegalM) TDATA1MControl6MaskM[MCONTROL6_CHAIN] = 1'b0;    // chain would be too long
 
       // Mask by type
       case (TDATA1WriteLegalizedTypeM)
@@ -226,30 +252,31 @@ module csrt import cvw::*; #(parameter cvw_t P) (
       else begin
         case (TypeM[t])
           MCONTROL6_TYPE: begin
-            if (MatchM[t]) TDATA1_REGW[t][22] <= 1; // hit0; {hit1,hit0}=01 fired before instruction // TODO Have hit bit match timing
+            if (MatchM[t]) TDATA1_REGW[t][MCONTROL6_HIT0] <= 1; // hit0; {hit1,hit0}=01 fired before instruction // TODO Have hit bit match timing
           end
           ICOUNT_TYPE: begin
             // Decrement count
-            if (~P.ICOUNT_COUNT_HARDWIRED_1 & MatchM[t] & TDATA1_REGW[t][23:10] != 0) begin
-              TDATA1_REGW[t][23:10] <= TDATA1_REGW[t][23:10]-1;
+            if (~P.ICOUNT_COUNT_HARDWIRED_1 & MatchM[t] & TDATA1_REGW[t][ICOUNT_COUNT_LSB +: 14] != 0) begin
+              TDATA1_REGW[t][ICOUNT_COUNT_LSB +: 14] <= TDATA1_REGW[t][ICOUNT_COUNT_LSB +: 14]-1;
             end
             // Fire
             // Clear pending, set hit, hardwired count clears m, s, u
             if (FireM[t] & ~StallW) begin
-              TDATA1_REGW[t][8]  <= 1'b0; // pending
-              TDATA1_REGW[t][24] <= 1'b1; // hit
+              TDATA1_REGW[t][ICOUNT_PENDING] <= 1'b0;
+              TDATA1_REGW[t][ICOUNT_HIT]     <= 1'b1;
               if (P.ICOUNT_COUNT_HARDWIRED_1) begin
-                TDATA1_REGW[t][9]   <= 1'b0;  // m
-                TDATA1_REGW[t][7:6] <= 2'b00; // s, u
+                TDATA1_REGW[t][ICOUNT_M] <= 1'b0;
+                TDATA1_REGW[t][ICOUNT_S] <= 1'b0;
+                TDATA1_REGW[t][ICOUNT_U] <= 1'b0;
               end
             end
-            else if (SetPendingM[t]) TDATA1_REGW[t][8] <= 1; // set pending
+            else if (SetPendingM[t]) TDATA1_REGW[t][ICOUNT_PENDING] <= 1;
           end
           ITRIGGER_TYPE: begin
-            if (FireM[t] & ~StallW) TDATA1_REGW[t][P.XLEN-6] <= 1; // set hit bit on fire
+            if (FireM[t] & ~StallW) TDATA1_REGW[t][ITRIGGER_HIT] <= 1; // set hit bit on fire
           end
           ETRIGGER_TYPE: begin
-            if (FireM[t] & ~StallW) TDATA1_REGW[t][P.XLEN-6] <= 1; // set hit bit on fire
+            if (FireM[t] & ~StallW) TDATA1_REGW[t][ETRIGGER_HIT] <= 1; // set hit bit on fire
           end
           default: ; // disabled: no hardware updates
         endcase
@@ -263,9 +290,10 @@ module csrt import cvw::*; #(parameter cvw_t P) (
 
   // Legalize NAPOT
   // mcontrol6 match=napot: writing maskmax6-1:0 all ones clears bit maskmax6-1
+  assign Mcontrol6_MatchM = TDATA1_REGW[TSelM][MCONTROL6_MATCH_LSB +: 4];
   always_comb begin
     TDATA2WriteValM = CSRWriteValM; // default: write full value
-    if ((TypeM[TSelM] == MCONTROL6_TYPE) & (TDATA1_REGW[TSelM][10:7] == 4'b0001) & (CSRWriteValM[P.MCONTROL6_MASKMAX6-1:0] == '1))
+    if ((TypeM[TSelM] == MCONTROL6_TYPE) & (Mcontrol6_MatchM == 4'b0001 | Mcontrol6_MatchM == 4'b1001) & (CSRWriteValM[P.MCONTROL6_MASKMAX6-1:0] == '1))
         TDATA2WriteValM[P.MCONTROL6_MASKMAX6-1] = 1'b0; // clear the bit at the top of the mask
   end
 
@@ -285,14 +313,14 @@ module csrt import cvw::*; #(parameter cvw_t P) (
       3'd0, 3'd4: TDATA3MhselectLegalM = 1'b1;
       default:    TDATA3MhselectLegalM = 1'b0;
     endcase
-    case (CSRWriteValM[1:0]) // sselect: scontext and asid need S mode; 3 is reserved
+    case (CSRWriteValM[SSELECT_LSB +: 2]) // sselect: scontext and asid need S mode; 3 is reserved
       2'd0:       TDATA3SselectLegalM = 1'b1;
       2'd1, 2'd2: TDATA3SselectLegalM = P.S_SUPPORTED;
       default:    TDATA3SselectLegalM = 1'b0;
     endcase
     TDATA3WriteMaskM = TDATA3_MASK; // hardwired zeros
-    if (~TDATA3MhselectLegalM) TDATA3WriteMaskM[MHSELECT_LSB+2:MHSELECT_LSB] = '0;
-    if (~TDATA3SselectLegalM)  TDATA3WriteMaskM[1:0] = '0;
+    if (~TDATA3MhselectLegalM) TDATA3WriteMaskM[MHSELECT_LSB +: 3] = '0;
+    if (~TDATA3SselectLegalM)  TDATA3WriteMaskM[SSELECT_LSB +: 2]  = '0;
   end
   assign TDATA3WriteValLegalizedM = CSRWriteValM & TDATA3WriteMaskM;
 
@@ -311,9 +339,9 @@ module csrt import cvw::*; #(parameter cvw_t P) (
     if (reset)                    TCONTROL_REGW <= '0;
     else if (WriteTCONTROLM)      TCONTROL_REGW <= CSRWriteValM & TCONTROL_MASK;
     else if (MTrapM) begin
-      TCONTROL_REGW[7] <= TCONTROL_REGW[3]; // mpte <= mte
-      TCONTROL_REGW[3] <= 1'b0;             // mte <= 0
-    end else if (mretM & ~StallW) TCONTROL_REGW[3] <= TCONTROL_REGW[7]; // mte <= mpte
+      TCONTROL_REGW[MPTE] <= TCONTROL_REGW[MTE];
+      TCONTROL_REGW[MTE]  <= 1'b0;
+    end else if (mretM & ~StallW) TCONTROL_REGW[MTE] <= TCONTROL_REGW[MPTE];
 
   ///////////////////////////////////////////
   // scontext, mcontext
