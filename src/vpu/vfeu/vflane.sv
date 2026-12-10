@@ -99,7 +99,7 @@ module vflane import cvw::*, fpu_pkg::*; #(parameter cvw_t P, parameter fpu_t FP
   logic [FP.FLEN-1:0] Accumulated;
 
   if (FIRST)
-    assign Accumulated = VReductionStartE ? Z : VfResM;
+    assign Accumulated = VReductionStartE ? Z : (VReductionM ? VfResM : AccReg);
   else
     assign Accumulated = '0;
 
@@ -327,11 +327,14 @@ module vflane import cvw::*, fpu_pkg::*; #(parameter cvw_t P, parameter fpu_t FP
     {CeE, CvtShiftAmtE, CvtResSubnormUfE, CsE, IntZeroE, CvtLzcInE},
     {CeM, CvtShiftAmtM, CvtResSubnormUfM, CsM, IntZeroM, CvtLzcInM});
   flopenrc #(13+FP.FMTBITS) EMRegCtrl(clk, reset, FlushM, ~StallM,
-    {PostProcSelE, PostOpCtrlE, OutFmt, FrmE, FpToIntE, UsePostProcE, VReductionE, FPUActiveE, IntSelE},
+    {PostProcSelE, PostOpCtrlE, OutFmt, FrmE, FpToIntE, UsePostProcE, FIRST & VReductionE, FPUActiveE, IntSelE},
     {PostProcSelM, PostOpCtrlM, FmtM, FrmM, FpToIntM, UsePostProcM, VReductionM, ActiveM, IntSelM});
 
   // reduction accumulator: holds the result of the last completed reduction element
-  flopenr #(FP.FLEN) EMFpRegAcc(clk, reset, VReductionM & ~StallM, VfResM, AccReg);
+  if (FIRST)
+    flopenr #(FP.FLEN) EMFpRegAcc(clk, reset, VReductionM & ~StallM, VfResM, AccReg);
+  else
+    assign AccReg = '0;
 
   assign SqrtM = PostOpCtrlM[0];
 
