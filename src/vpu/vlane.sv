@@ -34,6 +34,9 @@ module vlane import cvw::*;  #(parameter cvw_t P) (
   input  logic [1:0]        VShiftSelectE,   // 00 = sll, 10 = srl, 11 = sra
   input  logic [1:0]        VMulSelectE,     // 00 = vmul, 01 = vmulh, 10 = vwmul
   input  logic [1:0]        VMulSignE,       // {SrcA signed, SrcB signed}
+  input  logic [P.ELEN-1:0] SrcC,            // vmul addend: vd, or vs2 for vmadd/vnmsub
+  input  logic              VMulAccE,        // multiply-accumulate
+  input  logic              VMulNegE,        // subtract the product from the addend
   output logic [P.ELEN-1:0] LaneResultE,      // lane result in Execute stage
   output logic [P.ELEN-1:0] ProductM         // vmul result in Memory stage
 );
@@ -42,9 +45,10 @@ module vlane import cvw::*;  #(parameter cvw_t P) (
 
   valu #(P) valu(.A(SrcA), .B(SrcB), .VALUSelect(VALUSelectE), .VSub(VSubE), .VRSub(VRSubE), .VMax(VMaxE), .VUnsigned(VUnsignedE), .VALUResult(SumE));
 
-  // vmul, vmulh, vmulhu, vmulhsu. Currently widening multiplies return only the lower half of the elements
+  // vmul, vmulh*, vwmul*, vmacc/vnmsac/vmadd/vnmsub, vwmacc*. Currently widening multiplies return only the lower half of the elements
   // The product is ready in Memory stage and is selected in vieu after the M register
-  vmul #(P) vmul(.clk, .reset, .StallM, .FlushM, .SrcA, .SrcB, .SEW(VSEWE), .MulSelect(VMulSelectE), .MulSign(VMulSignE), .Product(ProductM));
+  vmul #(P) vmul(.clk, .reset, .StallM, .FlushM, .SrcA, .SrcB, .SEW(VSEWE), .MulSelect(VMulSelectE), .MulSign(VMulSignE),
+                 .Addend(SrcC), .Acc(VMulAccE), .Neg(VMulNegE), .Product(ProductM));
 
   // vsll, vsrl, vsra: shift each element of vs2 (SrcB) by the matching element of SrcA (vs1, rs1 or uimm5)
   vshifter #(P) vshift(.A(SrcB), .B(SrcA), .SEW(VSEWE), .Right(VShiftSelectE[1]), .SubArith(VShiftSelectE[0]), .Y(ShiftE));

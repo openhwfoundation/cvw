@@ -27,6 +27,9 @@ module vmul import cvw::*; #(parameter cvw_t P)
    input logic [2:0]           SEW,
    input logic [1:0]           MulSelect,       // 00 = vmul, 01 = vmulh, 10 = vwmul
    input logic [1:0]           MulSign,         // {SrcA signed, SrcB signed}: element signedness of the instruction
+   input logic [P.ELEN-1:0]    Addend,          // vd (vmacc, vnmsac, vwmacc*) or vs2 (vmadd, vnmsub)
+   input logic                 Acc,             // add the product to Addend
+   input logic                 Neg,             // subtract the product from Addend
    output logic [P.ELEN-1:0]   Product
    );
 
@@ -39,7 +42,16 @@ module vmul import cvw::*; #(parameter cvw_t P)
 
   // Top byte of each element at the current SEW
   logic [7:0] TopByte;                    // byte i of an operand is the top byte of its element
-  logic [7:0] ASByte, BSByte;             // signed bytes of SrcA and SrcB
+  logic [7:0] ASByte, BSByte;             // signed bytes of MA and MB
+  logic       Swap;                       // signed vs1 * unsigned vs2 (vwmaccsu)
+  logic [P.ELEN-1:0] MA, MB;              // multiplier operands
+  logic [1:0] MSign;                      // {MA signed, MB signed}
+
+  // The vmulblocks can sign only MB alone, so {1,0} swaps the operands
+  assign Swap  = (MulSign == 2'b10);
+  assign MA    = Swap ? SrcB : SrcA;
+  assign MB    = Swap ? SrcA : SrcB;
+  assign MSign = Swap ? 2'b01 : MulSign;
 
   always_comb
     case (SEW)
@@ -49,8 +61,8 @@ module vmul import cvw::*; #(parameter cvw_t P)
       default: TopByte = 8'b10000000; // 64 (1xx is reserved)
     endcase
 
-  assign ASByte = {8{MulSign[1]}} & TopByte;
-  assign BSByte = {8{MulSign[0]}} & TopByte;
+  assign ASByte = {8{MSign[1]}} & TopByte;
+  assign BSByte = {8{MSign[0]}} & TopByte;
 
   // Partial products of each vmulblock in Execute stage
   logic [3:0][15:0] PP_8_00E;
@@ -117,56 +129,60 @@ module vmul import cvw::*; #(parameter cvw_t P)
   logic [1:0]   MulSelectM;
   logic [2*P.ELEN-1:0] FullProductM;      // full 2*SEW product of every element
   logic [P.ELEN-1:0]   SingleProductM;    // low or high SEW bits of every element
+  logic [P.ELEN-1:0]   MulResultM;        // product of every element at its result width
+  logic [P.ELEN-1:0]   AddendM, AddProdM, SumM;
+  logic                AccM, NegM;
+  logic [2:0]          AccSEWM;           // element width of the accumulate: SEW, or 2*SEW when widening
 
   // Execute stage: vmulblocks
-  // Prod_8_ij  = SrcA byte i * SrcB byte j
-  vmulblock #(8) mul_8_00(.A(SrcB[7:0]), .B(SrcA[7:0]), .Signed({BSByte[0], ASByte[0]}),
+  // Prod_8_ij  = MA byte i * MB byte j
+  vmulblock #(8) mul_8_00(.A(MB[7:0]), .B(MA[7:0]), .Signed({BSByte[0], ASByte[0]}),
     .PP1E(PP_8_00E[0]), .PP2E(PP_8_00E[1]), .PP3E(PP_8_00E[2]), .PP4E(PP_8_00E[3]));
-  vmulblock #(8) mul_8_01(.A(SrcB[15:8]), .B(SrcA[7:0]), .Signed({BSByte[1], ASByte[0]}),
+  vmulblock #(8) mul_8_01(.A(MB[15:8]), .B(MA[7:0]), .Signed({BSByte[1], ASByte[0]}),
     .PP1E(PP_8_01E[0]), .PP2E(PP_8_01E[1]), .PP3E(PP_8_01E[2]), .PP4E(PP_8_01E[3]));
-  vmulblock #(8) mul_8_10(.A(SrcA[15:8]), .B(SrcB[7:0]), .Signed({ASByte[1], BSByte[0]}),
+  vmulblock #(8) mul_8_10(.A(MA[15:8]), .B(MB[7:0]), .Signed({ASByte[1], BSByte[0]}),
     .PP1E(PP_8_10E[0]), .PP2E(PP_8_10E[1]), .PP3E(PP_8_10E[2]), .PP4E(PP_8_10E[3]));
-  vmulblock #(8) mul_8_11(.A(SrcB[15:8]), .B(SrcA[15:8]), .Signed({BSByte[1], ASByte[1]}),
+  vmulblock #(8) mul_8_11(.A(MB[15:8]), .B(MA[15:8]), .Signed({BSByte[1], ASByte[1]}),
     .PP1E(PP_8_11E[0]), .PP2E(PP_8_11E[1]), .PP3E(PP_8_11E[2]), .PP4E(PP_8_11E[3]));
-  vmulblock #(8) mul_8_22(.A(SrcB[23:16]), .B(SrcA[23:16]), .Signed({BSByte[2], ASByte[2]}),
+  vmulblock #(8) mul_8_22(.A(MB[23:16]), .B(MA[23:16]), .Signed({BSByte[2], ASByte[2]}),
     .PP1E(PP_8_22E[0]), .PP2E(PP_8_22E[1]), .PP3E(PP_8_22E[2]), .PP4E(PP_8_22E[3]));
-  vmulblock #(8) mul_8_23(.A(SrcB[31:24]), .B(SrcA[23:16]), .Signed({BSByte[3], ASByte[2]}),
+  vmulblock #(8) mul_8_23(.A(MB[31:24]), .B(MA[23:16]), .Signed({BSByte[3], ASByte[2]}),
     .PP1E(PP_8_23E[0]), .PP2E(PP_8_23E[1]), .PP3E(PP_8_23E[2]), .PP4E(PP_8_23E[3]));
-  vmulblock #(8) mul_8_32(.A(SrcA[31:24]), .B(SrcB[23:16]), .Signed({ASByte[3], BSByte[2]}),
+  vmulblock #(8) mul_8_32(.A(MA[31:24]), .B(MB[23:16]), .Signed({ASByte[3], BSByte[2]}),
     .PP1E(PP_8_32E[0]), .PP2E(PP_8_32E[1]), .PP3E(PP_8_32E[2]), .PP4E(PP_8_32E[3]));
-  vmulblock #(8) mul_8_33(.A(SrcB[31:24]), .B(SrcA[31:24]), .Signed({BSByte[3], ASByte[3]}),
+  vmulblock #(8) mul_8_33(.A(MB[31:24]), .B(MA[31:24]), .Signed({BSByte[3], ASByte[3]}),
     .PP1E(PP_8_33E[0]), .PP2E(PP_8_33E[1]), .PP3E(PP_8_33E[2]), .PP4E(PP_8_33E[3]));
-  vmulblock #(8) mul_8_44(.A(SrcB[39:32]), .B(SrcA[39:32]), .Signed({BSByte[4], ASByte[4]}),
+  vmulblock #(8) mul_8_44(.A(MB[39:32]), .B(MA[39:32]), .Signed({BSByte[4], ASByte[4]}),
     .PP1E(PP_8_44E[0]), .PP2E(PP_8_44E[1]), .PP3E(PP_8_44E[2]), .PP4E(PP_8_44E[3]));
-  vmulblock #(8) mul_8_45(.A(SrcB[47:40]), .B(SrcA[39:32]), .Signed({BSByte[5], ASByte[4]}),
+  vmulblock #(8) mul_8_45(.A(MB[47:40]), .B(MA[39:32]), .Signed({BSByte[5], ASByte[4]}),
     .PP1E(PP_8_45E[0]), .PP2E(PP_8_45E[1]), .PP3E(PP_8_45E[2]), .PP4E(PP_8_45E[3]));
-  vmulblock #(8) mul_8_54(.A(SrcA[47:40]), .B(SrcB[39:32]), .Signed({ASByte[5], BSByte[4]}),
+  vmulblock #(8) mul_8_54(.A(MA[47:40]), .B(MB[39:32]), .Signed({ASByte[5], BSByte[4]}),
     .PP1E(PP_8_54E[0]), .PP2E(PP_8_54E[1]), .PP3E(PP_8_54E[2]), .PP4E(PP_8_54E[3]));
-  vmulblock #(8) mul_8_55(.A(SrcB[47:40]), .B(SrcA[47:40]), .Signed({BSByte[5], ASByte[5]}),
+  vmulblock #(8) mul_8_55(.A(MB[47:40]), .B(MA[47:40]), .Signed({BSByte[5], ASByte[5]}),
     .PP1E(PP_8_55E[0]), .PP2E(PP_8_55E[1]), .PP3E(PP_8_55E[2]), .PP4E(PP_8_55E[3]));
-  vmulblock #(8) mul_8_66(.A(SrcB[55:48]), .B(SrcA[55:48]), .Signed({BSByte[6], ASByte[6]}),
+  vmulblock #(8) mul_8_66(.A(MB[55:48]), .B(MA[55:48]), .Signed({BSByte[6], ASByte[6]}),
     .PP1E(PP_8_66E[0]), .PP2E(PP_8_66E[1]), .PP3E(PP_8_66E[2]), .PP4E(PP_8_66E[3]));
-  vmulblock #(8) mul_8_67(.A(SrcB[63:56]), .B(SrcA[55:48]), .Signed({BSByte[7], ASByte[6]}),
+  vmulblock #(8) mul_8_67(.A(MB[63:56]), .B(MA[55:48]), .Signed({BSByte[7], ASByte[6]}),
     .PP1E(PP_8_67E[0]), .PP2E(PP_8_67E[1]), .PP3E(PP_8_67E[2]), .PP4E(PP_8_67E[3]));
-  vmulblock #(8) mul_8_76(.A(SrcA[63:56]), .B(SrcB[55:48]), .Signed({ASByte[7], BSByte[6]}),
+  vmulblock #(8) mul_8_76(.A(MA[63:56]), .B(MB[55:48]), .Signed({ASByte[7], BSByte[6]}),
     .PP1E(PP_8_76E[0]), .PP2E(PP_8_76E[1]), .PP3E(PP_8_76E[2]), .PP4E(PP_8_76E[3]));
-  vmulblock #(8) mul_8_77(.A(SrcB[63:56]), .B(SrcA[63:56]), .Signed({BSByte[7], ASByte[7]}),
+  vmulblock #(8) mul_8_77(.A(MB[63:56]), .B(MA[63:56]), .Signed({BSByte[7], ASByte[7]}),
     .PP1E(PP_8_77E[0]), .PP2E(PP_8_77E[1]), .PP3E(PP_8_77E[2]), .PP4E(PP_8_77E[3]));
 
   // Prod_16_ij
-  vmulblock #(16) mul_16_02(.A(SrcB[31:16]), .B(SrcA[15:0]), .Signed({BSByte[3], ASByte[1]}),
+  vmulblock #(16) mul_16_02(.A(MB[31:16]), .B(MA[15:0]), .Signed({BSByte[3], ASByte[1]}),
     .PP1E(PP_16_02E[0]), .PP2E(PP_16_02E[1]), .PP3E(PP_16_02E[2]), .PP4E(PP_16_02E[3]));
-  vmulblock #(16) mul_16_20(.A(SrcA[31:16]), .B(SrcB[15:0]), .Signed({ASByte[3], BSByte[1]}),
+  vmulblock #(16) mul_16_20(.A(MA[31:16]), .B(MB[15:0]), .Signed({ASByte[3], BSByte[1]}),
     .PP1E(PP_16_20E[0]), .PP2E(PP_16_20E[1]), .PP3E(PP_16_20E[2]), .PP4E(PP_16_20E[3]));
-  vmulblock #(16) mul_16_46(.A(SrcB[63:48]), .B(SrcA[47:32]), .Signed({BSByte[7], ASByte[5]}),
+  vmulblock #(16) mul_16_46(.A(MB[63:48]), .B(MA[47:32]), .Signed({BSByte[7], ASByte[5]}),
     .PP1E(PP_16_46E[0]), .PP2E(PP_16_46E[1]), .PP3E(PP_16_46E[2]), .PP4E(PP_16_46E[3]));
-  vmulblock #(16) mul_16_64(.A(SrcA[63:48]), .B(SrcB[47:32]), .Signed({ASByte[7], BSByte[5]}),
+  vmulblock #(16) mul_16_64(.A(MA[63:48]), .B(MB[47:32]), .Signed({ASByte[7], BSByte[5]}),
     .PP1E(PP_16_64E[0]), .PP2E(PP_16_64E[1]), .PP3E(PP_16_64E[2]), .PP4E(PP_16_64E[3]));
 
   // Prod_32_ij
-  vmulblock #(32) mul_32_04(.A(SrcB[63:32]), .B(SrcA[31:0]), .Signed({BSByte[7], ASByte[3]}),
+  vmulblock #(32) mul_32_04(.A(MB[63:32]), .B(MA[31:0]), .Signed({BSByte[7], ASByte[3]}),
     .PP1E(PP_32_04E[0]), .PP2E(PP_32_04E[1]), .PP3E(PP_32_04E[2]), .PP4E(PP_32_04E[3]));
-  vmulblock #(32) mul_32_40(.A(SrcA[63:32]), .B(SrcB[31:0]), .Signed({ASByte[7], BSByte[3]}),
+  vmulblock #(32) mul_32_40(.A(MA[63:32]), .B(MB[31:0]), .Signed({ASByte[7], BSByte[3]}),
     .PP1E(PP_32_40E[0]), .PP2E(PP_32_40E[1]), .PP3E(PP_32_40E[2]), .PP4E(PP_32_40E[3]));
 
   // an off-diagonal product is signed when either of its chunks is
@@ -206,7 +222,8 @@ module vmul import cvw::*; #(parameter cvw_t P)
     {Sig_8_01E, Sig_8_10E, Sig_8_23E, Sig_8_32E, Sig_8_45E, Sig_8_54E, Sig_8_67E, Sig_8_76E, Sig_16_02E, Sig_16_20E, Sig_16_46E, Sig_16_64E, Sig_32_04E, Sig_32_40E},
     {Sig_8_01M, Sig_8_10M, Sig_8_23M, Sig_8_32M, Sig_8_45M, Sig_8_54M, Sig_8_67M, Sig_8_76M, Sig_16_02M, Sig_16_20M, Sig_16_46M, Sig_16_64M, Sig_32_04M, Sig_32_40M});
 
-  flopenrc #(5) CtrlReg(clk, reset, FlushM, ~StallM, {SEW, MulSelect}, {SEWM, MulSelectM});
+  flopenrc #(7) CtrlReg(clk, reset, FlushM, ~StallM, {SEW, MulSelect, Acc, Neg}, {SEWM, MulSelectM, AccM, NegM});
+  flopenrc #(P.ELEN) AddendReg(clk, reset, FlushM, ~StallM, Addend, AddendM);
 
   // Memory stage: sum the partial products of each block
   assign Prod_8_00M = PP_8_00M[0] + PP_8_00M[1] + PP_8_00M[2] + PP_8_00M[3];
@@ -278,6 +295,22 @@ module vmul import cvw::*; #(parameter cvw_t P)
     endcase
 
   // ***TODO: Figure out beat so we can select upper 64 bits of vwmul in one beat and lower 64 bit on th next
-  assign Product = MulSelectM[1] ? FullProductM[P.ELEN-1:0] : SingleProductM;
+  assign MulResultM = MulSelectM[1] ? FullProductM[P.ELEN-1:0] : SingleProductM;
+
+  // Memory stage: multiply-accumulate
+  // vmacc/vmadd/vwmacc*: Addend + product.  vnmsac/vnmsub: Addend - product = Addend + ~product + 1.
+  // Each element adds separately at the result width, so carries stop at element boundaries.
+  assign AccSEWM  = SEWM + {2'b0, MulSelectM[1]};
+  assign AddProdM = NegM ? ~MulResultM : MulResultM;
+
+  always_comb
+    case (AccSEWM)
+      3'b000:  for (int i = 0; i < 8; i++) SumM[8*i  +: 8]  = AddendM[8*i  +: 8]  + AddProdM[8*i  +: 8]  + {7'b0,  NegM};
+      3'b001:  for (int i = 0; i < 4; i++) SumM[16*i +: 16] = AddendM[16*i +: 16] + AddProdM[16*i +: 16] + {15'b0, NegM};
+      3'b010:  for (int i = 0; i < 2; i++) SumM[32*i +: 32] = AddendM[32*i +: 32] + AddProdM[32*i +: 32] + {31'b0, NegM};
+      default: SumM = AddendM + AddProdM + {63'b0, NegM};       // 64 (1xx is reserved)
+    endcase
+
+  assign Product = AccM ? SumM : MulResultM;
 
 endmodule

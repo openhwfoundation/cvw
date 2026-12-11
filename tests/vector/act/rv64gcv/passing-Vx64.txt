@@ -6,6 +6,10 @@ vadd.vx
 vand.vi
 vand.vv
 vand.vx
+vmacc.vv
+vmacc.vx
+vmadd.vv
+vmadd.vx
 vmax.vv
 vmax.vx
 vmaxu.vv
@@ -24,6 +28,10 @@ vmv.v.i
 vmv.v.v
 vmv.v.x
 vmv.x.s
+vnmsac.vv
+vnmsac.vx
+vnmsub.vv
+vnmsub.vx
 vor.vi
 vor.vv
 vor.vx

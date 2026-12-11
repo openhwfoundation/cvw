@@ -37,7 +37,8 @@ module lmulsequencer
    input logic       VHazardD,       // an older vector instruction has not written back yet
    input logic [4:0] Vs1D, Vs2D, VdD,
    input logic       Vs1EnD, Vs2EnD, // vs1/vs2 field is a vector register, not scalar or imm
-   input logic [3:0] MicroOpsD,      // micro-ops in the instruction: registers in the LMUL group, 1 for fractional LMUL
+   input logic [3:0] MicroOpsD,      // micro-ops in the instruction: registers in the vd group, 1 for fractional LMUL
+   input logic       Vs1HalfD, Vs2HalfD, // source feeds two micro-ops per register (SEW source, 2*SEW vd)
    // hand shaking controls
    input logic       AnyExecutionUnitReadyD,
    // output micro vector instruction
@@ -67,12 +68,14 @@ module lmulsequencer
   assign lmulCntrFirstCaptureD = lmulCntrD > 1;
   assign MicroOpIndexD = 3'(lmulCntrD - 4'd1);
 
-  assign Vs1P1D = Vs1FinalD + 5'b00001;
+  // a half-rate source (widening) moves to its next register only after an odd micro-op: micro-ops 2i and 2i+1
+  // so that for widening instructions, the same register is read for two micro-ops
+  assign Vs1P1D = Vs1FinalD + {4'b0, ~Vs1HalfD | MicroOpIndexD[0]};
   flopenr #(5) Vs1IncrReg (clk, reset, IncrD, Vs1P1D, Vs1P1QD);
   // scalar or imm in the vs1/vs2 field (.vx, .vi, ...) stays the same for every micro-op
   mux2 #(5) Vs1Mux (Vs1D, Vs1P1QD, lmulCntrFirstCaptureD & Vs1EnD, Vs1FinalD);
 
-  assign Vs2P1D = Vs2FinalD + 5'b00001;
+  assign Vs2P1D = Vs2FinalD + {4'b0, ~Vs2HalfD | MicroOpIndexD[0]};
   flopenr #(5) Vs2IncrReg (clk, reset, IncrD, Vs2P1D, Vs2P1QD);
   mux2 #(5) Vs2Mux (Vs2D, Vs2P1QD, lmulCntrFirstCaptureD & Vs2EnD, Vs2FinalD);
 

@@ -89,6 +89,7 @@ module vcontroller import cvw::*;  #(parameter cvw_t P) (
   output logic                        DirectAccessD,              // a direct micro-op (e.g. vrgather/vcompress) asks for banks
   // vd elements the micro-op writes
   output logic [2:0]                  VdEEWD,                     // log2(EEW) of vd, 000 = 1b (mask)
+  output logic                        VdWideD,                    // vd is 2*SEW (widening)
   output logic                        VMaskedD,                   // v0 masks the vd write
   output logic [1:0]                  VWriteElementsD,            // 00 below vl, 01 element 0, 10 mask result, 11 whole register
   // commit of the oldest micro-op
@@ -113,21 +114,29 @@ module vcontroller import cvw::*;  #(parameter cvw_t P) (
   logic        DirectReadD;               // vector instr requiring direct bank access (e.g. vrgather/vcompress)
   logic        DirectStallD;              // direct access stall (wait for bank drain or direct micro-op end)
 
-  // Micro-ops from LMUL in vtype; fractional LMUL fits in one register
+  // Micro-ops: one per vd register, from LMUL in vtype; fractional LMUL fits in one register
+  // A widening vd (EEW = 2*SEW) has EMUL = 2*LMUL, so when VdWideD = 1, each VTYPED gets twice its number of micro-ops
+  logic        Vs1HalfD, Vs2HalfD;        // the source is SEW wide under a 2*SEW vd: next register every other micro-op
   always_comb
-    case (VTYPED[2:0])
-      3'b001:  MicroOpsD = 4'd2; // m2
-      3'b010:  MicroOpsD = 4'd4; // m4
-      3'b011:  MicroOpsD = 4'd8; // m8
-      default: MicroOpsD = 4'd1; // m1, mf2, mf4, mf8
+    case ({VdWideD, VTYPED[2:0]})
+      4'b0_001: MicroOpsD = 4'd2; // m2
+      4'b0_010: MicroOpsD = 4'd4; // m4
+      4'b0_011: MicroOpsD = 4'd8; // m8
+      4'b1_000: MicroOpsD = 4'd2; // m1 widening
+      4'b1_001: MicroOpsD = 4'd4; // m2 widening
+      4'b1_010: MicroOpsD = 4'd8; // m4 widening
+      default:  MicroOpsD = 4'd1; // m1, mf2, mf4, mf8 (mf2 widening fills one vd register)
     endcase
+
+  assign Vs1HalfD = VdWideD & (Vs1EEWD != VdEEWD);  // the second check is for the (.wv) forms
+  assign Vs2HalfD = VdWideD & (Vs2EEWD != VdEEWD);
 
 
   vdecoder #(P) vdecoder(.clk, .reset, .VectorStallD, .VectorFlushD,
                          .InstrD, .STATUS_FS, .STATUS_VS, .VTYPED, .Vs1D, .Vs2D, .VdD, .VMD,
                          .Funct6D, .Funct3D, .VWriteIntD, .VWriteFPD, .VRegWriteD,
                          .VEUTypeD, .VOpClassD, .VLSModeD, .VReductionD, .Vs1EnD, .Vs2EnD, .DirectReadD,
-                         .VdEEWD, .Vs2EEWD, .Vs1EEWD, .VMaskedD, .VWriteElementsD,
+                         .VdEEWD, .Vs2EEWD, .Vs1EEWD, .VdWideD, .VMaskedD, .VWriteElementsD,
                          .VALUSrcAD, .VALUSrcBD, .VALUResultSrcD, .VALUSelectD, .VSubD, .VRSubD, .VMaxD, .VUnsignedD, .VLaneSelectD,
                          .VShiftSelectD, .VMulSelectD, .VMulSignD,
                          .VFUnitD, .VFOpCtrlD, .VFToIntD, .VFOperandOrderD, .VFStaticRmD, .VFRmD,
@@ -144,7 +153,7 @@ module vcontroller import cvw::*;  #(parameter cvw_t P) (
                                .VectorD(DispatchVectorD), .Vs1D, .Vs2D, .VdD, .Vs1EnD, .Vs2EnD, .VEUTypeD, .VOpClassD, .VLSModeD,
                                .DirectReadD, .BanksDrainedD, .DirectAccessD, .DirectStallD,
                                .ControllerValidD, .ExecutionUnitReadyD,
-                               .MicroVectorD, .Vs1FinalD, .Vs2FinalD, .VdFinalD, .MicroOpsD,
+                               .MicroVectorD, .Vs1FinalD, .Vs2FinalD, .VdFinalD, .MicroOpsD, .Vs1HalfD, .Vs2HalfD,
                                .MicroOpNotLastD, .MicroOpIndexD, .VHazardD(~InstrOrderQueueEmptyD), .VHazardStallD, .EUBusyStallD);
 
   // The controller must track the program order of vector instruction because they may finish out-of-order.
