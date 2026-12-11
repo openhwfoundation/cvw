@@ -49,6 +49,8 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   // Execute state
   input logic [P.XLEN-1:0]          ForwardedSrcAE, ForwardedSrcBE,             // Integer/FP input for convert, move (from IEU)
   input logic [P.XLEN-1:0]          R1D, R2D,                                   // Scalar rs1/rs2 read in Decode
+  input logic [P.FLEN-1:0]          FRD1D,                                      // Scalar fs1 read in Decode (from FPU)
+  output logic                      VReadFPD,                                   // .vf instruction reads fs1 (to FPU)
   output logic                      VWriteIntE,                                 // vset writes vl to rd (to IEU)
   // Memory stage
   // TODO *** Cannot use decoded control from IEU because the there are overlapping vector instructions?
@@ -62,9 +64,11 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   // Writeback stage
   output logic [P.XLEN-1:0]         VIEUFPResultFinalW,                         // Int or FP result for X or F regs
   // CSR state
+  input logic [1:0]                 STATUS_FS,                                  // floating-point (FS) field in status register
   input logic [1:0]                 STATUS_VS,                                  // vector (VS) field in status register
   input logic [P.XLEN-1:0]          VTYPE_REGW,                                 // vtype
   input logic [P.XLEN-1:0]          VL_REGW,                                    // vl
+  input logic [2:0]                 FRM_REGW,                                   // rounding mode
   // CSR updates from vset
   output logic                      WriteVLVTYPEM,                              // vset writes vl and vtype
   output logic [P.XLEN-1:0]         NewVLM,
@@ -74,9 +78,7 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
 );
 
   // vector floating point datapath parameters FP extracted from P
-  /* verilator lint_off UNUSEDPARAM */ // FP is unused until the vector floating point unit is instantiated
   `include "vfpu-parameter-defs.vh"
-  /* verilator lint_on UNUSEDPARAM */
 
   logic [4:0] Vs1FinalD, Vs2FinalD;               // Vector Source 1 and 2
   logic [4:0] VdFinalD;                      // Vector Destination read (overwrite)
@@ -96,6 +98,15 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
   logic       VUnsignedD;
   logic [2:0] VLaneSelectD;                   // vlane result select
   logic [1:0] VShiftSelectD;                  // vlane shift: 00 sll, 10 srl, 11 sra
+  logic [2:0] VFUnitD, VFOpCtrlD;             // vflane unit and operation control *** wire to vfeu
+  logic       VFToIntD;                       // convert to integer
+  logic [1:0] VFOperandOrderD;                // vflane operand order
+  logic       VFStaticRmD;                    // VFRmD replaces frm (true for cvt)
+  logic [2:0] VFRmD;                          // rounding mode of vfcvt.rtz and vfncvt.rod
+  logic       VFMoveD, VFMergeD;              // vfmv/vfmerge, vfmerge
+  logic       VScalarMoveD;                   // element 0 only (vmv.s.x, vfmv.s.f, vmv.x.s, vfmv.f.s)
+  logic       VReductionD;                    // reduction
+  logic [2:0] Vs2EEWD, Vs1EEWD;               // log2(EEW) of vs2 and vs1, 000 = mask
   logic [1:0] VMulSelectD;                    // vmul result: 00 low, 01 high (vmulh*), 10 widening (vwmul*)
   logic [1:0] VMulSignD;                      // vmul signedness: {vs1 signed, vs2 signed}
   logic        VsetD;                         // vsetvli, vsetivli, or vsetvl
@@ -166,9 +177,11 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
 
 
   vcontroller #(P) vcontroller(.clk, .reset, .VectorStallD, .VectorFlushD, .StallW,
-                               .InstrD, .VectorD, .STATUS_VS, .VTYPED, .Vs1FinalD, .Vs2FinalD, .VdFinalD,
+                               .InstrD, .VectorD, .STATUS_FS, .STATUS_VS, .VTYPED, .Vs1FinalD, .Vs2FinalD, .VdFinalD,
                                .VMD, .Funct6D, .Funct3D, .VWriteIntD, .VWriteFPD, .VRegWriteD, .VALUSrcAD, .VALUSrcBD,
                                .VALUResultSrcD, .VALUSelectD, .VSubD, .VRSubD, .VMaxD, .VUnsignedD, .VLaneSelectD, .VShiftSelectD, .VMulSelectD, .VMulSignD,
+                               .VFUnitD, .VFOpCtrlD, .VFToIntD, .VFOperandOrderD, .VFStaticRmD, .VFRmD,
+                               .VFMoveD, .VFMergeD, .VScalarMoveD, .VReductionD, .Vs2EEWD, .Vs1EEWD,
                                .IllegalVPUInstrD, .VMemRWD, .VsetD, .VsetvlD, .VsetivliD, .VTYPEImmD,
                                .ControllerValidD, .ExecutionUnitReadyD,
                                .ExecutionUnitOrderD, .EnqueueD, .OrderD, .MicroOpIndexD, .BanksDrainedD, .DirectAccessD, .VdEEWD, .VdWideD, .VMaskedD, .VWriteElementsD,
@@ -247,23 +260,24 @@ module vpu import cvw::*;  #(parameter cvw_t P) (
     assign VIEURegWriteW[i+P.VPU_INT_EU] = '0;
   end
 
-  for(i = 0; i < P.VPU_FP_EU; i++) begin : vfpeu
-    // *** add FPU
-    //vfpeu #(P) vfpeu
-    assign ExecutionUnitReadyD[i+P.VPU_INT_EU+P.VPU_LSU_EU] = '1;
-    assign ExecutionUnitResultValidW[i+P.VPU_INT_EU+P.VPU_LSU_EU] = '0;
-
-    //assign VIEUResultToScalarW[i+P.VPU_INT_EU+P.VPU_LSU_EU] = '0;
-    //assign VIEUResultW[i+P.VPU_INT_EU+P.VPU_LSU_EU] = '0;
-    assign VIEURegWriteW[i+P.VPU_INT_EU+P.VPU_LSU_EU] = '0;
-    assign VIEUVRegWriteW[i+P.VPU_INT_EU+P.VPU_LSU_EU] = '0;
-    assign VIEUVdFinalW[i+P.VPU_INT_EU+P.VPU_LSU_EU] =  '0;
-    assign VIEUBeatValidW[i+P.VPU_INT_EU+P.VPU_LSU_EU] = '0;
-    assign VIEUBeatW[i+P.VPU_INT_EU+P.VPU_LSU_EU] = '0;
-    assign VIEUResultW[i+P.VPU_INT_EU+P.VPU_LSU_EU] = '0;
-    assign ExecutionUnitOrderW[i+P.VPU_INT_EU+P.VPU_LSU_EU] = '0;
-
+  for(i = 0; i < P.VPU_FP_EU; i++) begin : vfeu
+    localparam EU = i + P.VPU_INT_EU + P.VPU_LSU_EU;
+    vfeu #(P, FP) vfeu(.clk, .reset, .VectorStallE, .StallM, .StallW, .VectorFlushE, .VectorFlushM, .FlushW,
+                       .ControllerValidD(ControllerValidD[EU]), .ExecutionUnitReadyD(ExecutionUnitReadyD[EU]),
+                       .ExecutionUnitResultValidW(ExecutionUnitResultValidW[EU]),
+                       .ExecutionUnitOrderD(ExecutionUnitOrderD[EU]), .ExecutionUnitOrderW(ExecutionUnitOrderW[EU]),
+                       .VMD, .VALUSrcAD, .VFUnitD, .VFOpCtrlD, .VFToIntD, .VFOperandOrderD, .VFStaticRmD, .VFRmD,
+                       .VFMoveD, .VFMergeD, .VScalarMoveD, .VReductionD, .VdEEWD, .Vs2EEWD, .Vs1EEWD,
+                       .MicroOpD(MicroOpIndexD), .VLD, .FrmD(FRM_REGW), .VdFinalD, .VRegWriteD,
+                       .VRD1D, .VRD2D, .VRD3D, .v0D, .FRD1D,
+                       .VFEUResultW(VIEUResultW[EU]),
+                       .VFEUBeatValidW(VIEUBeatValidW[EU]), .VFEUBeatW(VIEUBeatW[EU]),
+                       .VFEUVRegWriteW(VIEUVRegWriteW[EU]), .VFEUVdFinalW(VIEUVdFinalW[EU]));
+    assign VIEURegWriteW[EU] = '0;  // *** don't write scalar reg yet so tied to 0
   end
+
+  // .vf reads fs1 in Decode; the FPU stalls it until an older write to fs1 reaches the register file
+  assign VReadFPD = (InstrD[6:0] == 7'b1010111) & (InstrD[14:12] == 3'b101);
 
 
 

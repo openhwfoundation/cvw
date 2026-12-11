@@ -3,10 +3,12 @@
 # vector-act
 # Build and run the riscv-arch-test (ACT4) vector tests on a vector configuration of Wally.
 # usage: vector-act [INSTRUCTION... [--update] | --all] [--config CONFIG] [--suite SUITE]
-#                   [--loadstore {move,vector}] [--all-cases] [--sim SIMULATOR] [--build-only | --run-only]
+#                   [--loadstore {move,vector}] [--all-cases] [--fflags {skip,check}] [--sim SIMULATOR]
+#                   [--build-only | --run-only]
 # The tests are the scalar self-checking base suite: every testcase runs at vl=1, LMUL=1, unmasked, and a scalar
 # routine checks the result.  With --loadstore move (the default until the vector load/store path works) the only
 # vector instructions besides the one under test are vset{i}vl{i}, vmv.v.x and vmv.x.s.
+# With --fflags skip (the default until the VPU sets fflags) the Vf tests do not check fflags.
 # With no instructions, vector-act runs the passing list tests/vector/act/<config>/passing-<suite>.txt and fails if
 # any of them fails.  The list holds only instructions meant to work, not ones that pass by coincidence: after
 # implementing an instruction, run vector-act <instruction> --update to add it.
@@ -16,7 +18,7 @@
 # example: vector-act --all                    # every test; report passing ones that are not in the list
 # example: vector-act vadd.vv --loadstore vector   # use vle64.v/vse64.v instead of vmv.v.x/vmv.x.s
 #
-# The ACT checkout (addins/riscv-arch-test, or $ACTDIR) must have the VECTOR_SUITE and VECTOR_LOADSTORE options
+# The ACT checkout (addins/riscv-arch-test, or $ACTDIR) must have the VECTOR_SUITE, VECTOR_LOADSTORE and VECTOR_FFLAGS options
 # (fork georgiatai/riscv-arch-test, branch vector-base).  The ACT test-generation configuration for each vector
 # configuration lives in tests/vector/act/<config>/, outside config/<config>/act so that make act and
 # regression-wally do not build vector tests.
@@ -47,6 +49,8 @@ def parse_args() -> argparse.Namespace:
                         help="move: operands by vmv.v.x and results by vmv.x.s (default); vector: vle/vse")
     parser.add_argument("--all-cases", action="store_true",
                         help="Keep the length suite testcases (masking, vl, LMUL); needs --loadstore vector")
+    parser.add_argument("--fflags", choices=["skip", "check"], default="skip",
+                        help="skip: Vf tests do not check fflags (default, the VPU does not set them yet); check: they do")
     parser.add_argument("--sim", "-s", default="verilator", help="Simulator (default: verilator)")
     stage = parser.add_mutually_exclusive_group()
     stage.add_argument("--build-only", action="store_true", help="Build the tests but do not run them")
@@ -63,14 +67,14 @@ def parse_args() -> argparse.Namespace:
 
 def build(args: argparse.Namespace, act_config: Path) -> None:
     makefile = (ACTDIR / "Makefile").read_text()
-    if "VECTOR_SUITE" not in makefile or "VECTOR_LOADSTORE" not in makefile:
-        sys.exit(f"Error: {ACTDIR} has no VECTOR_SUITE/VECTOR_LOADSTORE options.  Check out the fork branch:\n"
+    if any(option not in makefile for option in ("VECTOR_SUITE", "VECTOR_LOADSTORE", "VECTOR_FFLAGS")):
+        sys.exit(f"Error: {ACTDIR} has no VECTOR_SUITE/VECTOR_LOADSTORE/VECTOR_FFLAGS options.  Check out the fork branch:\n"
                  f"  cd {ACTDIR} && git remote rename origin upstream\n"
                  f"  git remote add origin https://github.com/georgiatai/riscv-arch-test.git\n"
                  f"  git fetch origin && git switch vector-base")
     command = ["make", "-C", str(ACTDIR), "VECTOR_CHECK=scalar",
                f"VECTOR_SUITE={'all' if args.all_cases else 'base'}", f"VECTOR_LOADSTORE={args.loadstore}",
-               f"EXTENSIONS={args.suite}", f"CONFIG_FILES={act_config}"]
+               f"VECTOR_FFLAGS={args.fflags}", f"EXTENSIONS={args.suite}", f"CONFIG_FILES={act_config}"]
     print(" ".join(command), flush=True)
     subprocess.run(command, check=True)
 
