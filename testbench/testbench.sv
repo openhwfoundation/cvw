@@ -410,15 +410,18 @@ module testbench;
     function automatic bit [31:0] IROMWord(int i);
       return IROMImage[i/(P.XLEN/32)][32*(i%(P.XLEN/32)) +: 32];
     endfunction
-    if (P.ZCA_SUPPORTED) begin : iromimage
+    if (P.ZCA_SUPPORTED | P.SUPERSCALAR_SUPPORTED) begin : iromimage
       // With compressed instructions, the IROM is two banks interleaved by word: bank 0 holds the even words and bank 1 the odd words
+      // With dual issue, each bank entry holds N = 2 words
+      localparam N = P.SUPERSCALAR_SUPPORTED ? 2 : 1;
       always @(posedge clk) begin
         if (LoadMem) begin
           $readmemh(memfilename, IROMImage);
-          for (int i = 0; i < ROMWORDS/2; i++) begin
-            dut.core.ifu.irom.irom.banks.bank0.ROM[i] = IROMWord(2*i);
-            dut.core.ifu.irom.irom.banks.bank1.ROM[i] = IROMWord(2*i+1);
-          end
+          for (int i = 0; i < ROMWORDS/(2*N); i++)
+            for (int j = 0; j < N; j++) begin
+              dut.core.ifu.irom.irom.banks.bank0.ROM[i][32*j +: 32] = IROMWord(2*N*i + j);
+              dut.core.ifu.irom.irom.banks.bank1.ROM[i][32*j +: 32] = IROMWord(2*N*i + N + j);
+            end
         end
       end
     end else begin : iromimage
@@ -568,8 +571,8 @@ module testbench;
   // Print key info  each cycle for debugging
   always @(posedge clk) begin
     #2;
-    $display("PCM: %x  InstrM: %x (%5s) WriteDataM: %x  IEUResultM: %x",
-         dut.core.PCM, dut.core.InstrM, InstrMName, dut.core.WriteDataM, dut.core.ieu.dp.IEUResultM);
+    $display("PCM: %x  InstrM: %x (%5s) WriteDataM: %x  Slot0IEUResultM: %x",
+         dut.core.PCM, dut.core.InstrM, InstrMName, dut.core.WriteDataM, dut.core.ieu.dp.Slot0IEUResultM);
   end
   */
 
@@ -599,12 +602,18 @@ module testbench;
   // Track names of instructions
   string InstrFName, InstrDName, InstrEName, InstrMName, InstrWName;
   logic [31:0] InstrW;
-  flopenr #(32)    InstrWReg(clk, reset, ~dut.core.ieu.dp.StallW,  InstrM, InstrW);
-  instrTrackerTB #(P.XLEN) it(clk, reset, dut.core.ieu.dp.FlushE,
+  flopenr #(32)    InstrWReg(clk, reset, ~dut.core.StallW,  InstrM, InstrW);
+  instrTrackerTB #(P.XLEN) it(clk, reset, dut.core.FlushE,
                 dut.core.ifu.InstrRawF[31:0],
                 dut.core.ifu.InstrD, dut.core.ifu.InstrE,
                 InstrM,  InstrW,
                 InstrFName, InstrDName, InstrEName, InstrMName, InstrWName);
+
+  if (P.SUPERSCALAR_SUPPORTED) begin : superscalarstats
+    `include "superscalarstats.svh"
+  end
+
+
 
   // watch for problems such as lockup, reading uninitialized memory, bad configs
 `ifdef MEMPIPE_PROBE
@@ -643,15 +652,22 @@ module testbench;
   // 3. or PC is stuck at 0
 
 
+  logic              StoreSWM, StoreSDM;   // a word / doubleword store is in Memory, from either slot
   logic [P.XLEN-1:0] PCM;
   // PCM is not valid for configurations without ZICSR or branch predictor
   flopenr #(P.XLEN) PCMReg(clk, reset, ~dut.core.StallM, dut.core.PCE, PCM);
   // tohost follows HTIF: a store whose bits 63:48 are device 1, command 1 is a console putchar
   // of bits 7:0, which configurations without a UART use for console output.  Any other store to
   // tohost reports the test result.  RV32 stores the upper word to tohost+4 before the lower word.
-  assign TohostStore   = (dut.core.lsu.IEUAdrM == tohost_addr & tohost_addr != 0) & (InstrMName == "SW" | InstrMName == "SD");
-  assign TohostHiStore = (dut.core.lsu.IEUAdrM == tohost_addr + 4 & tohost_addr != 0) & (InstrMName == "SW");
-  assign TohostWord    = (InstrMName == "SD") ? 64'(dut.core.WriteDataM) : {TohostHi, dut.core.WriteDataM[31:0]};
+  // A superscalar slot 1 store has no InstrMName to recognise it by, so its width comes from the
+  // control the LSU acts on.  Slot1MemM says the bundle's memory operation is slot 1's, and the LSU's
+  // address, data and funct3 are then all slot 1's.  Funct3 is unambiguous because the issue rules
+  // keep AMOs and store-conditional in slot 0.
+  assign StoreSWM = dut.core.Slot1MemM ? (dut.core.MemRWM[0] & (dut.core.MemFunct3M == 3'b010)) : (InstrMName == "SW");
+  assign StoreSDM = dut.core.Slot1MemM ? (dut.core.MemRWM[0] & (dut.core.MemFunct3M == 3'b011)) : (InstrMName == "SD");
+  assign TohostStore   = (dut.core.lsu.IEUAdrM == tohost_addr & tohost_addr != 0) & (StoreSWM | StoreSDM);
+  assign TohostHiStore = (dut.core.lsu.IEUAdrM == tohost_addr + 4 & tohost_addr != 0) & StoreSWM;
+  assign TohostWord    = StoreSDM ? 64'(dut.core.WriteDataM) : {TohostHi, dut.core.WriteDataM[31:0]};
   assign HtifPutchar   = TohostStore & (TohostWord[63:48] == 16'h0101);
   assign TohostWrite   = TohostStore & ~HtifPutchar;
   always @(posedge clk) begin
@@ -704,7 +720,9 @@ module testbench;
 
 // RVVI trace for functional coverage and lockstep
 `ifdef ENABLE_RVVI_TRACE
-  rvviTrace #(.XLEN(P.XLEN), .FLEN(P.FLEN)) rvvi();
+  // RETIRE=2: the superscalar core can retire two instructions in one cycle, and each needs its own
+  // RVVI record or the reference model falls a instruction behind and never catches up.
+  rvviTrace #(.XLEN(P.XLEN), .FLEN(P.FLEN), .RETIRE(2)) rvvi();
   wallyTracer #(P) wallyTracer(rvvi);
 `endif
 

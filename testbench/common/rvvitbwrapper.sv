@@ -69,16 +69,23 @@ module rvvitbwrapper import cvw::*; #(parameter cvw_t P,
   assign FlushE         = dut.core.FlushE;
   assign FlushM         = dut.core.FlushM;
   assign FlushW         = dut.core.FlushW;
-  assign InstrValidM    = dut.core.ieu.InstrValidM;
+  assign InstrValidM    = dut.core.InstrValidM;
   assign InstrRawD      = dut.core.ifu.InstrRawD;
   assign PCM            = dut.core.ifu.PCM;
   assign Mcycle         = dut.core.priv.priv.csr.counters.HPMCOUNTER_REGW[0];
   assign Minstret       = dut.core.priv.priv.csr.counters.HPMCOUNTER_REGW[2];
   assign TrapM          = dut.core.TrapM;
   assign PrivilegeModeW = dut.core.priv.priv.privmode.PrivilegeModeW;
-  assign GPRAddr        = dut.core.ieu.dp.regf.a3;
-  assign GPRWen         = dut.core.ieu.dp.regf.we3;
-  assign GPRValue       = dut.core.ieu.dp.regf.wd3;
+  // The register file sits under the IEU, whose name depends on the build (see core.sv).
+  if (P.SUPERSCALAR_SUPPORTED) begin : gprsuper
+    assign GPRAddr        = dut.core.ieusuper.ieu.dp.regf.a3;
+    assign GPRWen         = dut.core.ieusuper.ieu.dp.regf.we3;
+    assign GPRValue       = dut.core.ieusuper.ieu.dp.regf.wd3;
+  end else begin : gprscalar
+    assign GPRAddr        = dut.core.scalarieu.ieu.dp.regf.a3;
+    assign GPRWen         = dut.core.scalarieu.ieu.dp.regf.we3;
+    assign GPRValue       = dut.core.scalarieu.ieu.dp.regf.wd3;
+  end
   assign FPRAddr        = dut.core.fpu.fpu.fregfile.a4;
   assign FPRWen         = dut.core.fpu.fpu.fregfile.we4;
   assign FPRValue       = dut.core.fpu.fpu.fregfile.wd4;
