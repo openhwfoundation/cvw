@@ -68,19 +68,7 @@ module btb import cvw::*; #(parameter cvw_t P,
                            MatchM ? {IClassM, IEUAdrM} :
                            {IClassW, IEUAdrW};
 
-  if (P.SUPERSCALAR_SUPPORTED) begin : validbits
-    // Valid bit per entry, cleared on reset
-    logic [2**Depth-1:0] BTBValid, BTBValidNext;
-    logic [Depth-1:0]    ValidAdrF;
-    logic                TableValidF;
-    flopen #(Depth) ValidAdrReg(clk, ~StallF | reset, PCNextFIndex, ValidAdrF);
-    assign TableValidF = BTBValid[ValidAdrF];
-    assign BTBValidNext = BTBValid | ((~StallW & ~FlushW & BTBWrongM) ? ({{(2**Depth-1){1'b0}}, 1'b1} << PCMIndex) : '0);
-    flopr #(2**Depth) BTBValidReg(clk, reset, BTBValidNext, BTBValid);
-    assign {BTBIClassF, BPBTAF} = MatchX ? ForwardBTBPredF : (TableValidF ? {TableBTBPredF} : '0);
-  end else begin : novalidbits
-    assign {BTBIClassF, BPBTAF} = MatchX ? ForwardBTBPredF : {TableBTBPredF};
-  end
+  assign {BTBIClassF, BPBTAF} = MatchX ? ForwardBTBPredF : {TableBTBPredF};
 
   // An optimization may be using a PC relative address.
   ram2p1r1wbe #(.USE_SRAM(P.USE_SRAM), .DEPTH(2**Depth), .WIDTH(P.XLEN+4)) memory(

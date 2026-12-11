@@ -305,8 +305,10 @@ module issue import cvw::*;  #(parameter cvw_t P) (
 
   // Which operations the late ALU implements (lateok.sv).  A dependent bitmanip slot 1 simply does not
   // pair.  An encoding admitted that turns out illegal is still caught by c1 and replayed, as for any
-  // slot 1.  Slot 0 is checked separately, in Decode (ieu.sv).  A compressed jump is kept out the same
+  // slot 1.  Slot 0 is checked twice: here in Fetch (lateok0, for the pairing decision) and again in
+  // Decode on the decompressed instruction (ieusuperscalar.sv, for the execution decision).  A compressed jump is kept out the same
   // way as a compressed branch: instrfields recognizes it, but it is not an ALU operation.
+  // Checks whether slot 1 (raw fetch bits) is an operation the late ALU can run.  LateOK1F says a dependent slot 1 may still pair.
   lateok #(P) lateok1(.Instr(Slot1InstrF), .MemRW(Slot1MemRWF), .IsBranch(Slot1IsBranchF | Slot1IsJalF), .Recognized(Slot1RecognizedF), .LateOK(Slot1LateOKF));
 
   // Both slots may write the same register.  Slot 1 is the later instruction, so its value must win
@@ -460,6 +462,7 @@ module issue import cvw::*;  #(parameter cvw_t P) (
     endcase
   end
   lateok #(P) lateok0(.Instr(Slot0InstrF), .MemRW(Slot0MemRWF), .IsBranch(Slot0IsBranchF | Slot0IsJalF), .Recognized(Slot0RecognizedF), .LateOK(Slot0LateOKF));
+  // These check whether a Fetch-stage instruction depends on the slow result in the bundle ahead.
   assign Slot0LoadUseF  = (LoadRdD != 5'b0) & ((Slot0Rs1F == LoadRdD) | Slot0UsesRs2F & (Slot0Rs2F == LoadRdD));
   assign Slot1LoadUseF  = (LoadRdD != 5'b0) & ((Slot1Rs1F == LoadRdD) | Slot1UsesRs2F & (Slot1Rs2F == LoadRdD));
   assign Slot0GoesLateF = P.LATE_ALU_SUPPORTED & Slot0LoadUseF & (Slot0IsBranchF | Slot0LateOKF);
@@ -467,7 +470,16 @@ module issue import cvw::*;  #(parameter cvw_t P) (
                           ~(Slot1LoadUseF & ~LateOK1F);
 
   // With SUPERSCALAR_SUPPORTED = 0 slot 1 never issues, and every slot 1 path below is constant.
-  assign Slot1IssueF = P.SUPERSCALAR_SUPPORTED & Instr1ValidF & BothRecognizedF & Slot0CanPairF & Slot1CanPairF &
+  // Slot 1 issues with slot 0 only if all of these hold:
+  //   Instr1ValidF:    slot 1 holds a complete instruction in this fetch
+  //   BothRecognizedF: instrfields recognizes both slots
+  //   Slot0CanPairF:   slot 0 may pair (not jal/jalr, SYSTEM, fence.i, or a predicted-taken branch)
+  //   Slot1CanPairF:   slot 1's type may pair
+  //   DependencyOKF:   slot 1 does not read slot 0's result, or the late ALU/fusion covers it
+  //   OneMemOpF:       at most one memory op in the bundle (one LSU)
+  //   OneMduOpF:       at most one multiply/divide in the bundle (one MDU)
+  //   LateFirstOKF:    a late slot 0 does not conflict with slot 1 (load-use, or branch before a memory op)
+  assign Slot1IssueF =P.SUPERSCALAR_SUPPORTED & Instr1ValidF & BothRecognizedF & Slot0CanPairF & Slot1CanPairF &
                    DependencyOKF & OneMemOpF & OneMduOpF & LateFirstOKF;
 
 endmodule

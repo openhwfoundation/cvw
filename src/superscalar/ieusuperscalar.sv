@@ -245,7 +245,12 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
   // direction now; the Memory stage checks it and corrects both if needed.
   assign Slot0PCSrcE = LateBrE ? (Slot0JumpE | Slot0BranchE & PredTakenE) : Slot0PCSrcRawE;
 
-  // Forwarding.  Each slot's operand may come from either slot's result in Memory or Writeback.  The select
+  // Forwarding.  The superscalar IEU has two slots, and each slot's operand forwarding has to check the other
+  // slot's pipeline registers too.  Each slot's controller only sees its own destination registers (RdM, RdW),
+  // so it can't make that cross-slot decision.  That is why this module needs each slot's Rs1E from the
+  // controller (the Rs1E ports above) rather than only the forwarding selects.
+  //
+  // Each slot's operand may come from either slot's result in Memory or Writeback.  The select
   // is relative to the slot, and datapath.sv wires each slot's mux5 inputs to match:
   //   000 no forward, 001 own Writeback, 010 own Memory, 011 other Writeback, 100 other Memory.
   // Memory is tested before Writeback because it is the newer bundle.  Within a stage the two slots are in
