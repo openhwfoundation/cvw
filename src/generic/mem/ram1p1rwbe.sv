@@ -82,7 +82,7 @@ module ram1p1rwbe import cvw::*; #(parameter USE_SRAM = 0, DEPTH = 64, WIDTH = 4
             $readmemh({"$WALLY/fpga/src/data.mem"}, RAM, 0);  // load boot RAM for FPGA
           `endif
         end else begin // put something in the RAM so it is not optimized away
-          RAM[0] = 'h00002197;
+          RAM[0] = WIDTH'(32'h00002197);
         end
       end
 

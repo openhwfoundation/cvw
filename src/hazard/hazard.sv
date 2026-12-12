@@ -20,6 +20,7 @@ module hazard (
   input  logic BPWrongE, CSRWriteFenceM, RetM, TrapM,
   input  logic StructuralStallD,
   input  logic LSUStallM, IFUStallF,
+  input  logic BPBorrowStallF,          // branch predictor borrows a Fetch cycle to update a single-ported table
   input  logic FPUStallD, ExternalStall,
   input  logic DivBusyE, FDivBusyE,
   input  logic  WaitM,                 // wfi in M is waiting for an interrupt
@@ -65,6 +66,8 @@ module hazard (
   //    The IFU stalls the entire pipeline rather than just Fetch to avoid complications with instructions later in the pipeline causing Exceptions
   //    A trap could be asserted at the start of an IFU/LSU stall, and should flush the memory operation
   //  A waiting wfi in M (WaitM) stalls the entire pipeline in the same way, so the instruction in W keeps forwarding
+  //  A branch predictor with single-ported tables borrows a Fetch cycle to drain its update buffer.
+  //    Like the IFU, it stalls the entire pipeline rather than just Fetch.  It is skipped when Fetch is redirected.
   assign StallFCause = 1'b0;
   assign StallDCause = (StructuralStallD | FPUStallD) & ~FlushDCause;
   assign StallECause = (DivBusyE | FDivBusyE) & ~FlushECause; // exclusion-tag: hzu-stalle-cause
@@ -72,7 +75,7 @@ module hazard (
   // Need to gate IFUStallF when the equivalent FlushFCause = FlushDCause = 1.
   // assign StallWCause = ((IFUStallF & ~FlushDCause) | LSUStallM) & ~FlushWCause;
   // Because FlushWCause is a strict subset of FlushDCause, FlushWCause is factored out.
-  assign StallWCause = (IFUStallF & ~FlushDCause) | ((LSUStallM | WaitM) & ~FlushWCause) | ExternalStall;
+  assign StallWCause = ((IFUStallF | BPBorrowStallF) & ~FlushDCause) | ((LSUStallM | WaitM) & ~FlushWCause) | ExternalStall;
 
   // Stall each stage for cause or if the next stage is stalled
   // coverage off: StallFCause is always 0

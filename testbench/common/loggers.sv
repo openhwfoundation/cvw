@@ -36,7 +36,7 @@ module loggers import cvw::*; #(parameter cvw_t P,
   // performance counter logging
   logic        BeginSample;
   logic StartSample, EndSample;
-  if((PrintHPMCounters | BPRED_LOGGER) & P.ZICNTR_SUPPORTED) begin : HPMCSample
+  if(((PrintHPMCounters | BPRED_LOGGER) != 0) & P.ZICNTR_SUPPORTED) begin : HPMCSample
     integer           HPMCindex;
     logic             StartSampleFirst;
     logic             StartSampleDelayed, BeginDelayed;
@@ -290,3 +290,70 @@ module loggers import cvw::*; #(parameter cvw_t P,
   end
 
 endmodule
+
+// Statistics for each single-ported branch predictor update buffer (bpholdbuf), collected between the
+// loggers' StartSample and EndSample (only driven when PrintHPMCounters=1): a histogram of occupancy per
+// cycle, SRAM write (drain), borrow, enqueue, coalesce, and lost update counts, and a time series of the
+// average and peak occupancy in windows of WINDOW cycles.  Bound into every bpholdbuf instance; a banked
+// table's buffers are named by bank (PHT0, PHT1, ...).
+module bpholdbufstats #(parameter ENTRIES = 2, parameter WIDTH = 2, parameter WINDOW = 1024) (
+  input logic               clk, reset,
+  input logic [ENTRIES-1:0] Valid,
+  input logic               Drain, BPBorrowF, EnqM, Coalesce, FullPop, StallF, StallW
+);
+  string Path;
+  longint Hist[ENTRIES:0];
+  longint Cycles, StallFCycles, Drains, RunDrains, BorrowCycles, BorrowStallCycles, Enqs, Coalesces, Lost, WinSum;
+  int     Occ, WinMax, WinCycles, file;
+  logic   Sampling;
+  string  Name, LogFile;
+
+  assign Occ = $countones(Valid);
+  initial begin
+    Sampling = 0;
+    Name = (WIDTH == 2) ? "PHT" : "BTB";
+    Path = $sformatf("%m");
+    for (int i = 0; i + 5 < Path.len(); i++)
+      if (Path.substr(i, i+4) == "bank[") Name = {Name, Path.substr(i+5, i+5)};
+  end
+
+  always @(negedge clk) begin
+    if (testbench.loggers.StartSample === 1'b1) begin
+      Sampling = 1;
+      for (int i = 0; i <= ENTRIES; i++) Hist[i] = 0;
+      Cycles = 0; StallFCycles = 0; Drains = 0; RunDrains = 0; BorrowCycles = 0; BorrowStallCycles = 0;
+      Enqs = 0; Coalesces = 0; Lost = 0; WinSum = 0; WinMax = 0; WinCycles = 0;
+      LogFile = {testbench.sim_log_prefix, "bpholdbuf_", Name, ".log"};
+      file = $fopen(LogFile, "w");
+      $fwrite(file, "# %s bpholdbuf (%0d entries) occupancy per %0d-cycle window: start_cycle avg max\n", Name, ENTRIES, WINDOW);
+    end else if (Sampling & ~reset) begin
+      Hist[Occ]++;
+      Cycles++;
+      if (StallF)                       StallFCycles++;
+      if (Drain)                        Drains++;
+      if (Drain & ~StallF)              RunDrains++;
+      if (BPBorrowF)                    BorrowCycles++;
+      if (BPBorrowF & StallW)           BorrowStallCycles++;
+      if (EnqM)                         Enqs++;
+      if (EnqM & Coalesce)              Coalesces++;
+      if (EnqM & ~Coalesce & FullPop)   Lost++;
+      WinSum += longint'(Occ); WinCycles++; if (Occ > WinMax) WinMax = Occ;
+      if (WinCycles == WINDOW) begin
+        $fwrite(file, "%0d %0.3f %0d\n", Cycles - WINDOW, real'(WinSum) / WINDOW, WinMax);
+        WinSum = 0; WinMax = 0; WinCycles = 0;
+      end
+      if (testbench.loggers.EndSample === 1'b1) begin
+        Sampling = 0;
+        $fclose(file);
+        $display("%s bpholdbuf (%0d entries): %0d cycles, %0d StallF cycles, %0d SRAM writes (drains, %0d without StallF), %0d enqueues, %0d coalesced, %0d lost",
+                 Name, ENTRIES, Cycles, StallFCycles, Drains, RunDrains, Enqs, Coalesces, Lost);
+        $display("%s bpholdbuf: %0d cycles with BPBorrowF asserted, %0d of them with Writeback stalled", Name, BorrowCycles, BorrowStallCycles);
+        for (int i = 0; i <= ENTRIES; i++)
+          if (Hist[i] != 0) $display("%s bpholdbuf occupancy %2d: %9d cycles (%5.2f%%)", Name, i, Hist[i], 100.0 * real'(Hist[i]) / real'(Cycles));
+      end
+    end
+  end
+endmodule
+
+bind bpholdbuf bpholdbufstats #(.ENTRIES(ENTRIES), .WIDTH(WIDTH)) stats(.clk, .reset, .Valid, .Drain, .BPBorrowF,
+  .EnqM, .Coalesce, .FullPop, .StallF, .StallW);

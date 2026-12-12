@@ -216,7 +216,10 @@ typedef struct packed {
   int           BTB_SIZE;
   int           RAS_SIZE;
   logic         INSTR_CLASS_PRED; // is class predictor enabled
-  logic         ONE_PORT_BP_SRAM;
+  logic         ONE_PORT_BP_SRAM;  // branch predictor tables use single-ported SRAMs
+  int           BP_HOLDBUF_ENTRIES; // update buffer entries (>= 1) for single-ported branch predictor tables
+  int           BP_PHT_BANKS;      // single-ported PHT banks (power of 2); each bank has its own update buffer
+  int           BP_BTB_BANKS;      // single-ported BTB banks (power of 2); each bank has its own update buffer
 
   // FPU division architecture
   int           RADIX;

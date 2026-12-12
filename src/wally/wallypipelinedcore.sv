@@ -112,6 +112,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
 
   // IMem stalls
   logic                          IFUStallF;
+  logic                          BPBorrowStallF;
   logic                          LSUStallM;
 
   // cpu lsu interface
@@ -168,7 +169,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
     .BranchD, .BranchE, .JumpD, .JumpE, .ICacheStallF,
     // Fetch
     .HRDATA, .PCSpillF, .IFUHADDR,
-    .IFUStallF, .IFUHBURST, .IFUHTRANS, .IFUHSIZE, .IFUHREADY, .IFUHWRITE,
+    .IFUStallF, .BPBorrowStallF, .IFUHBURST, .IFUHTRANS, .IFUHSIZE, .IFUHREADY, .IFUHWRITE,
     .ICacheAccess, .ICacheMiss,
     // Execute
     .PCLinkE, .PCSrcE, .IEUAdrE, .IEUAdrM, .PCE, .BPWrongE, .BPWrongM,
@@ -267,7 +268,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   hazard hzu(
     .BPWrongE, .CSRWriteFenceM, .RetM, .TrapM,
     .StructuralStallD,
-    .LSUStallM, .IFUStallF,
+    .LSUStallM, .IFUStallF, .BPBorrowStallF,
     .FPUStallD, .ExternalStall,
     .DivBusyE, .FDivBusyE,
     .WaitM,

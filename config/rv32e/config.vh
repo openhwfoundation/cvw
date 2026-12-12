@@ -216,6 +216,9 @@ localparam BTB_SIZE = 32'd10;
 localparam RAS_SIZE = 32'd16;
 localparam INSTR_CLASS_PRED = 0;
 localparam ONE_PORT_BP_SRAM = 1;
+localparam BP_HOLDBUF_ENTRIES = 32'd2;
+localparam BP_PHT_BANKS = 32'd1;
+localparam BP_BTB_BANKS = 32'd1;
 
 // FPU division architecture
 localparam RADIX = 32'd4;

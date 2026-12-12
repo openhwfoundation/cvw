@@ -50,7 +50,8 @@ module bpred import cvw::*; #(parameter cvw_t P) (
   output logic              BPDirWrongM,               // Prediction direction is wrong
   output logic              BTAWrongM,                 // Prediction target wrong
   output logic              RASPredPCWrongM,           // RAS prediction is wrong
-  output logic              IClassWrongM               // Class prediction is wrong
+  output logic              IClassWrongM,              // Class prediction is wrong
+  output logic              BPBorrowStallF             // Borrow a cycle to update a single-ported table
 );
 
 
@@ -75,6 +76,7 @@ module bpred import cvw::*; #(parameter cvw_t P) (
   logic                    BPReturnWrongD;
   logic                    BPBTAWrongM;
   logic                    PCSrcM;
+  logic                    DirBorrowF, BTBBorrowF;
 
   // Part 1 branch direction prediction
   if (P.BPRED_TYPE == BP_TWOBIT) begin : Predictor
@@ -82,44 +84,52 @@ module bpred import cvw::*; #(parameter cvw_t P) (
       .FlushD, .FlushE, .FlushM, .FlushW,
       .PCNextF, .PCM, .BPDirF, .BPDirWrongE,
       .BranchE, .BranchM, .PCSrcE);
+    assign DirBorrowF = 1'b0;
 
   end else if (P.BPRED_TYPE == BP_GSHARE) begin : Predictor
     gshare #(P, P.XLEN, P.BPRED_SIZE) DirPredictor(.clk, .reset, .StallF, .StallD, .StallE, .StallM, .StallW, .FlushD, .FlushE, .FlushM, .FlushW,
       .PCNextF, .PCF, .PCD, .PCE, .PCM, .BPDirF, .BPDirWrongE,
       .BPBranchF, .BranchD, .BranchE, .BranchM, .BranchW,
-      .PCSrcE);
+      .PCSrcE, .BPBorrowF(DirBorrowF));
 
   end else if (P.BPRED_TYPE == BP_GLOBAL) begin : Predictor
     gshare #(P, P.XLEN, P.BPRED_SIZE, 0) DirPredictor(.clk, .reset, .StallF, .StallD, .StallE, .StallM, .StallW, .FlushD, .FlushE, .FlushM, .FlushW,
       .PCNextF, .PCF, .PCD, .PCE, .PCM, .BPDirF, .BPDirWrongE,
       .BPBranchF, .BranchD, .BranchE, .BranchM, .BranchW,
-      .PCSrcE);
+      .PCSrcE, .BPBorrowF(DirBorrowF));
 
   end else if (P.BPRED_TYPE == BP_GSHARE_BASIC) begin : Predictor
     gsharebasic #(P, P.XLEN, P.BPRED_SIZE) DirPredictor(.clk, .reset, .StallF, .StallD, .StallE, .StallM, .StallW, .FlushD, .FlushE, .FlushM, .FlushW,
       .PCNextF, .PCM, .BPDirF, .BPDirWrongE,
       .BranchE, .BranchM, .PCSrcE);
+    assign DirBorrowF = 1'b0;
 
   end else if (P.BPRED_TYPE == BP_GLOBAL_BASIC) begin : Predictor
     gsharebasic #(P, P.XLEN, P.BPRED_SIZE, 0) DirPredictor(.clk, .reset, .StallF, .StallD, .StallE, .StallM, .StallW, .FlushD, .FlushE, .FlushM, .FlushW,
       .PCNextF, .PCM, .BPDirF, .BPDirWrongE,
       .BranchE, .BranchM, .PCSrcE);
+    assign DirBorrowF = 1'b0;
 
   end else if (P.BPRED_TYPE == BP_LOCAL_BASIC) begin : Predictor
     localbpbasic #(P, P.XLEN, P.BPRED_NUM_LHR, P.BPRED_SIZE) DirPredictor(.clk, .reset,
       .StallF, .StallD, .StallE, .StallM, .StallW, .FlushD, .FlushE, .FlushM, .FlushW,
       .PCNextF, .PCM, .BPDirF, .BPDirWrongE,
       .BranchE, .BranchM, .PCSrcE);
+    assign DirBorrowF = 1'b0;
   end else if (P.BPRED_TYPE == BP_LOCAL_AHEAD) begin : Predictor
     localaheadbp #(P, P.XLEN, P.BPRED_NUM_LHR, P.BPRED_SIZE) DirPredictor(.clk, .reset,
       .StallF, .StallD, .StallE, .StallM, .StallW, .FlushD, .FlushE, .FlushM, .FlushW,
       .PCNextF, .PCM, .BPDirD(BPDirF), .BPDirWrongE,
       .BranchE, .BranchM, .PCSrcE);
+    assign DirBorrowF = 1'b0;
   end else if (P.BPRED_TYPE == BP_LOCAL_REPAIR) begin : Predictor
     localrepairbp #(P, P.XLEN, P.BPRED_NUM_LHR, P.BPRED_SIZE) DirPredictor(.clk, .reset,
       .StallF, .StallD, .StallE, .StallM, .StallW, .FlushD, .FlushE, .FlushM, .FlushW,
       .PCNextF, .PCE, .PCM, .BPDirD(BPDirF), .BPDirWrongE,
       .BranchD, .BranchE, .BranchM, .PCSrcE);
+    assign DirBorrowF = 1'b0;
+  end else begin : Predictor
+    assign DirBorrowF = 1'b0;
   end
 
   flopenrc #(1) PCSrcMReg(clk, reset, FlushM, ~StallM, PCSrcE, PCSrcM);
@@ -138,7 +148,10 @@ module bpred import cvw::*; #(parameter cvw_t P) (
       .IClassD({CallD, ReturnD, JumpD, BranchD}),
       .IClassE({CallE, ReturnE, JumpE, BranchE}),
       .IClassM({CallM, ReturnM, JumpM, BranchM}),
-      .IClassW({CallW, ReturnW, JumpW, BranchW}));
+      .IClassW({CallW, ReturnW, JumpW, BranchW}),
+      .BPBorrowF(BTBBorrowF));
+
+  assign BPBorrowStallF = BTBBorrowF | DirBorrowF;
 
   icpred #(P, P.INSTR_CLASS_PRED) icpred(.clk, .reset, .StallD, .StallE, .StallM, .StallW, .FlushD, .FlushE, .FlushM,
     .PostSpillInstrRawF, .InstrD, .BranchD, .BranchE, .JumpD, .JumpE, .BranchM, .BranchW, .JumpM, .JumpW,

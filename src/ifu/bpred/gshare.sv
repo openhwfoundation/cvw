@@ -27,7 +27,8 @@ module gshare import cvw::*; #(parameter cvw_t P,
   output logic            BPDirWrongE,
   // update
   input  logic [XLEN-1:0] PCNextF, PCF, PCD, PCE, PCM,
-  input  logic            BPBranchF, BranchD, BranchE, BranchM, BranchW, PCSrcE
+  input  logic            BPBranchF, BranchD, BranchE, BranchM, BranchW, PCSrcE,
+  output logic            BPBorrowF   // borrow a cycle to update the single-ported PHT
 );
 
   logic                   MatchD, MatchE, MatchM, MatchW;
@@ -42,6 +43,7 @@ module gshare import cvw::*; #(parameter cvw_t P,
   logic [k-1:0]           GHRNextM, GHRNextF;
   logic                   PCSrcM;
   logic                   WriteGshareM;
+  logic                   NewBPDirSameE, NewBPDirSameM;
 
   if (TYPE == 1) begin // gshare: index is global history XOR PC
     assign IndexNextF = GHRNextF ^ {PCNextF[k+1] ^ PCNextF[1], PCNextF[k:2]};
@@ -74,25 +76,53 @@ module gshare import cvw::*; #(parameter cvw_t P,
 
   assign WriteGshareM = BranchM & ~NewBPDirSameM;
 
-  if (P.ONE_PORT_BP_SRAM) begin
-    logic WriteGshareW;
-    logic [k-1:0] RAMIndex;
-    logic [1:0]   PHTBPRawDirF;
+  // The single-ported PHT is read every Fetch cycle.  Updates wait in bpholdbuf until the port is free.
+  // With BP_PHT_BANKS > 1, the low index bits select a bank, so a bank drains its buffer whenever
+  // Fetch is stalled or reads another bank.  Sequential fetch alternates banks through PC[2].
+  if (P.ONE_PORT_BP_SRAM) begin : onePort
+    localparam BANKS = P.BP_PHT_BANKS;
+    localparam BB    = $clog2(BANKS);
+    localparam BK    = k - BB;
+    logic [BANKS-1:0] BankBorrowF, BankSelF;
+    logic [1:0]       BankRdF[BANKS-1:0];
+    logic [1:0]       BankRdSelF[BANKS-1:0];
 
-    mux2 #(k) adrmux(IndexNextF, IndexM, WriteGshareM, RAMIndex);
-    flopenrc #(1) gsharewrongwreg(clk, reset, FlushW, ~StallW, WriteGshareM, WriteGshareW);
-    assign PHTBPDirF = WriteGshareW ? {1'b0, GHRF[0]} : PHTBPRawDirF; // *** not sure what the best prediction is when we don't predict
+    for (genvar b = 0; b < BANKS; b++) begin : bank
+      logic          RAMce, RAMwe, ReadF, WriteBankM, RdBankNextF, WrBankM;
+      logic [BK-1:0] RAMAdr, RdIdxNextF, RdIdxF, WrIdxM;
+      logic [1:0]    RAMDin, RAMDout;
 
-    ram1p1rwbe #(.USE_SRAM(P.USE_SRAM), .DEPTH(2**k), .WIDTH(2)) PHT(
-      .clk(clk),
-      .ce(~StallF | (~StallW & ~FlushW)),
-      .addr(RAMIndex),
-      .dout(PHTBPRawDirF),
-      .din(NewBPDirM),
-      .we(WriteGshareW),
-      .bwe(1'b1));
+      if (BANKS == 1) begin : sel
+        assign RdBankNextF = 1'b1;
+        assign BankSelF[b] = 1'b1;
+        assign WrBankM     = 1'b1;
+      end else begin : sel
+        assign RdBankNextF = IndexNextF[BB-1:0] == BB'(b);
+        assign BankSelF[b] = IndexF[BB-1:0] == BB'(b);
+        assign WrBankM     = IndexM[BB-1:0] == BB'(b);
+      end
+      assign RdIdxNextF = IndexNextF[k-1:BB];
+      assign RdIdxF     = IndexF[k-1:BB];
+      assign WrIdxM     = IndexM[k-1:BB];
+      assign ReadF      = ~StallF & RdBankNextF;
+      assign WriteBankM = WriteGshareM & WrBankM;
 
-  end else begin
+      bpholdbuf #(.DEPTH(2**BK), .WIDTH(2), .ENTRIES(P.BP_HOLDBUF_ENTRIES)) holdbuf(.clk, .reset,
+        .StallF, .StallW, .FlushW, .ReadF, .RdIdxNextF, .RdIdxF, .TableRdF(BankRdF[b]),
+        .WriteM(WriteBankM), .WrIdxM, .WrDataM(NewBPDirM), .BPBorrowF(BankBorrowF[b]),
+        .RAMce, .RAMwe, .RAMAdr, .RAMDin, .RAMDout);
+
+      ram1p1rwbe #(.USE_SRAM(P.USE_SRAM), .DEPTH(2**BK), .WIDTH(2)) PHT(
+        .clk, .ce(RAMce), .addr(RAMAdr), .dout(RAMDout), .din(RAMDin), .we(RAMwe), .bwe(1'b1));
+
+      assign BankRdSelF[b] = BankRdF[b] & {2{BankSelF[b]}};
+    end
+
+    or_rows #(BANKS, 2) BankOr(.a(BankRdSelF), .y(PHTBPDirF));
+    assign BPBorrowF = |BankBorrowF;
+
+  end else begin : twoPort
+    assign BPBorrowF = 1'b0;
     ram2p1r1wbe #(.USE_SRAM(P.USE_SRAM), .DEPTH(2**k), .WIDTH(2)) PHT(.clk(clk),
       .ce1(~StallF), .ce2(~StallW & ~FlushW),
       .ra1(IndexNextF),
@@ -110,10 +140,8 @@ module gshare import cvw::*; #(parameter cvw_t P,
   flopenrc #(2) NewPredictionRegM(clk, reset, FlushM, ~StallM, NewBPDirE, NewBPDirM);
   flopenrc #(2) NewPredictionRegW(clk, reset, FlushW, ~StallW, NewBPDirM, NewBPDirW);
 
-  logic NewBPDirSameE, NewBPDirSameM;
   assign NewBPDirSameE = BPDirE == NewBPDirE;
   flopenrc #(1) NewPredSameRegM(clk, reset, FlushM, ~StallM, NewBPDirSameE, NewBPDirSameM);
-
 
   assign BPDirWrongE = PCSrcE != BPDirE[1] & BranchE;
 

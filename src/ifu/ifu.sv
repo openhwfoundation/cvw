@@ -19,6 +19,7 @@ module ifu import cvw::*; #(parameter cvw_t P) (
   input  logic                     StallF, StallD, StallE, StallM, StallW,
   input  logic                     FlushD, FlushE, FlushM, FlushW,
   output logic                     IFUStallF,                                // IFU stalls pipeline during a multicycle operation
+  output logic                     BPBorrowStallF,                           // Branch predictor borrows a cycle to update a single-ported table
   // Command from CPU
   input  logic                     InvalidateICacheM,                        // Clears all instruction cache valid bits
   input  logic                     CSRWriteFenceM,                           // CSR write or fence instruction, PCNextF = the next valid PC (typically PCE)
@@ -381,9 +382,10 @@ module ifu import cvw::*; #(parameter cvw_t P) (
                 .BranchD, .BranchE, .JumpD, .JumpE,
                 .InstrD, .PCNextF, .PCPlus2or4F, .PC1NextF, .PCE, .PCM, .PCSrcE, .IEUAdrE, .IEUAdrM, .PCF, .NextValidPCE,
                 .PCD, .PCLinkE, .IClassM, .BPWrongE, .PostSpillInstrRawF, .BPWrongM,
-                .BPDirWrongM, .BTAWrongM, .RASPredPCWrongM, .IClassWrongM);
+                .BPDirWrongM, .BTAWrongM, .RASPredPCWrongM, .IClassWrongM, .BPBorrowStallF);
 
   end else begin : bpred
+    assign BPBorrowStallF = 1'b0;
     mux2 #(P.XLEN) pcmux1(.d0(PCPlus2or4F), .d1(IEUAdrE), .s(PCSrcE), .y(PC1NextF));
     logic BranchM, JumpM, BranchW, JumpW;
     logic CallD, CallE, CallM, CallW;
