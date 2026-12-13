@@ -58,7 +58,7 @@ module csrzkr import cvw::*; #(parameter cvw_t P) (
 
   // One-word slot: filled by the source, emptied by a completed read (wipe-on-read)
   assign ConsumeM = LegalM & InstrValidNotFlushedM;                 // a legal read completes this cycle, so take the word.
-  assign ESReady  = ~Full;                                          // slot is empty, or emptied this cycle
+  assign ESReady  = ~Full;                                          // slot is empty; registered, so no combinational path out of the core
 
   always_ff @(posedge clk)
     if (reset)                  begin Full <= 1'b0; Bits <= '0;     end
