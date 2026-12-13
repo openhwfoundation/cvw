@@ -40,7 +40,7 @@ module csrzkr import cvw::*; #(parameter cvw_t P) (
   input  logic              ESBist, ESDead,         // source self-testing / broken
   output logic              ESReady,                // slot can take a word
   output logic [P.XLEN-1:0] CSRZkrReadValM,         // seed value; 0 for other CSRs
-  output logic              IllegalCSRZkrAccessM     // 1 = not seed, or not allowed
+  output logic              IllegalCSRZkrAccessM    // 1 = not seed, or not allowed
 );
   localparam logic [11:0] SEED = 12'h015;                                          // seed address
   localparam logic [1:0]  BIST = 2'b00, WAIT = 2'b01, ES16 = 2'b10, DEAD = 2'b11;  // OPST values
