@@ -48,7 +48,6 @@ module csrzkr import cvw::*; #(parameter cvw_t P) (
   logic        ModeLegalM, LegalM, ConsumeM, Full;
   logic [15:0] Bits, Entropy;
   logic [1:0]  OPST;
-  logic        Dead, BistAlarm;
 
   // Access checks
   assign ModeLegalM = (PrivilegeModeW == P.M_MODE) |                // M always
