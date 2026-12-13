@@ -39,7 +39,7 @@
 --override iss/cpu0/Svnapot_page_mask=65536 # 64 KiB continuous huge pages supported
 
 # Crypto extensions
---override iss/cpu0/Zkr=F # Zkr entropy source and seed register not supported.
+--override iss/cpu0/Zkr=T
 --override iss/cpu0/Zksed=F # ShangMi Crypto not supported
 --override iss/cpu0/Zksh=F # ShangMi Crypto not supported
 --override iss/cpu0/mnoise_undefined=T # nonratified mnoise register not implemented

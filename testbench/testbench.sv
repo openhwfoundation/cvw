@@ -841,6 +841,11 @@ module testbench;
       end
     end
 
+    // Zkr entropy source
+    if (P.ZKR_SUPPORTED) begin
+      void'(rvviRefCsrSetVolatile(0, 32'h015));   // SEED
+    end
+
     // cannot predict this register due to latency between
     // pending and taken
     void'(rvviRefCsrSetVolatile(0, 32'h344));   // MIP
