@@ -78,10 +78,12 @@ module wallypipelinedsoc import cvw::*; #(parameter cvw_t P) (
     .ESValid, .ESBist, .ESBits, .ESDead, .ESReady
   );
 
-  if (P.ZKR_SUPPORTED)
+  // instantiate entropy source if Zkr is supported
+  if (P.ZKR_SUPPORTED) begin : entropysrcgen
     entropysrc entropysrc(.clk, .reset, .ESReady, .ESValid, .ESBits, .ESBist, .ESDead);
-  else
+  end else begin
     assign {ESValid, ESBist, ESBits, ESDead} = '0;
+  end
 
   // instantiate uncore if a bus interface exists
   if (P.BUS_SUPPORTED) begin : uncoregen
