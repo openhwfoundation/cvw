@@ -103,9 +103,8 @@ module controller import cvw::*; #(parameter cvw_t P) (
   logic [1:0]  BaseMemRWD;                     // Memory read/write and result source as decoded from InstrD,
   logic [2:0]  BaseResultSrcD;                 //   before an indexed-load fusion turns the add into a load
   logic [2:0]  PreImmSrcD;                     // Immediate source format (before amending for prefetches)
-                                                // MemRWD is an output port: the superscalar bundle's
-                                                // memory hazards in ieu.sv need both slots' Decode-stage
-                                                // read/write, since either slot may hold the memory op.
+                                                // Both slots' Decode-stage read/write, for the bundle's
+                                                // memory hazards in ieu.sv: either slot may hold the memory op.
   logic        ALUOpD;                         // 0 for address generation, 1 for all other operations (must use Funct3)
   logic        BaseW64D;                       // W64 for Base instructions specifically
   logic        BaseRegWriteD;                  // Indicates if Base instruction register write instruction
@@ -309,12 +308,8 @@ module controller import cvw::*; #(parameter cvw_t P) (
           BaseResultSrcD, BranchD, ALUOpD, JumpD, ALUResultSrcD, BaseW64D, CSRReadD,
           PrivilegedD, FenceXD, MDUD, AtomicD, CMOD, unused} = IllegalIEUFPUInstrD ? '0 : ControlsD;
 
-  // Indexed-load fusion (issue.sv).  InstrD is the add; the fused op is the add with the load's memory
-  // read and writeback merged in.  Everything else stays the add's: its sources, its ALU operation (the
-  // sum is the address, as rs1 + imm is for a plain load) and its rd, which the load also writes.
-  //   add a0, a1, a2 ; ld a0, 0(a0)   ->   read a1, a2;  ALU a1 + a2;  MemRW = read;  a0 = memory data
-  // From here on the fused op is an ordinary load to the rest of this controller: the load-use stall,
-  // the store-then-load stall and SlowResultE all see MemRW = 10.  The load's access width comes from ieu.sv.
+  // Indexed-load fusion (add a0, a1, a2 ; ld a0, 0(a0)) - the add also does the load's memory read, and rd is the load's.
+  // MemRWD is 10 from here on, so the load-use and store-then-load checks treat it as a plain load.
   if (P.SUPERSCALAR_SUPPORTED) begin : fuseload
     assign MemRWD     = FuseLoadD ? 2'b10  : BaseMemRWD;       // 10: read memory, as a load
     assign ResultSrcD = FuseLoadD ? 3'b001 : BaseResultSrcD;   // 001: write back the memory data (ReadDataW)
@@ -501,6 +496,6 @@ module controller import cvw::*; #(parameter cvw_t P) (
   assign FCvtIntStallD = FCvtIntE & MatchDE; // FPU to Integer transfers have single-cycle latency except fcvt
   assign StructuralStallD = LoadStallD | StoreStallD | CSRRdStallD | MDUStallD | FCvtIntStallD;
 
-  // The Execute-stage result is not ready to forward from Memory (the same sources as the stalls above)
+  // Slow instructions - the Execute-stage result is not ready to forward from Memory (the same sources as the stalls above)
   assign SlowResultE = ((MemReadE | SCE) | CSRReadE | MDUE | FCvtIntE) & RegWriteE;
 endmodule
