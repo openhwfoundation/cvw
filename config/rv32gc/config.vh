@@ -212,15 +212,15 @@ localparam PLIC_PWM_ID = 32'd11; // base of a contiguous block of 4, one per PWM
 // Branch prediction
 localparam logic BPRED_SUPPORTED = 1;
 localparam cvw::bpred_type_t BPRED_TYPE = cvw::BP_GSHARE; // BP_GSHARE_BASIC, BP_GLOBAL, BP_GLOBAL_BASIC, BP_TWOBIT
-localparam BPRED_SIZE = 32'd10;
+localparam BPRED_SIZE = 32'd12;
 localparam BPRED_NUM_LHR = 32'd6;
 localparam BTB_SIZE = 32'd10;
 localparam RAS_SIZE = 32'd16;
 localparam INSTR_CLASS_PRED = 1;
-localparam ONE_PORT_BP_SRAM = 0;
+localparam ONE_PORT_BP_SRAM = 1;
 localparam BP_HOLDBUF_ENTRIES = 32'd2;
-localparam BP_PHT_BANKS = 32'd1;
-localparam BP_BTB_BANKS = 32'd1;
+localparam BP_PHT_BANKS = 32'd2;
+localparam BP_BTB_BANKS = 32'd2;
 
 // FPU division architecture
 localparam RADIX = 32'd4;
