@@ -3,19 +3,9 @@
 //
 // Written: October 2026
 //
-// Purpose: Say whether one instruction, 16- or 32-bit, is an operation the late ALU in the Memory
-//          stage implements.  Two instances:
-//            - issue.sv, on slot 1's raw fetch bits: slot 1 runs late when it reads slot 0's result.
-//            - ieu.sv, on slot 0's decompressed InstrD: slot 0 runs late when its operand comes from a
-//              load (or another late result) in the bundle ahead.
-//
-//          The late ALU implements add, sub, the logical operations, shifts and set-less-than, with
-//          their RV64 W forms -- but no bit-manipulation, crypto or czero.  Those share the OP/OP-IMM
-//          opcodes and are told apart here by funct7 (funct6 for an RV64 shift immediate).  Every
-//          compressed ALU format instrfields recognizes is a base operation; recognition also keeps
-//          the compressed jumps out.  LUI and AUIPC read no register: their raw rs fields can match a
-//          producer only by accident, so admitting them only removes false dependencies -- ieu.sv
-//          clears the late bits for an operand that is not a register, and they execute in Execute.
+// Says whether an instruction is an op the Memory-stage late ALU implements (add, sub, logic, shifts, slt, and RV64 W forms).
+// Used in issue.sv (both slots, on raw fetch bits) and ieusuperscalar.sv (slot 0, in Decode).
+// Bit-manipulation, crypto, and czero are excluded by funct7. LUI and AUIPC are admitted; they read no register.
 //
 // A component of the CORE-V-WALLY configurable RISC-V project.
 // https://github.com/openhwgroup/cvw
