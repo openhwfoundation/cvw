@@ -228,12 +228,6 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
     .Funct3E, .Funct7E, .IntDivE(Slot0IntDivE), .W64E, .UW64E, .SubArithE(Slot0SubArithE), .BranchD(Slot0BranchD), .BranchE(Slot0BranchE), .JumpD(Slot0JumpD), .JumpE(Slot0JumpE),
     .BranchSignedE(Slot0BranchSignedE), .BSelectE(Slot0BSelectE), .ZBBSelectE(Slot0ZBBSelectE), .BALUControlE(Slot0BALUControlE), .BMUActiveE(Slot0BMUActiveE), .CZeroE(Slot0CZeroE), .MDUActiveE(Slot0MDUActiveE),
     .FCvtIntE, .ForwardAE(), .ForwardBE(), .CMOpM, .IFUPrefetchE, .LSUPrefetchM,   // forwarding is computed below for both slots
-    // MemRWM and Funct3M are the only two LSU inputs that can differ by slot, so they are taken to
-    // local names here and muxed against slot 1's below.  The rest reach the LSU and the privileged
-    // unit straight from slot 0, and which slot they came from never has to be asked: issue.sv's
-    // whitelist admits only LUI/AUIPC/OP-IMM/OP (and the RV64 W forms) to slot 1, so a bundle whose
-    // slot 1 is an atomic, a CSR access, a privileged instruction, cbo.* or fence.i cannot pair at
-    // all, leaving slot 1's copy of those signals structurally zero.  MemRWE is simply a dead port.
     .StallM, .FlushM, .MemRWE, .MemRWM(Slot0MemRWM), .CSRReadM, .CSRWriteM, .PrivilegedM, .AtomicM, .Funct3M,
     .FlushDCacheM, .InstrValidM, .InstrValidE, .InstrValidD(Slot0InstrValidD), .FWriteIntM,
     .RegWriteM(Slot0RegWriteM),
@@ -244,18 +238,8 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
   // predicted (PredTakenE); Memory checks that guess (LateBrWrongM).  A taken result also kills slot 1.
   assign Slot0PCSrcE = LateBrE ? (Slot0JumpE | Slot0BranchE & PredTakenE) : Slot0PCSrcRawE;
 
-  // Forwarding.  The superscalar IEU has two slots, and each slot's operand forwarding has to check the other
-  // slot's pipeline registers too.  Each slot's controller only sees its own destination registers (RdM, RdW),
-  // so it can't make that cross-slot decision.  That is why this module needs each slot's Rs1E from the
-  // controller (the Rs1E ports above) rather than only the forwarding selects.
-  //
-  // Each slot's operand may come from either slot's result in Memory or Writeback.  The select
-  // is relative to the slot, and datapath.sv wires each slot's mux5 inputs to match:
-  //   000 no forward, 001 own Writeback, 010 own Memory, 011 other Writeback, 100 other Memory.
-  // Memory is tested before Writeback because it is the newer bundle.  Within a stage the two slots are in
-  // the same bundle and may both write the same register, so the younger one, slot 1, is tested first.
-  // There is deliberately no bypass from the other slot in Execute: that would chain one ALU into the other
-  // within a cycle, and the issue logic refuses to pair instructions that would need it.
+  // Each slot can forward from either slot's Memory or Writeback result, so the select is relative to the slot:
+  // 000 none, 001 own W, 010 own M, 011 other W, 100 other M. Memory before Writeback, slot 1 before slot 0; no Execute bypass between slots.
   always_comb begin
     Slot0ForwardAE = 3'b000;
     Slot0ForwardBE = 3'b000;
@@ -271,30 +255,21 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
       else if ((Slot0Rs2E == Slot0RdW) & Slot0RegWriteW) Slot0ForwardBE = 3'b001;
   end
 
-  // Slot 1 waits, like slot 0, for a slot 0 result in Execute that is not ready to forward from Memory.
-  // Without it, slot 1 would forward a load's address instead of its data.  The store-then-load hazard,
-  // which slot 1's loads and stores also take part in, is BundleStoreStallD below.
+  // Slot 1 waits, like slot 0, when a slot 0 Execute result isn't ready to forward (SlowResultE).
+  // Note: we could move this between fetch and decode too, but that means more decoding done upstream fro a lazy fetch
   assign Slot1StructuralStallD = Slot0SlowResultE & ((Slot1Rs1D == Slot0RdE) | (Slot1Rs2D == Slot0RdE)) & (Slot0RdE != 5'b0);
 
-  // Slot 1 controller (superscalar).  A second copy of the controller decodes Slot1InstrD in the Decode stage.
-  // Only its Decode-stage outputs are used; slot 1 does not issue, so its Execute/Memory/Writeback
-  // outputs are left unconnected and its Execute-stage feedback inputs are tied off.
+  // Slot 1 controller (superscalar): decodes Slot1InstrD and drives slot 1's Execute, Memory, and Writeback control.
   if (P.SUPERSCALAR_SUPPORTED) begin : slot1ctrl
     controller #(P) c1(
       .clk, .reset, .StallD, .FlushD, .InstrD(Slot1InstrD), .STATUS_FS, .ENVCFG_CBE, .ImmSrcD(Slot1ImmSrcD),
       .IllegalIEUFPUInstrD(1'b0), .IllegalBaseInstrD(Slot1IllegalBaseInstrD),
-      // The load-use hazard cannot be computed here: it depends on the Execute-stage control of the
-      // real pipeline (MemReadE, CSRReadE, MDUE), which only c has.  c computes it for both slots.
+      // c1's stall outputs stay open: slot 1's stall is built in ieusuperscalar, which sees both slots' registers.
       .StructuralStallD(), .LoadStallD(), .StoreStallD(),
       .SlowResultE(), .FuseLoadD(1'b0),
       .Rs1D(Slot1Rs1D), .Rs2D(Slot1Rs2D), .Rs1E(Slot1Rs1E), .Rs2E(Slot1Rs2E), .MemRWD(Slot1MemRWD),
-      // An unpaired slot 1 is flushed on its way into Execute rather than being allowed down the
-      // pipeline and suppressed at each consumer.  Its control signals, Slot1RegWriteM/W and Slot1RdM/W then
-      // come out as zero on their own, so nothing downstream needs to know about pairing.
-      // Slot1BranchE, Slot1JumpE and Slot1PCSrcE therefore describe a slot 1 that issued.  Slot 0 is never a branch
-      // or a jump beside a slot 1 branch or jal, so a slot 1 control transfer is never killed by slot 0.
-      // A fused slot 1 is flushed the same way: slot 0 does its load, so slot 1 is a bubble from Execute on.
-      // It still retires -- Slot1IssueE/M/W stay set, so minstret and the tracer count it.
+      // An unpaired or fused slot 1 is flushed into Execute, so its control reads as zero and nothing downstream checks pairing.
+      // It still counts as issued (Slot1IssueE/M/W), so minstret and the tracer see it.
       .StallE, .FlushE(FlushE | ~Slot1IssueD | FuseD), .FlagsE(Slot1FlagsE), .FWriteIntE(1'b0),
       .PCSrcE(Slot1PCSrcRawE), .ALUSrcAE(Slot1ALUSrcAE), .ALUSrcBE(Slot1ALUSrcBE), .ALUResultSrcE(Slot1ALUResultSrcE), .ALUSelectE(Slot1ALUSelectE),
       .Funct3E(Slot1Funct3E), .Funct7E(Slot1Funct7E), .IntDivE(Slot1IntDivE), .W64E(W64_1E), .UW64E(UW64_1E), .SubArithE(Slot1SubArithE),
@@ -302,16 +277,8 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
       .BranchSignedE(Slot1BranchSignedE), .BSelectE(Slot1BSelectE), .ZBBSelectE(Slot1ZBBSelectE), .BALUControlE(Slot1BALUControlE),
       .BMUActiveE(Slot1BMUActiveE), .CZeroE(Slot1CZeroE), .MDUActiveE(Slot1MDUActiveE),
       .FCvtIntE(1'b0), .ForwardAE(), .ForwardBE(), .CMOpM(), .IFUPrefetchE(), .LSUPrefetchM(),
-      // Only the two signals the LSU reads per-slot are connected.  AtomicM, CSRReadM, CSRWriteM and
-      // PrivilegedM stay open because the issue rules keep atomics, CSR accesses and privileged
-      // instructions in slot 0.  CMOpM and FlushDCacheM stay open because cbo.* and fence.i are
-      // MISC_MEM, which slot 1's whitelist never admits, so they are constant zero here.  And
-      // LSUPrefetchM, like MemRWE, is a dead input on the LSU: declared, never read.
-      // A slot 1 killed in Execute by a taken branch in slot 0 is flushed on its way into Memory, for the
-      // same reason.  Its controller clears Slot1RegWriteRawM in that flush, so slot 1's own forwarding can
-      // read the raw signal safely; slot 0's forwarding uses the Issue-gated Slot1RegWriteM/W below.
-      // A correctly predicted taken branch puts its target in Execute the very next cycle, so this
-      // happens whenever slot 1 of the target bundle reads the fall-through's destination.
+      // Open outputs (AtomicM, CSR*, PrivilegedM, CMOpM, FlushDCacheM) can't be slot 1 instructions (issue.sv).
+      // A slot 1 killed by a taken branch in slot 0 is flushed in Execute into Memory, which clears Slot1RegWriteRawM.
       .StallM, .FlushM(FlushM | Slot0PCSrcE), .MemRWE(Slot1MemRWE), .MemRWM(Slot1MemRWRawM), .CSRReadM(), .CSRWriteM(), .PrivilegedM(), .AtomicM(), .Funct3M(Slot1Funct3M),
       .FlushDCacheM(), .InstrValidM(), .InstrValidE(), .InstrValidD(Slot1InstrValidD), .FWriteIntM(),
       .RegWriteM(Slot1RegWriteRawM),
@@ -340,31 +307,18 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
     // Slot 1's branch and jal flags follow it into Memory so the HPM counters can count it there.
     flopenrc #(2) Slot1ClassMReg(clk, reset, FlushM, ~StallM, {Slot1BranchE, Slot1JumpE}, {Slot1BranchM, Slot1JumpM});
     flopenrc #(2) Slot0ClassMReg(clk, reset, FlushM, ~StallM, {Slot0BranchE, Slot0JumpE}, {Slot0BranchM, Slot0JumpM});
-  end else begin : noslot1ctrl
-    // Single issue: there is no slot 1 to decode, so all of its control is constant.
-    assign {Slot1ImmSrcD, Slot1IllegalBaseInstrD, Slot1Rs1D, Slot1Rs2D, Slot1Rs2E, Slot1MemRWD, Slot1PCSrcE, Slot1ALUSrcAE, Slot1ALUSrcBE,
-            Slot1ALUResultSrcE, Slot1ALUSelectE, Slot1Funct3E, Slot1Funct7E, Slot1IntDivE, W64_1E, UW64_1E, Slot1SubArithE,
-            Slot1BranchD, Slot1BranchE, Slot1JumpD, Slot1JumpE, Slot1BranchSignedE, Slot1BSelectE, Slot1ZBBSelectE, Slot1BALUControlE,
-            Slot1BMUActiveE, Slot1CZeroE, Slot1MDUActiveE, Slot1ForwardAE, Slot1ForwardBE, Slot1MemRWE, Slot1MemRWRawM, Slot1Funct3M,
-            Slot1InstrValidD, Slot1IllegalBaseInstrRawM, Slot1RegWriteRawM, Slot1RegWriteRawW, Slot1ResultSrcW, Slot1RdW, Slot1RdE, Slot1RegWriteE, Slot1RdM} = '0;
   end
 
-  // Slot 1 can be abandoned in Execute, after its controller's Execute register has already loaded --
-  // when slot 0 turns out to be a taken branch and slot 1 was the fall-through.  c1's FlushM above
-  // clears that case, and Slot1IssueW adds the Memory-stage replay, so qualify the register-write signals
-  // with Slot1IssueM/Slot1IssueW here: these feed both the second write port and slot 0's forwarding network,
-  // so an abandoned slot 1 neither writes nor is bypassed.
+  // Slot 1 can be abandoned after its Execute registers load: slot 0 took a branch, or Memory replays it.
+  // Slot1RegWriteM/W gate the write port and forwarding with Slot1IssueM/W, so an abandoned slot 1 writes nothing.
   assign Slot1RegWriteM = Slot1RegWriteRawM & Slot1IssueM;
   assign Slot1RegWriteW = Slot1RegWriteRawW & Slot1IssueW;
 
-  // A slot 1 store reaches memory in the Memory stage, so it needs the same commit gate: without it
-  // an abandoned slot 1 would still write memory, which no later redirect can undo.  Gating here
-  // rather than in Execute is also the cheaper placement -- both inputs are register outputs, where
-  // Slot1KillE (and so Slot0PCSrcE, out of the branch comparator) arrives late in Execute.
+  // A slot 1 store is gated with Slot1IssueM, so an abandoned store never writes memory.
+  // Gating in Memory uses registered inputs
   assign Slot1MemRWM = Slot1MemRWRawM & {2{Slot1IssueM}};
 
-  // Slot 1 illegal: fetch can't tell it from a legal encoding (e.g. sh1add), just checks pairing,
-  // so c1 decides and it is replayed alone.
+  // Check for illegal slot1 pairing
   assign Slot1IllegalM = Slot1IllegalBaseInstrRawM & Slot1IssueM;
 
   // Slot 1 owns the LSU when Slot1MemE is set (at most one memory op per bundle). ~Slot0PCSrcE makes sure
@@ -372,28 +326,14 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
   assign Slot1MemE = |Slot1MemRWE & ~Slot0PCSrcE;
   assign Slot1MemM = |Slot1MemRWM;
 
-  // MemRWM reaches nothing but the load/store unit, so it is muxed in place.  Funct3M is not that
-  // private: the MDU selects its result from it (mul vs mulh vs div vs rem) and the FPU's integer
-  // divide reads it too.  Muxing it would hand an MDU operation in slot 0 the funct3 of a load in
-  // slot 1 and silently return the wrong product, so the memory funct3 goes out on its own net
-  // instead, exactly as LSUAdrE does for the address.
+  // Decides which slot's memory operation goes to the LSU.
   if (P.SUPERSCALAR_SUPPORTED) begin : memslot
     mux2 #(2) memrwmmux(Slot0MemRWM, Slot1MemRWM, Slot1MemM, MemRWM);
     mux2 #(3) memfunct3mmux(Mem0Funct3M, Slot1Funct3M, Slot1MemM, MemFunct3M);
-  end else begin : memslot0
-    assign MemRWM     = Slot0MemRWM;
-    assign MemFunct3M = Mem0Funct3M;
   end
 
-  // Indexed-load fusion (issue.sv).  Slot 0's controller turns the add into the load (FuseLoadD), and
-  // slot 1's controller is flushed into Execute above.  What is left for here:
-  //   - the load's width and signedness.  Slot 0's Funct3 belongs to the add and also drives its ALU
-  //     (sh2add is funct3 100), so the load's funct3 rides beside it to Memory, for the LSU only.
-  //       sh2add a5,a5,s1 ; lw a5,0(a5)    ALU uses 100 (shift by 2), LSU uses 010 (word, signed)
-  //   - a fault.  The trap would name the add's PC, so as in the paper the pair is replayed unfused: the
-  //     existing slot 1 replay (Slot1ReplayM) suppresses the trap, slot 0 commits as the add alone and writes
-  //     its sum (still in IFResultW, since the ALU result is carried to Writeback for every instruction),
-  //     and fetch restarts at the load, which runs alone and traps with its own PC.
+  // Indexed-load fusion (issue.sv): the load's funct3 rides beside slot 0's (which drives the ALU) to Memory.
+  // A fault replays the pair unfused: the add commits alone, then the load runs by itself and traps there.
   assign FuseD = Slot1IssueD & Slot1FuseD;
   if (P.FUSION_SUPPORTED) begin : fuseload
     flopenrc #(4) FuseEReg(clk, reset, FlushE, ~StallE, {FuseD, Slot1InstrD[14:12]}, {FuseE, FuseFunct3E});
@@ -407,43 +347,17 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
     assign Mem0Funct3M = Funct3M;
   end
 
-  // Which slot owns the single multiply/divide unit, by the same reasoning as the load/store unit
-  // above: the issue rules permit at most one MDU operation per bundle.  Unlike Slot1MemE this select
-  // needs no ~Slot0PCSrcE.  The multiplier has no enable and no side effect -- it multiplies whatever it is
-  // given every cycle, and only the selected, committed result is ever written -- so a slot 1 multiply
-  // killed by a taken branch in slot 0 computes a product that Slot1RegWriteM/W, gated by Slot1IssueM/W, never
-  // write.  The divider does act when it starts, but issue.sv never pairs a slot 1 divide with a slot
-  // 0 branch, so a slot 1 divide that reaches Execute always commits.  Slot1MDUActiveE comes straight out
-  // of c1's Execute register, so the select adds no logic ahead of the operand muxes in datapath.sv.
-  //
-  // The MDU's funct3, W64 and divide start go out on their own nets, as MemFunct3M does: slot 0's
-  // Funct3E/M, W64E and Slot0IntDivE also feed the FPU's integer divide and conversions, which must keep
-  // seeing slot 0.
-  // Which of slot 1's operands the late ALU replaces with slot 0's result.  issue.sv matched raw
-  // register fields, which for an immediate or a PC operand are not registers at all, so the bits are
-  // cleared here for an operand the ALU does not take from the register file, and for lui, whose
-  // result is its immediate.  What remains is exactly the set of real dependencies, because issue.sv
-  // never pairs a dependent slot 1 it could not mark.  The register flushes like c1's Execute stage,
-  // so an unpaired slot 1 is never late.
-  // The Decode-stage compare against the decompressed fields is belt and braces: instrfields may name a
-  // register that a compressed HINT's decompressed form replaces with x0, and the late ALU must never
-  // substitute slot 0's result for an operand that reads some other register.
+  // Fetch's late flags (issue.sv) are rechecked against slot 0's rd in Decode (Slot0InstrD, decompressed),
+  // then registered in Slot1LateEReg for Execute.
   logic Slot1LateADQ, Slot1LateBDQ;
   assign Slot1LateADQ = Slot1LateAD & (Slot1Rs1D == Slot0InstrD[11:7]);
   assign Slot1LateBDQ = Slot1LateBD & (Slot1Rs2D == Slot0InstrD[11:7]);
-  // A fused slot 1's rs1 is slot 0's rd too, but it is a bubble, so it is never late.  Nor is the access
-  // of a fused add + load/store, whose address is slot 0's sum in Execute, nor the data of a fused ALU op +
-  // store, which is slot 0's Execute result (below).
+  // Fused pairs (FuseD, FuseAdrD, FuseStD) clear this register, so slot 1 is never marked late for them.
+  // else it passes the late flags into execute
   flopenrc #(2) Slot1LateEReg(clk, reset, FlushE | ~Slot1IssueD | FuseD | FuseAdrD | FuseStD, ~StallE, {Slot1LateADQ, Slot1LateBDQ}, {Slot1LateARawE, Slot1LateBRawE});
 
-  // Fused add + memory access (issue.sv): slot 1's load or store takes its address from slot 0's ALU sum,
-  // which datapath.sv's lsuadrmux sends to the LSU in place of slot 1's own.  Slot 0 must not go late, or its
-  // Execute sum would not be the address: Slot1LateADQ is set for the pair (slot 1's rs1 is slot 0's rd), so
-  // Slot0LateD refuses, and slot 0 stalls in Decode for a slow operand as it would alone.
-  //   sh2add s7, a7, t3 ; lw s8, 0(s7)    the LSU reads at slot 0's sum, a7*4 + t3
-  // Fused ALU op + store (issue.sv) likewise: the store's data is slot 0's Execute result (writedatamux),
-  // and Slot1LateBDQ (slot 1's rs2 is slot 0's rd) keeps slot 0 from going late.
-  //   or a2, a2, a6 ; sh a2, 0(a0)        the LSU stores slot 0's a2 | a6
+  // Fused add + access: the LSU takes slot 0's sum as the address (lsuadrmux), so Slot0LateD refuses to go late.
+  // Fused ALU + store: the LSU takes slot 0's result as the store data (writedatamux), with the same late refusal.
   assign FuseAdrD = Slot1IssueD & Slot1FuseAdrD;
   assign FuseStD  = Slot1IssueD & Slot1FuseStD;
   if (P.FUSION_SUPPORTED) begin : fuseadr
@@ -452,10 +366,10 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
     assign {Slot1FuseAdrE, Slot1FuseStE} = '0;
   end
 
-  // Slot 1 is in Decode, so the bundle ahead is in Execute: Slot1RdE and Slot0RdE are its destinations.
-  // 2'b11: the producer is the bundle-ahead slot 1, and it is slow (Slot1SlowE: a load, an MDU op, or a late op).
-  // 2'b10: the producer is the bundle-ahead slot 0, and it is slow (Slot0SlowE: a slow result or a late op).
-  // 2'b00: no slow producer, so the operand can be read or forwarded normally.
+  // These tell the late alu where the slots come from
+  // Slot 1 is in Decode, so the bundle ahead is in Execute (Slot1RdE, Slot0RdE are its destinations).
+  // Slot1LateWAD/WBD give the code for slot 1's rs1/rs2: 11 = the bundle-ahead slot 1 writes that register and is slow,
+  // 10 = the bundle-ahead slot 0 writes it and is slow, 00 = neither. An operand is taken from Writeback in Memory if slot 1 goes late.
   assign Slot0SlowE   = Slot0SlowResultE | Slot0LateE;
   assign Slot1SlowE   = Slot1MemRWE[1] | Slot1MDUActiveE | Slot1LateE;
   assign Slot1LateWAD = ((Slot1RdE != 5'b0) & Slot1RegWriteE & ~Slot0PCSrcE & (Slot1Rs1D == Slot1RdE)) ? {2{Slot1SlowE}} :
@@ -464,8 +378,9 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
                     ((Slot0RdE  != 5'b0) & (Slot1Rs2D == Slot0RdE) & Slot0SlowE) ? 2'b10 : 2'b00;
   assign CaptureE = StallE & ~StallM;
 
-  // Slot 0 is in Decode, so the bundle ahead is in Execute: Slot1RdE and Slot0RdE are its destinations.
-  // Same codes as Slot1LateWAD: 2'b11 slot 1 is slow, 2'b10 slot 0 is slow, 2'b00 neither.
+  // Slot 0 is in Decode, so the bundle ahead is in Execute (Slot1RdE, Slot0RdE are its destinations).
+  // Slot0LateWAD/WBD give the same codes for slot 0's rs1/rs2: 11 = the bundle-ahead slot 1 writes that register and is slow,
+  // 10 = the bundle-ahead slot 0 writes it and is slow, 00 = neither. A slot 1 producer counts only if slot 0 isn't taking a branch.
   assign Slot0LateWAD = ((Slot1RdE != 5'b0) & Slot1RegWriteE & ~Slot0PCSrcE & (Slot0Rs1D == Slot1RdE)) ? {2{Slot1SlowE}} :
                     ((Slot0RdE  != 5'b0) & (Slot0Rs1D == Slot0RdE) & Slot0SlowE) ? 2'b10 : 2'b00;
   assign Slot0LateWBD = ((Slot1RdE != 5'b0) & Slot1RegWriteE & ~Slot0PCSrcE & (Slot0Rs2D == Slot1RdE)) ? {2{Slot1SlowE}} :
@@ -475,52 +390,34 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
                     ~(Slot1IssueD & (|Slot1MemRWD | Slot1LateADQ | Slot1LateBDQ | |Slot1LateWAD | |Slot1LateWBD));
   flopenrc #(1) LateBrEReg(clk, reset, FlushE, ~StallE, LateBrD, LateBrE);
 
-  // Late slot 1 branch: the same for a branch in slot 1, whose operand the bundle ahead produces too late.
-  // Slot 0 is then older than the branch, so its memory operation, if any, is valid whichever way the
-  // branch goes.  The branch must not also read slot 0's result in the same bundle.
+  // A slot 1 branch whose operand the bundle ahead produces too late goes late (LateBr1D).
   assign LateBr1D = P.LATE_ALU_SUPPORTED & (P.ZICSR_SUPPORTED | P.ZIFENCEI_SUPPORTED) & P.ZCA_SUPPORTED &
                     Slot1IssueD & Slot1BranchD & (|Slot1LateWAD | |Slot1LateWBD) &
                     ~(Slot1LateADQ & |Slot1Rs1D) & ~(Slot1LateBDQ & |Slot1Rs2D);   // x0 is never a real dependency
   flopenrc #(1) LateBr1EReg(clk, reset, FlushE, ~StallE, LateBr1D, LateBr1E);
   assign Slot1GoLateD = Slot1LateOKD | LateBr1D;
 
-  // Late store data.  A store needs its data only in Memory, so when the data (rs2), but not the address
-  // (rs1), is a slow result of the bundle ahead, the store need not stall: in Memory that producer is in
-  // Writeback, and datapath.sv takes the data from Slot0ResultW or Slot1ResultW.  Integer stores only (an
-  // FP store's data comes from the FPU; an AMO or SC is opcode 0101111).  At most one store per bundle.
-  // As for the late ALU, the codes are cleared when CaptureE lets the producer retire first: then
-  // ordinary forwarding in Execute already has the value.
+  // Late store data: Memory takes a store's data from Writeback when:
+  //   - it is a store (opcode 0100011),
+  //   - its data (rs2, the B operand, Slot0LateWBD) is slow from the bundle ahead,
+  //   - its address (rs1, the A operand, Slot0LateWAD) is not.
+  // On a capture stall (execute is stalled, mem not) the forwarded data is copied into R2E instead because the producer would have left the pipeline, so memory uses this copy
   assign Slot0StDataLateD = P.LATE_ALU_SUPPORTED & (Slot0InstrD[6:0] == 7'b0100011) & |Slot0LateWBD & ~|Slot0LateWAD;
   assign Slot1StDataLateD = P.LATE_ALU_SUPPORTED & Slot1IssueD & (Slot1InstrD[6:0] == 7'b0100011) & |Slot1LateWBD & ~|Slot1LateWAD;
   assign StDataLateD = Slot0StDataLateD ? Slot0LateWBD : Slot1StDataLateD ? Slot1LateWBD : 2'b00;
   flopenrc #(2) StDataLateEReg(clk, reset, FlushE | CaptureE, ~StallE | CaptureE, StDataLateD, StDataLateE);
   flopenrc #(2) StDataLateMReg(clk, reset, FlushM, ~StallM, StDataLateE, StDataLateM);
 
-  // Late slot 0.  Example:
-  //   bundle A:  lw   a5, 0(a0)
-  //   bundle B:  addi a4, a5, 3     <- slot 0 needs a5, which the previous bundle is still loading
-  // Normally B stalls one cycle in Decode.  Instead B moves on: its Execute ALU result is wrong and
-  // unused, and the late ALU computes a5 + 3 in Memory, when A is in Writeback and a5 is in Slot0ResultW.
-  // Slot 0 goes late when all of these hold:ok
-  //   Slot0LateOKD                   the late ALU implements it (add, sub, logic, shift, slt)
-  //   |Slot0LateWAD | |Slot0LateWBD      an operand is a slow result of the previous bundle (it would stall)
-  //   ~(Slot1IssueD & ...)           slot 1 does not need the late ALU; only one instruction may use it
-  // Otherwise the usual stall applies.  The late result goes only to the Writeback register
-  // (datapath.sv), so a consumer in the next bundle goes late too (Slot0SlowE) or stalls a cycle
-  // (Slot0LateStallD).  Unlike a late branch it redirects nothing, so a slot 1 load or store may sit beside it.
-  // Slot0LateOKD is checked here in Decode on Slot0InstrD, the instruction slot 0 really holds.  Fetch's raw bits
-  // are not it for an instruction that spills across a fetch boundary.  Slot0InstrD is already decompressed,
-  // so lateok.sv's 32-bit table covers compressed instructions too (c.addi is addi, c.beqz is beq).
-  // Slot 1 is different: Slot1LateOKD comes from lateok1 in issue.sv on fetch bits, because the slot 1 pairing decision is made in fetch.
+  // Late slot 0: an operand still loading in the bundle ahead doesn't stall slot 0 in Decode, it pushes it to the next bundle and runs late
+  // Slot0LateOKD checks whether slot 0 can issue late (lateok0 on Slot0InstrD: an op the late ALU runs).
   if (P.LATE_ALU_SUPPORTED) begin : late0ok
     lateok #(P) lateok0(.Instr(Slot0InstrD), .MemRW(2'b00), .IsBranch(1'b0), .Recognized(1'b1), .LateOK(Slot0LateOKD));
   end else begin : nolate0ok
     assign Slot0LateOKD = 1'b0;
   end
-  // Slot 0 goes late when it is an op the late ALU can run (Slot0LateOKD), an operand comes from a slow
-  // producer in the bundle ahead, and slot 1 is not pairing in a way that conflicts with it.  A fused
-  // slot 0 never goes late: its Execute sum is the load address, and the fused load reads slot 0's rd,
-  // which sets Slot1LateADQ and is refused by the last term.
+  // Slot 0 goes late (Slot0LateD) when it is a late-ALU op with a slow operand and no slot 1 conflict.
+  // A fused slot 0 is refused: slot 1's rs1 is its rd (Slot1LateADQ), and the LSU reads slot 0's Execute sum
+  // as the address, which a late slot 0 wouldn't have in Execute.
   assign Slot0LateD = P.LATE_ALU_SUPPORTED & Slot0LateOKD & (|Slot0LateWAD | |Slot0LateWBD) &
                   ~(Slot1IssueD & (Slot1LateADQ | Slot1LateBDQ | |Slot1LateWAD | |Slot1LateWBD));
   flopenrc #(1) Slot0LateEReg(clk, reset, FlushE, ~StallE, Slot0LateD, Slot0LateRawE);
@@ -530,9 +427,11 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
                            (LateBrD | Slot0LateD) ? {Slot0LateWAD, Slot0LateWBD} : ({Slot1LateWAD, Slot1LateWBD} & {4{Slot1GoLateD}}),
                            {LateWA1RawE, LateWB1RawE});
 
-  // Picks each late ALU operand in Memory: 00 keep the captured value, 01 this bundle's slot 0,
-  // 10 Slot0ResultW, 11 Slot1ResultW.  Priority: late branch, then late slot 0, then slot 1.
-  // Operands that are not registers (PC, immediate, lui) get 00.
+  // Picks each late ALU operand in Memory. Priority: late branch, then late slot 0, then slot 1.
+  // 00: keep the Execute-stage operand (also for a PC, immediate, or lui).
+  // 01: slot 0's result from this bundle, in Memory (Slot0IEUResultM), when slot 1 reads slot 0 here (Slot1LateARawE).
+  // 10: slot 0's result from the bundle ahead, in Writeback (Slot0ResultW).
+  // 11: slot 1's result from the bundle ahead, in Writeback (Slot1ResultW).
   assign Slot1LateSelAE = ~P.LATE_ALU_SUPPORTED ? 2'b00 :
                       (LateBrE | LateBr1E) ? LateWA1RawE :
                       Slot0LateRawE ? ((Slot0ALUSrcAE | Slot0ALUResultSrcE) ? 2'b00 : LateWA1RawE) :
@@ -542,14 +441,12 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
                       Slot0LateRawE ? ((Slot0ALUSrcBE | Slot0ALUResultSrcE) ? 2'b00 : LateWB1RawE) :
                       (Slot1ALUSrcBE | Slot1ALUResultSrcE) ? 2'b00 : Slot1LateBRawE ? 2'b01 : LateWB1RawE;
 
-  // This decides whether the late ALU is really used.  Decode only guesses from raw bits, so a false match
-  // or a captured operand (codes cleared) means nothing is replaced and slot 0 uses its own Execute result.
+  // The late ALU is really used only if an operand select is non-zero (Slot0LateE / Slot1LateE).
   assign Slot0LateE    = Slot0LateRawE & (|Slot1LateSelAE | |Slot1LateSelBE);              // slot 0 is late
   assign Slot1LateE     = ~LateBrE & ~LateBr1E & ~Slot0LateRawE & (|Slot1LateSelAE | |Slot1LateSelBE);  // slot 1 is late
 
-  // In Memory: the branch's real direction from the late ALU's flags, by funct3 as the comparator does.
-  // The assumed direction is the late branch's own: the other slot may hold a branch resolved in Execute.
-  // A late slot 1 branch killed by a taken slot 0 branch (Kill1E) is on the wrong path and checks nothing.
+  // A late slot 1 branch is dropped when slot 0 redirects, since it's on the wrong path (LateBr1KeptE).
+  // LateBrMReg sends the surviving late branch to Memory with the direction fetch predicted (AssumedTakenM).
   assign LateBr1KeptE = LateBr1E & ~Slot0PCSrcE;
   flopenrc #(3) LateBrMReg(clk, reset, FlushM, ~StallM, {LateBrE | LateBr1KeptE, LateBr1KeptE, LateBr1E ? Slot1PCSrcE : Slot0PCSrcE}, {LateBrM, LateBr1M, AssumedTakenM});
   assign LateBrFunct3M = LateBr1M ? Slot1Funct3M : Funct3M;
@@ -563,8 +460,10 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
       3'b111:  LateBrTakenM = ~LateFlagsM[0];   // bgeu
       default: LateBrTakenM = 1'b0;
     endcase
+  // The late branch resolved the other way from the direction fetch predicted, so fetch redirects from Memory.
   assign LateBrWrongM = LateBrM & (LateBrTakenM != AssumedTakenM);
 
+  // The bundle's MDU op is slot 1's when Slot1MDUActiveE is set. Its funct3, W64, and divide flag replace slot 0's - Slot1MduM wins
   assign Slot1MduE = Slot1MDUActiveE;
   assign MDUActiveE = Slot0MDUActiveE | Slot1MDUActiveE;
   if (P.SUPERSCALAR_SUPPORTED) begin : mduslot
@@ -573,41 +472,34 @@ module ieusuperscalar import cvw::*; #(parameter cvw_t P) (
     mux2 #(3) mdufunct3mmux(Funct3M, Slot1Funct3M, Slot1MduM, MDUFunct3M);
     mux2 #(1) mduw64emux(W64E, W64_1E, Slot1MduE, MDUW64E);
     mux2 #(1) mduintdivemux(Slot0IntDivE, Slot1IntDivE, Slot1MduE, MDUIntDivE);
-  end else begin : mduslot0
-    assign Slot1MduM      = 1'b0;
-    assign MDUFunct3E = Funct3E;
-    assign MDUFunct3M = Funct3M;
-    assign MDUW64E    = W64E;
-    assign MDUIntDivE = Slot0IntDivE;
   end
 
   // these are checks from the previous bundle
 
-  // Stall Decode for one cycle if it needs a slow result from slot 1 in Execute and cannot take it late.
+  // Stall Decode for one cycle if it needs a slow result from slot 1 in Execute and cannot take it late
+  // In the example below the adder for the address 8 + a5 is in Execute, so we need to address in execute (hence the stall)
   //   lw a5, 0(a0)     <- slot 1 of bundle A, a load, in Execute while bundle B is in Decode
-  //   lw a6, 0(a5)     <- slot 0 of bundle B, needs a5 as its address, so it stalls
+  //   lw a6, 8(a5)     <- slot 0 of bundle B, needs a5 as its address, so it stalls
   assign Slot1SlowStallD = Slot1SlowE & (Slot1RdE != 5'b0) &
                        (~(LateBrD | Slot0LateD | Slot0StDataLateD) & ((Slot0Rs1D == Slot1RdE) | (Slot0Rs2D == Slot1RdE)) |
                         (Slot1IssueD & ~(Slot1GoLateD | Slot1StDataLateD) & ((Slot1Rs1D == Slot1RdE) | (Slot1Rs2D == Slot1RdE))));
 
   // Stall one cycle if Decode needs a late slot 0 result it cannot take late (load/store address, jalr, mul).
+  // In the example below the adder for the address 12 + a4 is in Execute, so we need to address in execute (hence the stall)
   //   add a4, a4, a5   <- slot 0 of bundle A, late
-  //   lw  a6, 0(a4)    <- slot 0 of bundle B, needs a4 as its address, so it stalls
+  //   lw  a6, 12(a4)    <- slot 0 of bundle B, needs a4 as its address, so it stalls
   assign Slot0LateStallD = Slot0LateE & (Slot0RdE != 5'b0) &
                        (~(LateBrD | Slot0LateD | Slot0StDataLateD) & ((Slot0Rs1D == Slot0RdE) | (Slot0Rs2D == Slot0RdE)) |
                         (Slot1IssueD & ~(Slot1GoLateD | Slot1StDataLateD) & ((Slot1Rs1D == Slot0RdE) | (Slot1Rs2D == Slot0RdE))));
 
   // Store-then-load: a store in Execute writes memory in Memory, the cycle a load in Decode reads it in
-  // Execute.  Both need the one memory port then, so the load stalls a cycle.
+  // Execute.  Both need the one memory port then, so the load stalls a cycle. (come back to this), timing issue?
   assign BundleStoreStallD = (Slot0MemRWD[1] | (Slot1IssueD & Slot1MemRWD[1]))   // the bundle in Decode has a load
                            & (MemRWE[0]  | Slot1MemRWE[0]);              // the bundle in Execute has a store
 
-  // Stall the bundle when slot 1 depends on a result that cannot be forwarded yet, exactly as slot 0
-  // already does.  Gated by Slot1IssueD so a slot 1 hazard costs nothing on cycles where the two slots
-  // were never going to issue together.  The two hazards above need no such gate: they concern the
-  // bundle already in Execute, which has issued whatever it issued.  A slot 1 the late ALU can execute
-  // takes the slow result from Slot0ResultW instead.
-  // Slot 0 waits on its own hazard unless it goes late (then only StoreStallD).  Slot 1 waits only if paired and not late.
+  // Stall one cycle when the bundle in Decode needs a result from the previous bundle that is late, and
+  // the instruction that needs it (consumer) can't use the late ALU (load/store address, jalr, mul/div).
+  // Slot 1 counts only if it is paired (Slot1IssueD) and not late.
   assign StructuralStall0GD = (LateBrD | Slot0LateD | Slot0StDataLateD) ? StoreStallD : Slot0StructuralStallD;
   assign StructuralStallD = StructuralStall0GD | (Slot1IssueD & ~(Slot1GoLateD | Slot1StDataLateD) & Slot1StructuralStallD) | Slot1SlowStallD | Slot0LateStallD | BundleStoreStallD;
 
