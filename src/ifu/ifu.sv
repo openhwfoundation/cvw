@@ -114,6 +114,7 @@ module ifu import cvw::*; #(parameter cvw_t P) (
 
   localparam [31:0]            nop = 32'h00000013;                       // instruction for NOP
   localparam                   LINELEN = P.ICACHE_SUPPORTED ? P.ICACHE_LINELENINBITS : P.XLEN;
+  localparam                   FETCHWIDTH = P.SUPERSCALAR_SUPPORTED ? 64 : 32; // Two 32-bit instruction slots per cycle for superscalar, else one
 
   logic [P.XLEN-1:0]           PCNextF;                                  // Next PCF, selected from Branch predictor, Privilege, or PC+2/4
   logic [P.XLEN-1:0]           PC1NextF;                                 // Branch predictor next PCF
@@ -129,8 +130,7 @@ module ifu import cvw::*; #(parameter cvw_t P) (
   logic [P.PA_BITS-1:0]        PCPF;                                     // Physical address after address translation
   logic [P.XLEN+1:0]           PCFExt;
 
-  localparam                   FETCHWIDTH = P.SUPERSCALAR_SUPPORTED ? 64 : 32; // Two 32-bit instruction slots per cycle for superscalar, else one
-  logic [FETCHWIDTH-1:0]       IROMInstrF;                               // Instruction from the IROM (a 64-bit window when superscalar)
+  logic [FETCHWIDTH-1:0]       IROMInstrF;                              // Instruction from the IROM (a 64-bit window when superscalar)
   logic [FETCHWIDTH-1:0]       ICacheInstrF;                             // Instruction from the I$ (two slots when superscalar)
   logic [31:0]                 InstrRawF;                                // Instruction from the IROM, I$, or bus
   logic                        CompressedF, CompressedE;                 // The fetched instruction is compressed
@@ -177,8 +177,8 @@ module ifu import cvw::*; #(parameter cvw_t P) (
   logic                        CacheCommittedF;                          // I$ memory operation started, delay interrupts
   logic                        SelIROM;                                  // PMA indicates instruction address is in the IROM
   logic [LINELEN-1:0]          FetchBuffer;
-  logic [31:0]                 ShiftUncachedInstr;                       // Uncached fetch: one 32-bit instruction at PCSpillF (slot 1 is never valid from the bus)
-  logic [FETCHWIDTH-1:0]       FetchDataF;                               // Fetch window from the IROM, I$, or bus: [31:0] is the instruction at PCSpillF
+  logic [31:0]                 ShiftUncachedInstr;                       // Uncached fetch: one 32-bit instruction from bus read (slot 1 is never valid from the bus)
+  logic [FETCHWIDTH-1:0]       FetchDataF;                               // Fetch window data from the IROM, I$, or bus: [31:0] is the instruction at PCSpillF
   logic                        ITLBMissF;
   logic                        InstrUpdateAF;                            // ITLB hit needs to update dirty or access bits
   logic                        IFUFaultF;                                // Fetch failed the PMA or PMP check, so it must not access the cache or bus
@@ -389,11 +389,11 @@ module ifu import cvw::*; #(parameter cvw_t P) (
     assign FetchDataF = FETCHWIDTH'(IROMInstrF);
   end
 
+  // Split the fetch window into its two raw instruction slots.
   assign InstrRawF = FetchDataF[31:0];
 
-  // Split the fetch window into its two instruction slots.
   // Slot 1 follows slot 0: it starts at bit 16 if slot 0 is compressed, else at bit 32.
-  // Each slot is then expanded by its own decompressor in the Decode stage.
+  // Each slot is expanded by its own decompressor in Decode.
   assign Compressed1F = P.SUPERSCALAR_SUPPORTED & P.ZCA_SUPPORTED & ~&Instr1RawF[1:0];
   if (P.SUPERSCALAR_SUPPORTED) begin : instr1
     mux2 #(32) instr1mux(FetchDataF[63:32], FetchDataF[47:16], CompressedF, Instr1RawF);
@@ -401,39 +401,37 @@ module ifu import cvw::*; #(parameter cvw_t P) (
     assign Instr1RawF = '0;
   end
 
-  // Slot 0 is always complete (the spill logic fetches a second line when it straddles one).
+  // Slot 0 is always complete (the spill logic fetches a second line when it crosses a cache line).
   // Slot 1 has no spill yet, so it is only valid when it comes from the I$ and lies entirely within
   // the current cache line, or from the IROM (irom.sv) and lies entirely below the top of the IROM.
   // Uncached and spill fetches deliver a single instruction.
   logic Instr1ValidICacheF, Instr1ValidIROMF;
   if (P.ICACHE_SUPPORTED & P.SUPERSCALAR_SUPPORTED) begin : instr1validicache
-    localparam LINEBYTES = P.ICACHE_LINELENINBITS/8;
-    localparam OFFSETLEN = $clog2(LINEBYTES);
+    localparam LINEBYTES = P.ICACHE_LINELENINBITS/8; // I$ line size in bytes
+    localparam OFFSETLEN = $clog2(LINEBYTES);        // number of address bits that pick a byte within the line
     logic [OFFSETLEN:0] Instr1OffsetF;                                    // Byte offset of slot 1 within the line
     logic [OFFSETLEN:0] Instr1EndF;                                       // Byte offset just past the end of slot 1
     // Slot 1 starts right after slot 0: at slot 0's line offset plus 2 (compressed) or 4 bytes.
-    // The extra top bit lets the sum reach LINEBYTES without wrapping.
+    // PCF[OFFSETLEN-1:0] - offset bits in the current PCF
     assign Instr1OffsetF = {1'b0, PCF[OFFSETLEN-1:0]} + (CompressedF ? 'd2 : 'd4);
     assign Instr1EndF    = Instr1OffsetF + (Compressed1F ? 'd2 : 'd4);
+    // Slot 1 is valid only if it lies entirely within the current cache line.
     assign Instr1ValidICacheF = CacheableF & ~SelIROM & ~SelSpillF & (Instr1EndF <= LINEBYTES[OFFSETLEN:0]);
   end else assign Instr1ValidICacheF = 1'b0;
   if (P.IROM_SUPPORTED & P.SUPERSCALAR_SUPPORTED) begin : instr1validirom
-    // Don't pair in the last 8 bytes of the IROM, where slot 1 could run past the top
+    // Don't pair in the last 8 bytes of the IROM, where slot 1 would run past its end
     localparam IROMBITS = $clog2(P.IROM_RANGE[P.PA_BITS-1:0] + 1);
     // Slot 1 is valid only if this fetch is not the second half of a spill and PCF is below the
-    // top 8 bytes of the IROM (PCF[IROMBITS-1:3] all ones means the top 8-byte block).
+    // top 8 bytes of the IROM (PCF[IROMBITS-1:3] all ones means the end 8-byte block).
     assign Instr1ValidIROMF = SelIROM & ~SelSpillF & ~(&PCF[IROMBITS-1:3]);
   end else assign Instr1ValidIROMF = 1'b0;
   assign Instr1ValidF = Instr1ValidICacheF | Instr1ValidIROMF;
+
   // Decide in Fetch whether both slots may issue together.  This has to happen here rather than in
-  // Decode because the PC advance below depends on it: a bundle of two advances the PC by both
-  // lengths at once.  When Issue1F is low the core behaves exactly as single-issue Wally.
+  // Decode because the PC advance below depends on it
   if (P.SUPERSCALAR_SUPPORTED) begin : dualissue
-    // The slow producer in the bundle now in Decode, if any: an integer load or an M-extension op,
-    // whose result is not ready for the next bundle.  If the bundle holds one of each, slot 0's is
-    // reported.  issue.sv uses it only to decline pairs, so a stale, flushed or missed value costs
-    // nothing but performance.
-    // Decoded from the raw opcode here, not in the decoder, for timing: LoadRdD feeds the pairing decision in Fetch.
+    // Slow producer in Decode (load or M-ext op), used by issue.sv to decline pairs.
+    // A wrong value only costs performance. Decoded here for timing.
     logic       Slow0D, Slow1D;
     logic [4:0] LoadRdD;
     assign Slow0D = (InstrD[6:0]  == 7'b0000011) | (InstrD[6:0]  == 7'b0110011) & (InstrD[31:25]  == 7'b0000001);
@@ -442,7 +440,7 @@ module ifu import cvw::*; #(parameter cvw_t P) (
       if (Slow0D)                LoadRdD = InstrD[11:7];
       else if (Issue1D & Slow1D) LoadRdD = Instr1D[11:7];
       else                       LoadRdD = 5'b0;
-    // Pairing decision for the bundle now in Fetch (raw bits InstrRawF / Instr1RawF).  LoadRdD is the slow
+    // Pairing decision for the bundle now in Fetch (raw bits InstrRawF / Instr1RawF). LoadRdD is the slow
     // producer in the bundle ahead (in Decode), and whether that bundle is going late also affects whether the bundle in Fetch can issue both slots together.
     issue #(P) issue(.Slot0InstrF(InstrRawF), .Slot1InstrF(Instr1RawF), .Instr1ValidF, .BPPCSrcF, .LoadRdD, .Slot1IssueF(Issue1F), .Slot1LateAF(LateA1F), .Slot1LateBF(LateB1F), .LateOK1F, .Slot1FuseF(Fuse1F), .Slot1FuseAdrF(FuseAdr1F), .Slot1FuseStF(FuseSt1F));
   end else begin : singleissue
@@ -472,7 +470,7 @@ module ifu import cvw::*; #(parameter cvw_t P) (
     assign {Instr1ValidD, Issue1D, LateA1D, LateB1D, LateOK1D, Fuse1D, FuseAdr1D, FuseSt1D} = '0;
   end
 
-  // Which way fetch went after slot 0: a late branch (ieu.sv) keeps that direction until Memory checks it.
+  // Slot 0's predicted direction. A late branch uses it until Memory checks it.
   if (P.LATE_ALU_SUPPORTED) begin : predtaken
     flopenrc #(1)      PredTakenDReg(clk, reset, FlushD, ~StallD, BPPCSrcF, PredTakenD);
     flopenrc #(1)      PredTakenEReg(clk, reset, FlushE, ~StallE, PredTakenD, PredTakenE);
@@ -484,13 +482,7 @@ module ifu import cvw::*; #(parameter cvw_t P) (
   // PCNextF logic
   ////////////////////////////////////////////////////////////////////////////////////////////////
 
-  // All redirects here come from the Memory stage.  A replay sends fetch back to slot 1's own PC,
-  // which is PCM advanced by slot 0's length -- 2 when slot 0 was compressed, 4 otherwise.  A late
-  // branch (ieu.sv) found to go the other way goes to its target, or to that same address when it
-  // turned out not taken: fetch only assumed taken when slot 0 was predicted taken, which never pairs,
-  // so nothing issued beside it.  At most one select is high: CSRWriteFenceM means slot 0 is a CSR
-  // write or a fence, which neither pairs nor is a branch, and core.sv suppresses Replay1M under a
-  // late branch misprediction, since slot 1 was on the wrong path.
+  // Memory-stage redirects: a replay goes to slot 1's PC (PCM + slot 0's length); a late branch goes to its target or its fall-through.
   if ((P.ZICSR_SUPPORTED | P.ZIFENCEI_SUPPORTED) & ~P.SUPERSCALAR_SUPPORTED & ~P.LATE_ALU_SUPPORTED) begin
     // Single issue, no late ALU: only CSR writes and fences redirect from Memory, as in single-issue Wally.
     mux2 #(P.XLEN) pcmux2(.d0(PC1NextF), .d1(NextValidPCE), .s(CSRWriteFenceM), .y(PC2NextF));
@@ -499,22 +491,18 @@ module ifu import cvw::*; #(parameter cvw_t P) (
     // A late slot 0 branch continues after slot 0, as before.
     always_comb
       case ({LateBr1M, CompressedM, Compressed1M})
-        3'b100:  RedirectSeqIncM = 4'd8;           // slot 1 branch: 4 + 4
+        3'b100:  RedirectSeqIncM = 4'd8;           // slot 1 branch, 4 + 4 bytes
         3'b101,
-        3'b110:  RedirectSeqIncM = 4'd6;           //                4 + 2 or 2 + 4
-        3'b111:  RedirectSeqIncM = 4'd4;           //                2 + 2
+        3'b110:  RedirectSeqIncM = 4'd6;           // slot 1 branch, 4 + 2 or 2 + 4
+        3'b111:  RedirectSeqIncM = 4'd4;           // slot 1 branch, 2 + 2
         3'b010,
-        3'b011:  RedirectSeqIncM = 4'd2;           // slot 0 branch: 2
-        default: RedirectSeqIncM = 4'd4;           //                4
+        3'b011:  RedirectSeqIncM = 4'd2;           // slot 0 branch, compressed
+        default: RedirectSeqIncM = 4'd4;           // slot 0 uncompressed, no late branch
       endcase
-    // Late branch signals (Memory): LateBrWrongM = the late branch resolved the wrong way, LateBrTakenM = its
-    // real direction, LateBr1M = the late branch is instr1 (slot 1) rather than instr0 (slot 0).
-    // PC2NextF = the fetch PC after Memory-stage redirects, before trap/return handling.
-    // Fall-through PC after the bundle: PCM plus the retired length, or NextValidPCE if no late branch or replay.
+    // Next PC after the bundle, for a replay or a wrong late branch (not-taken case). A taken
+    // late branch goes to its target instead, chosen by latebrtargetmux below.
     mux2 #(P.XLEN) pcredirectmux(NextValidPCE, PCM + {{(P.XLEN-4){1'b0}}, RedirectSeqIncM}, Replay1M | LateBrWrongM, RedirectSeqPCM);
-    // A taken late branch goes to its own target: slot 0's is in IEUAdrM, slot 1's in IEUAdrBM.
-    // (A slot 1 branch's target cannot use IEUAdrM, which holds slot 0's address if slot 0 is a load or store;
-    // a slot 0 branch's cannot use IEUAdrBM, which holds slot 1's target when both slots are branches.)
+    // A taken late branch uses its own slot's target: slot 0's in IEUAdrM, slot 1's in IEUAdrBM.
     logic [P.XLEN-1:0] LateBrAdrM;
     // Target of the late branch in Memory: slot 1's when LateBr1M, else slot 0's.
     mux2 #(P.XLEN) latebradrmux(IEUAdrM, IEUAdrBM, LateBr1M, LateBrAdrM);
@@ -544,10 +532,8 @@ module ifu import cvw::*; #(parameter cvw_t P) (
     assign PCPlus2or4F = {PCPlus4F, PCF[1:0]}; // always add 4 if compressed instructions are not supported
   end
 
-  // When both slots issue, fetch continues after the pair rather than after slot 0.  A bundle is 4, 6
-  // or 8 bytes depending on each slot's length, so the end is slot 1's own address advanced by slot
-  // 1's length.  PCPlus2or4F stays the address of slot 1 itself, which is what the Decode-stage slot 1
-  // PC register needs.
+  // Both slots issue: continue after the pair (PCBundleEndF), not after slot 0.
+  // PCPlus2or4F stays slot 1's own address, for its Decode PC.
   if (P.SUPERSCALAR_SUPPORTED) begin : bundleend
     assign PCBundleEndF = PCPlus2or4F + (Compressed1F ? 'd2 : 'd4);
     mux2 #(P.XLEN) pcnextseqmux(PCBundleEndF, PCPlus2or4F, ~Issue1F, PCNextSeqF);
@@ -559,16 +545,8 @@ module ifu import cvw::*; #(parameter cvw_t P) (
   ////////////////////////////////////////////////////////////////////////////////////////////////
   // Branch and Jump Predictor
   ////////////////////////////////////////////////////////////////////////////////////////////////
-  // The bundle's control transfer.  issue.sv admits at most one jal per bundle, and two conditional
-  // branches only as one fetch block with one exit (slot 0's taken branch wins), so the predictor sees
-  // one control transfer per bundle whichever slot holds it.  It keeps slot 0's PCs: a slot 1 branch
-  // or jal is predicted and trained at the bundle's address, which is where fetch looks it up, so the
-  // BTB and the direction predictor need no slot field.  Kill1E stays on slot 0's PCSrcE -- a taken
-  // slot 1 branch or jal does not kill itself.
-  //
-  // IEUAdrBM is the target the BTB is written with in Memory.  It has its own register rather than
-  // reusing the load/store unit's IEUAdrM, because the bundle's memory operation may be in the other
-  // slot and then IEUAdrM holds its address, not the target.
+  // One control transfer per bundle, trained at slot 0's PC, so the BTB and predictor need no slot field.
+  // IEUAdrBM is the BTB's target in Memory, since IEUAdrM may hold a load/store address.
   if (P.SUPERSCALAR_SUPPORTED) begin : bundlebr
     assign BranchBD = BranchD | Branch1D & Issue1D;
     assign BranchBE = BranchE | Branch1E;
@@ -634,9 +612,8 @@ module ifu import cvw::*; #(parameter cvw_t P) (
 
   end else begin : bpred
     mux2 #(P.XLEN) pcmux1(.d0(PCNextSeqF), .d1(IEUAdrBE), .s(PCSrcBE), .y(PC1NextF));
-    // No predictor: the next PC is sequential until a branch resolves taken in Execute, which is the
-    // same behaviour as predicting not-taken.  So branches may pair here too, and Kill1E catches the
-    // taken case.  BPPCSrcF still needs a driver in this branch because bpred is not instantiated.
+    // No predictor: fetch is sequential, like predicting not-taken. Kill1E catches taken branches.
+    // BPPCSrcF still needs a driver here, since bpred isn't instantiated.
     assign BPPCSrcF = 1'b0;
     logic BranchM, JumpM, BranchW, JumpW;
     logic CallD, CallE, CallM, CallW;
@@ -669,20 +646,14 @@ module ifu import cvw::*; #(parameter cvw_t P) (
     logic IllegalCompInstrD;
     decompress #(P) decomp(.InstrRawD, .InstrD, .IllegalCompInstrD);
     assign IllegalIEUInstrD = IllegalBaseInstrD | IllegalCompInstrD; // illegal if bad 32 or 16-bit instr
-    // Slot 1 gets its own decompressor.  Slot 0's illegal flag joins IllegalIEUInstrD above, but
-    // slot 1 has no such path -- the privileged unit describes only slot 0 -- so an illegal
-    // compressed instruction in slot 1 is sent down the replay route instead, exactly as an illegal
-    // 32-bit one is.  Carried to Memory so it reaches Replay1M, with the Execute register flushed
-    // for an unpaired slot 1 (mirroring controller c1) and the result qualified by Issue1M, so a
-    // slot 1 abandoned in Execute never triggers a replay.
-    // An illegal compressed slot 1 is flagged here and replayed from its own PC (squashed in Memory).
-    // Not in the controller: the controller sees the expanded 32-bit word, which can look legal for a reserved 16-bit encoding.
+    // Slot 1 has its own decompressor. An illegal compressed slot 1 replays alone: the controller
+    // only sees the expanded word, which can look legal for a reserved 16-bit encoding.
     if (P.SUPERSCALAR_SUPPORTED) begin : decomp1
       logic IllegalCompInstr1E, IllegalCompInstr1M;
       decompress #(P) decomp1(.InstrRawD(Instr1RawD), .InstrD(Instr1D), .IllegalCompInstrD(IllegalCompInstr1D));
       flopenrc #(1) IllegalComp1EReg(clk, reset, FlushE | ~Issue1D, ~StallE, IllegalCompInstr1D, IllegalCompInstr1E);
       flopenrc #(1) IllegalComp1MReg(clk, reset, FlushM, ~StallM, IllegalCompInstr1E, IllegalCompInstr1M);
-      // This is what is used for squash and replay in Memory for instr1 (slot 1).
+      // Used for squash and replay in Memory for instr1 (slot 1) as it doesn't have handling for illegal compressed instructions
       assign IllegalComp1M = IllegalCompInstr1M & Issue1M;
     end else begin : nodecomp1
       assign Instr1D = '0;
@@ -717,20 +688,11 @@ module ifu import cvw::*; #(parameter cvw_t P) (
   // Issue1E is a validity bit, not data: on a flush slot 1 must not issue, so it is cleared
   // (unlike PCE, which may safely go stale because InstrValidE tracks validity separately).
   flopenrc #(1)     Issue1EReg(clk, reset, FlushE, ~StallE, Issue1D, Issue1E);
-  // Slot 1 may have to be abandoned after it has already issued: slot 0 can be a conditional branch,
-  // and if it resolves taken then slot 1, the fall-through, is on the wrong path.  PCSrcE is that
-  // resolved outcome (JumpE | BranchE & BranchTakenE), so it is exactly the kill condition.
-  // This gates the register's *input*.  FlushE would be the wrong mechanism: it stops the Decode
-  // instruction from entering Execute and does nothing to an instruction already in Execute.
+  // Slot 1 is on the wrong path if slot 0's branch resolves taken: Kill1E (PCSrcE) cancels its commit.
   assign Kill1E   = PCSrcE;
   assign Commit1E = Issue1E & ~Kill1E;
-  // Carrying Issue1 to Writeback is what gates slot 1's register write.  Because these clear on
-  // flush, a trap or a misprediction that flushes the bundle also stops slot 1 from committing.
-  // Replay1M is the Memory-stage equivalent of Kill1E: slot 1's memory operation faulted, so it is
-  // abandoned here and refetched to run alone.  It cannot use FlushW, which would also discard slot 0.
+  // Slot 1's commit flag, carried to Writeback. Replay1M or a wrong slot 0 late branch clears it, any flush clears it too.
   flopenrc #(1)     Issue1MReg(clk, reset, FlushM, ~StallM, Commit1E, Issue1M);
-  // A late branch found taken in Memory abandons the slot 1 beside it, the fall-through, as Kill1E
-  // does for a branch resolved in Execute.  A late slot 1 branch is slot 1 itself, so it commits.
   flopenrc #(1)     Issue1WReg(clk, reset, FlushW, ~StallW, Issue1M & ~Replay1M & ~(LateBrWrongM & ~LateBr1M), Issue1W);
   flopenr #(P.XLEN) PCEReg(clk, reset, ~StallE, PCD, PCE);
 
@@ -750,9 +712,8 @@ module ifu import cvw::*; #(parameter cvw_t P) (
     flopenrc #(1) CompressedDReg(clk, reset, FlushD, ~StallD, CompressedF, CompressedD);
     flopenrc #(1) CompressedEReg(clk, reset, FlushE, ~StallE, CompressedD, CompressedE);
     assign PCLinkE = PCE + (CompressedE ? 'd2 : 'd4); // 'd4 means 4 but stops Design Compiler complaining about signed to unsigned conversion
-    // Slot 1's length, carried alongside slot 0's, gives the address just past slot 1.  Slot 1 starts
-    // at PCLinkE, so PCLink1E is PCLinkE plus slot 1's length.  It is a slot 1 jal's link value
-    // (datapath.sv) and, whenever slot 1 commits, the bundle's fall-through address (bpred.sv).
+    // PCLink1E: the address just past slot 1 (PCLinkE + slot 1's length).
+    // It's a slot 1 jal's link value, and the fall-through when slot 1 commits.
     if (P.SUPERSCALAR_SUPPORTED) begin : link1
       logic Compressed1D;
       flopenrc #(1) Compressed1DReg(clk, reset, FlushD, ~StallD, Compressed1F, Compressed1D);
