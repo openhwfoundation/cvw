@@ -185,7 +185,7 @@ module datapathsuperscalar import cvw::*; #(parameter cvw_t P) (
   // jalr clears bit 0 of its target. jal targets are already even and branches don't set Slot0JumpE,
   // so masking on Slot0JumpE alone is enough, and load/store addresses keep bit 0.
   assign Slot0IEUAdrE = {IEUAdrRawE[P.XLEN-1:1], IEUAdrRawE[0] & ~Slot0JumpE};
-  // Non-ALU result: return address (PC+4) for a jump, otherwise the immediate (lui)
+  // Non-ALU result: return address (PC+4) for a jump (Slot0PCLinkE), otherwise the immediate (lui)
   mux2  #(P.XLEN)  altresultmux(Slot0ImmExtE, Slot0PCLinkE, Slot0JumpE, Slot0AltResultE);
   // Final Execute result: non-ALU result when ALUResultSrcE is set, otherwise the ALU result
   mux2  #(P.XLEN)  ieuresultmux(Slot0ALUResultE, Slot0AltResultE, Slot0ALUResultSrcE, Slot0IEUResultE);
@@ -260,6 +260,7 @@ module datapathsuperscalar import cvw::*; #(parameter cvw_t P) (
     // Slot 1 uses the late ALU only when no late branch or late slot 0 does.
     assign Slot0LateM = Slot0LateRawM & (|Slot1LateSelAM | |Slot1LateSelBM);
     assign Slot1LateM = ~LateBrM & ~Slot0LateRawM & (|Slot1LateSelAM | |Slot1LateSelBM);
+    // decides the alu inputs for the late ALU in Memory, and can also forward from Writeback
     mux4  #(P.XLEN)  latesrcamux(Slot1SrcAM, Slot0IEUResultM, Slot0ResultW, Slot1ResultW, Slot1LateSelAM, LateSrcAM);
     mux4  #(P.XLEN)  latesrcbmux(Slot1SrcBM, Slot0IEUResultM, Slot0ResultW, Slot1ResultW, Slot1LateSelBM, LateSrcBM);
     alu   #(P)       latealu(.A(LateSrcAM), .B(LateSrcBM), .W64(W64_1M & ~LateBrM), .UW64(1'b0),
