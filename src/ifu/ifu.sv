@@ -481,6 +481,8 @@ module ifu import cvw::*; #(parameter cvw_t P) (
   ////////////////////////////////////////////////////////////////////////////////////////////////
   // PCNextF logic
   ////////////////////////////////////////////////////////////////////////////////////////////////
+  // Next PC, highest priority first: reset, trap/return, PC2NextF (Memory redirect), else PC1NextF.
+  // PC1NextF is the Execute or predictor redirect, defaulting to PCNextSeqF.
 
   // Memory-stage redirects: a replay goes to slot 1's PC (PCM + slot 0's length); a late branch goes to its target or its fall-through.
   if ((P.ZICSR_SUPPORTED | P.ZIFENCEI_SUPPORTED) & ~P.SUPERSCALAR_SUPPORTED & ~P.LATE_ALU_SUPPORTED) begin
