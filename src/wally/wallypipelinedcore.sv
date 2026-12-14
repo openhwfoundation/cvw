@@ -49,6 +49,17 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   logic [P.XLEN-1:0]             SrcAM;
   logic [2:0]                    Funct3E;
   logic [31:0]                   InstrD;
+  logic [31:0]                   Slot1InstrD;                                  // superscalar slot 1 instruction in Decode
+  logic                          Slot1IssueD, Slot1IssueE, Slot1IssueM, Slot1IssueW;       // superscalar slot 1 issues alongside slot 0
+  logic                          Slot1LateAD, Slot1LateBD;                         // slot 1 operand is slot 0's result (late ALU)
+  logic                          Slot1LateOKD;                                 // slot 1 could run on the late ALU
+  logic                          Slot1FuseD, FuseM;                            // the pair is fused into one indexed load (Decode / Memory)
+  logic                          Slot1FuseAdrD;                                // the pair is fused into one add + load/store at the sum
+  logic                          Slot1FuseStD;                                 // the pair is fused into one ALU op + store of its result
+  logic                          PredTakenE;                               // fetch went to slot 0's predicted target
+  logic                          LateBrM, LateBrTakenM, LateBrWrongM;      // the bundle's branch resolved in Memory
+  logic                          LateBr1M;                                 // ... and it is slot 1's
+  logic                          Slot1ReplayRawM;                              // slot 1 must re-run alone, unless it was on the wrong path
   logic [31:0]                   InstrM, InstrOrigM;
   logic [P.XLEN-1:0]             PCSpillF, PCE, PCLinkE;
   logic [P.XLEN-1:0]             PCM, PCSpillM;
@@ -59,6 +70,11 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   logic                          InstrValidD, InstrValidE, InstrValidM;
   logic                          InstrMisalignedFaultM;
   logic                          IllegalBaseInstrD, IllegalFPUInstrD, IllegalIEUFPUInstrD;
+  logic                          Slot1MemM;                           // The bundle's memory operation is slot 1's
+  logic                          Slot1IllegalM;                       // ... or slot 1 is an illegal instruction
+  logic                          Slot1IllegalCompM;                   // ... or an illegal compressed one, flagged by its decompressor
+  logic                          Slot1ReplayM;                        // ... either way slot 1 must re-run alone
+  logic                          Slot1MemFaultM;                      // Slot 1's memory operation faulted (the memory half of Slot1ReplayM)
   logic                          InstrPageFaultF, LoadPageFaultM, StoreAmoPageFaultM;
   logic                          LoadMisalignedFaultM, LoadAccessFaultM;
   logic                          StoreAmoMisalignedFaultM, StoreAmoAccessFaultM;
@@ -70,7 +86,11 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   logic                          LoadStallD;
   logic                          StoreStallD;
   logic                          SquashSCW;
-  logic                          MDUActiveE;                      // Mul/Div instruction being executed
+  logic                          MDUActiveE;                      // Mul/Div instruction being executed, in either slot
+  logic [P.XLEN-1:0]             MDUSrcAE, MDUSrcBE;              // MDU operands, from the slot holding the bundle's MDU operation
+  logic [2:0]                    MDUFunct3E, MDUFunct3M;          // MDU operation, from that slot
+  logic                          MDUW64E;                         // MDU W-type, from that slot
+  logic                          MDUIntDivE;                      // MDU integer divide, from that slot
   logic                          ENVCFG_ADUE;                     // HPTW A/D Update enable
   logic                          ENVCFG_PBMTE;                    // Page-based memory type enable
   logic [3:0]                    ENVCFG_CBE;                      // Cache Block operation enables
@@ -115,8 +135,10 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   logic                          LSUStallM;
 
   // cpu lsu interface
-  logic [2:0]                    Funct3M;
-  logic [P.XLEN-1:0]             IEUAdrE;
+  logic [2:0]                    Funct3M;                         // slot 0's funct3, to the FPU
+  logic [2:0]                    MemFunct3M;                      // the bundle's memory funct3, to the LSU
+  logic [P.XLEN-1:0]             IEUAdrE;                         // slot 0's branch / jump target, to the IFU
+  logic [P.XLEN-1:0]             LSUAdrE;                         // the bundle's memory address, to the LSU
   logic [P.XLEN-1:0]             WriteDataM;
   logic [P.XLEN-1:0]             IEUAdrM;
   logic [P.XLEN-1:0]             IEUAdrxTvalM;
@@ -158,6 +180,10 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   logic                          FCvtIntE;
   logic                          CommittedF;
   logic                          BranchD, BranchE, JumpD, JumpE;
+  logic                          Slot1BranchD, Slot1BranchE, Slot1JumpD, Slot1JumpE, Slot1PCSrcE; // slot 1 conditional branch or jal, and its outcome
+  logic                          Slot1BranchM, Slot1JumpM; // slot 1 branch or jal in Memory, for the HPM counters
+  logic                          BranchM, JumpM; // slot 0 branch or jump in Memory, for the HPM counters
+  logic [P.XLEN-1:0]             Slot1IEUAdrE, Slot1PCLinkE;              // slot 1 branch/jal target, and its link address
   logic                          DCacheStallM, ICacheStallF;
   logic                          WaitM;                           // wfi is waiting for an interrupt
 
@@ -165,7 +191,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   ifu #(P) ifu(.clk, .reset,
     .StallF, .StallD, .StallE, .StallM, .StallW, .FlushD, .FlushE, .FlushM, .FlushW,
     .InstrValidE, .InstrValidD,
-    .BranchD, .BranchE, .JumpD, .JumpE, .ICacheStallF,
+    .BranchD, .BranchE, .JumpD, .JumpE, .Branch1D(Slot1BranchD), .Branch1E(Slot1BranchE), .Jump1D(Slot1JumpD), .Jump1E(Slot1JumpE), .PCSrc1E(Slot1PCSrcE), .IEUAdr1E(Slot1IEUAdrE), .PCLink1E(Slot1PCLinkE), .ICacheStallF,
     // Fetch
     .HRDATA, .PCSpillF, .IFUHADDR,
     .IFUStallF, .IFUHBURST, .IFUHTRANS, .IFUHSIZE, .IFUHREADY, .IFUHWRITE,
@@ -174,7 +200,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
     .PCLinkE, .PCSrcE, .IEUAdrE, .IEUAdrM, .PCE, .BPWrongE, .BPRedirectD, .BPWrongM,
     // Mem
     .CommittedF, .EPCM, .TrapVectorM, .RetM, .TrapM, .InvalidateICacheM, .CSRWriteFenceM,
-    .InstrD, .InstrM, .InstrOrigM, .PCM, .PCSpillM, .IClassM, .BPDirWrongM,
+    .InstrD, .Instr1D(Slot1InstrD), .Issue1D(Slot1IssueD), .Issue1E(Slot1IssueE), .Issue1M(Slot1IssueM), .Issue1W(Slot1IssueW), .LateA1D(Slot1LateAD), .LateB1D(Slot1LateBD), .LateOK1D(Slot1LateOKD), .Fuse1D(Slot1FuseD), .FuseAdr1D(Slot1FuseAdrD), .FuseSt1D(Slot1FuseStD), .Replay1M(Slot1ReplayM), .PredTakenE, .LateBrM, .LateBr1M, .LateBrTakenM, .LateBrWrongM, .IllegalComp1M(Slot1IllegalCompM), .InstrM, .InstrOrigM, .PCM, .PCSpillM, .IClassM, .BPDirWrongM,
     .BTAWrongM, .RASPredPCWrongM, .IClassWrongM,
     // Faults out
     .IllegalBaseInstrD, .IllegalFPUInstrD, .InstrPageFaultF, .IllegalIEUFPUInstrD, .InstrMisalignedFaultM,
@@ -186,36 +212,86 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
     .PMPCFG_ARRAY_REGW, .PMPADDR_ARRAY_REGW, .InstrAccessFaultF);
 
   // integer execution unit: integer register file, datapath and controller
-  ieu #(P) ieu(.clk, .reset,
-    // Decode Stage interface
-    .InstrD, .STATUS_FS, .ENVCFG_CBE, .IllegalIEUFPUInstrD, .IllegalBaseInstrD,
-    // Execute Stage interface
-    .PCE, .PCLinkE, .FWriteIntE, .FCvtIntE, .IEUAdrE, .IntDivE, .W64E,
-    .Funct3E, .ForwardedSrcAE, .ForwardedSrcBE, .MDUActiveE, .CMOpM, .IFUPrefetchE, .LSUPrefetchM,
-    // Memory stage interface
-    .SquashSCW,  // from LSU
-    .MemRWE,     // read/write control goes to LSU
-    .MemRWM,     // read/write control goes to LSU
-    .AtomicM,    // atomic control goes to LSU
-    .WriteDataM, // Write data to LSU
-    .Funct3M,    // size and signedness to LSU
-    .SrcAM,      // to privilege and fpu
-    .RdE, .RdM, .FIntResM, .FlushDCacheM,
-    .BranchD, .BranchE, .JumpD, .JumpE,
-    // Writeback stage
-    .CSRReadValW, .MDUResultW, .FIntDivResultW, .RdW, .ReadDataW(ReadDataW[P.XLEN-1:0]),
-    .InstrValidM, .InstrValidE, .InstrValidD, .FCvtIntResW, .FCvtIntW,
-    // hazards
-    .StallD, .StallE, .StallM, .StallW, .FlushD, .FlushE, .FlushM, .FlushW,
-    .StructuralStallD, .LoadStallD, .StoreStallD, .PCSrcE,
-    .CSRReadM, .CSRWriteM, .PrivilegedM, .CSRWriteFenceM, .InvalidateICacheM);
+  // The superscalar and scalar IEUs are separate modules with separate port lists, so each is
+  // instantiated in its own generate branch.  The scalar branch ties off the slot 1 outputs, which
+  // only the superscalar IEU drives, and gives the MDU and LSU the slot 0 values (upstream wiring).
+  if (P.SUPERSCALAR_SUPPORTED) begin : ieusuper
+    ieusuperscalar #(P) ieu(.clk, .reset,
+      // Decode Stage interface
+      .Slot0InstrD(InstrD), .Slot1InstrD, .Slot1IssueD, .Slot1IssueM, .Slot1IssueW, .Slot1LateAD, .Slot1LateBD, .Slot1LateOKD, .Slot1FuseD, .Slot1FuseAdrD, .Slot1FuseStD, .FuseM, .Slot1ReplayM, .PredTakenE, .LateBrM, .LateBr1M, .LateBrTakenM, .LateBrWrongM, .Slot1MemM, .Slot1IllegalM, .STATUS_FS, .ENVCFG_CBE, .IllegalIEUFPUInstrD, .Slot0IllegalBaseInstrD(IllegalBaseInstrD),
+      // Execute Stage interface
+      .PCE, .Slot0PCLinkE(PCLinkE), .FWriteIntE, .FCvtIntE, .Slot0IEUAdrE(IEUAdrE), .LSUAdrE, .Slot0IntDivE(IntDivE), .W64E,
+      .Funct3E, .Slot0ForwardedSrcAE(ForwardedSrcAE), .Slot0ForwardedSrcBE(ForwardedSrcBE), .MDUActiveE, .CMOpM, .IFUPrefetchE, .LSUPrefetchM,
+      .MDUSrcAE, .MDUSrcBE, .MDUFunct3E, .MDUFunct3M, .MDUW64E, .MDUIntDivE,
+      // Memory stage interface
+      .SquashSCW,  // from LSU
+      .MemRWE,     // read/write control goes to LSU
+      .MemRWM,     // read/write control goes to LSU
+      .AtomicM,    // atomic control goes to LSU
+      .WriteDataM, // Write data to LSU
+      .Funct3M, .MemFunct3M,    // funct3 to MDU/FPU; size and signedness to LSU
+      .Slot0SrcAM(SrcAM),      // to privilege and fpu
+      .Slot0RdE(RdE), .Slot0RdM(RdM), .FIntResM, .FlushDCacheM,
+      .Slot0BranchD(BranchD), .Slot0BranchE(BranchE), .Slot0JumpD(JumpD), .Slot0JumpE(JumpE), .Slot1BranchD, .Slot1BranchE, .Slot1JumpD, .Slot1JumpE, .Slot1PCSrcE, .Slot1IEUAdrE, .Slot1PCLinkE, .Slot1BranchM, .Slot1JumpM, .Slot0BranchM(BranchM), .Slot0JumpM(JumpM),
+      // Writeback stage
+      .CSRReadValW, .MDUResultW, .FIntDivResultW, .Slot0RdW(RdW), .ReadDataW(ReadDataW[P.XLEN-1:0]),
+      .InstrValidM, .InstrValidE, .Slot0InstrValidD(InstrValidD), .FCvtIntResW, .FCvtIntW,
+      // hazards
+      .StallD, .StallE, .StallM, .StallW, .FlushD, .FlushE, .FlushM, .FlushW,
+      .StructuralStallD, .Slot0LoadStallD(LoadStallD), .StoreStallD, .Slot0PCSrcE(PCSrcE),
+      .CSRReadM, .CSRWriteM, .PrivilegedM, .CSRWriteFenceM, .InvalidateICacheM);
+  end else begin : scalarieu
+    ieu #(P) ieu(.clk, .reset,
+      // Decode Stage interface
+      .InstrD, .STATUS_FS, .ENVCFG_CBE, .IllegalIEUFPUInstrD, .IllegalBaseInstrD,
+      // Execute Stage interface
+      .PCE, .PCLinkE, .FWriteIntE, .FCvtIntE, .IEUAdrE, .IntDivE, .W64E,
+      .Funct3E, .ForwardedSrcAE, .ForwardedSrcBE, .MDUActiveE, .CMOpM, .IFUPrefetchE, .LSUPrefetchM,
+      // Memory stage interface
+      .SquashSCW,  // from LSU
+      .MemRWE,     // read/write control goes to LSU
+      .MemRWM,     // read/write control goes to LSU
+      .AtomicM,    // atomic control goes to LSU
+      .WriteDataM, // Write data to LSU
+      .Funct3M,    // size and signedness to LSU
+      .SrcAM,      // to privilege and fpu
+      .RdE, .RdM, .FIntResM, .FlushDCacheM,
+      .BranchD, .BranchE, .JumpD, .JumpE,
+      // Writeback stage
+      .CSRReadValW, .MDUResultW, .FIntDivResultW, .RdW, .ReadDataW(ReadDataW[P.XLEN-1:0]),
+      .InstrValidM, .InstrValidE, .InstrValidD, .FCvtIntResW, .FCvtIntW,
+      // hazards
+      .StallD, .StallE, .StallM, .StallW, .FlushD, .FlushE, .FlushM, .FlushW,
+      .StructuralStallD, .LoadStallD, .StoreStallD, .PCSrcE,
+      .CSRReadM, .CSRWriteM, .PrivilegedM, .CSRWriteFenceM, .InvalidateICacheM);
 
+    // Superscalar-only outputs: no slot 1, no late branch, no fusion.
+    assign {FuseM, LateBrM, LateBr1M, LateBrTakenM, LateBrWrongM, Slot1MemM, Slot1IllegalM} = '0;
+    assign {Slot1BranchD, Slot1BranchE, Slot1JumpD, Slot1JumpE, Slot1PCSrcE} = '0;
+    assign {Slot1BranchM, Slot1JumpM} = '0;
+    // Single issue: the bundle class is the only instruction's class, so it is exact for slot 0.
+    assign BranchM = IClassM[0];
+    assign JumpM   = IClassM[1] & ~IClassM[2];
+    assign Slot1IEUAdrE = '0;
+    // Upstream single-issue wiring: the LSU and MDU take slot 0's values.
+    assign LSUAdrE       = IEUAdrE;
+    assign MemFunct3M    = Funct3M;
+    assign MDUSrcAE      = ForwardedSrcAE;
+    assign MDUSrcBE      = ForwardedSrcBE;
+    assign MDUFunct3E    = Funct3E;
+    assign MDUFunct3M    = Funct3M;
+    assign MDUW64E       = W64E;
+    assign MDUIntDivE    = IntDivE;
+  end
+
+  // A slot 1 memory fault is replayed, not trapped, but it is folded into the LSU's FlushW input so lsu.sv
+  // stays upstream.  The LSU therefore also flushes its D$/bus stage and in-flight walk on this fault.
   lsu #(P) lsu(
-    .clk, .reset, .StallM, .FlushM, .StallW, .FlushW, .CommittedF,
+    .clk, .reset, .StallM, .FlushM, .StallW, .FlushW(FlushW | Slot1MemFaultM), .CommittedF,
     // CPU interface
-    .MemRWE, .MemRWM, .Funct3M, .Funct7M(InstrM[31:25]), .AtomicM,
+    .MemRWE, .MemRWM, .Funct3M(MemFunct3M), .Funct7M(InstrM[31:25]), .AtomicM,
     .CommittedM, .DCacheMiss, .DCacheAccess, .SquashSCW,
-    .FpLoadStoreM, .FWriteDataM, .IEUAdrE, .IEUAdrM, .WriteDataM,
+    .FpLoadStoreM(FpLoadStoreM & ~Slot1MemM), .FWriteDataM, .IEUAdrE(LSUAdrE), .IEUAdrM, .WriteDataM,
     .ReadDataW, .FlushDCacheM, .CMOpM, .LSUPrefetchM,
     // connected to ahb (all stay the same)
     .LSUHADDR, .HRDATA, .LSUHWDATA, .LSUHWSTRB, .LSUHSIZE,
@@ -263,11 +339,40 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
             HWSTRB, HWRITE, HSIZE, HBURST, HPROT, HTRANS, HMASTLOCK} = '0;
   end
 
+  // Superscalar replay.  The privileged unit holds one PC, cause and tval for the Memory stage, so it
+  // cannot describe a trap taken by slot 1 while slot 0 occupies that stage.  Rather than give it a
+  // second set, a faulting slot 1 is abandoned and re-fetched on its own: the trap below is suppressed,
+  // slot 0 (which is architecturally earlier and completed) commits, and the IFU redirects to slot 1's
+  // own PC.  Slot 1 then runs as an ordinary unpaired instruction, faults again, and traps through the
+  // existing single-issue path, so mepc, mcause and mtval are right with no change to privileged.sv.
+  // Guarded by ZICSR_SUPPORTED because without a privileged unit no trap is ever taken, and replaying
+  // a fault nothing will service would re-fetch the same instruction forever.
+  // Slot 1 has exactly two ways to need a trap -- a faulting memory operation, and an illegal
+  // instruction -- and both are the same problem: a trap the Memory stage cannot describe.  So both
+  // take the one replay path.
+  // A replayed store must have its write cancelled.  A replay withholds FlushW so that slot 0 can still
+  // commit, so the LSU cancels the write itself (see the LOAD/STORE arm of issue.sv).  A replayed load
+  // writes no memory, and Slot1IssueW already stops its register write.
+  // Slot1MemFaultM is the memory half on its own.  The LSU squashes its own faulting access, but the D$ and
+  // bus still assert a stall for it every cycle it sits in Memory.  A trap is immune because the hazard
+  // unit ignores the LSU stall under FlushWCause; a replay deliberately does not flush Writeback, so the
+  // hazard unit must ignore the stall under Slot1MemFaultM instead or the replay never leaves Memory.
+  // A fused indexed load (ieu.sv) faults the same way: its trap would name the add's PC, so the pair is
+  // replayed unfused -- slot 0 commits as the add, and the load is refetched to run and trap alone.
+  assign Slot1MemFaultM = P.ZICSR_SUPPORTED & (Slot1MemM | FuseM) &
+                      (LoadMisalignedFaultM | LoadAccessFaultM | LoadPageFaultM |
+                       StoreAmoMisalignedFaultM | StoreAmoAccessFaultM | StoreAmoPageFaultM);
+  // A slot 1 beside a late branch that turns out taken was on the wrong path: it is abandoned, not replayed.
+  assign Slot1ReplayRawM = Slot1MemFaultM | (P.ZICSR_SUPPORTED & (Slot1IllegalM | Slot1IllegalCompM));
+  assign Slot1ReplayM    = Slot1ReplayRawM & ~LateBrWrongM;
+
   // global stall and flush control
+  // The hazard unit's CSRWriteFenceM input also carries a slot 1 replay and a late-branch redirect from
+  // Memory.  Both flush D, E and M but not W, exactly like a CSR write or fence, so hazard.sv treats them alike.
   hazard hzu(
-    .BPWrongE, .BPRedirectD, .CSRWriteFenceM, .RetM, .TrapM,
+    .BPWrongE, .BPRedirectD, .CSRWriteFenceM(CSRWriteFenceM | Slot1ReplayM | LateBrWrongM), .RetM, .TrapM,
     .StructuralStallD,
-    .LSUStallM, .IFUStallF,
+    .LSUStallM(LSUStallM & ~Slot1MemFaultM), .IFUStallF,
     .FPUStallD, .ExternalStall,
     .DivBusyE, .FDivBusyE,
     .WaitM,
@@ -287,13 +392,17 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
       .FRegWriteM, .LoadStallD, .StoreStallD,
       .BPDirWrongM, .BTAWrongM, .BPWrongM,
       .RASPredPCWrongM, .IClassWrongM, .DivBusyE, .FDivBusyE,
-      .IClassM, .DCacheMiss, .DCacheAccess, .ICacheMiss, .ICacheAccess, .PrivilegedM,
-      .InstrPageFaultF, .LoadPageFaultM, .StoreAmoPageFaultM,
+      // Slot1IssueM reaches the privileged unit only to increment minstret for slot 1.  A replayed slot 1
+      // has not retired -- it is about to run again on its own -- so it must not be counted here.
+      .IClassM, .Branch0M(BranchM), .Jump0M(JumpM), .Branch1M(Slot1BranchM), .Jump1M(Slot1JumpM), .Issue1M(Slot1IssueM & ~Slot1ReplayM & ~(LateBrWrongM & ~LateBr1M)), .DCacheMiss, .DCacheAccess, .ICacheMiss, .ICacheAccess, .PrivilegedM,
+      // The six data faults are masked on replay: slot 1 raised them, but this stage describes slot 0,
+      // so the trap is deferred until slot 1 re-runs on its own and can be described correctly.
+      .InstrPageFaultF, .LoadPageFaultM(LoadPageFaultM & ~Slot1ReplayM), .StoreAmoPageFaultM(StoreAmoPageFaultM & ~Slot1ReplayM),
       .InstrMisalignedFaultM, .IllegalIEUFPUInstrD,
-      .LoadMisalignedFaultM, .StoreAmoMisalignedFaultM,
+      .LoadMisalignedFaultM(LoadMisalignedFaultM & ~Slot1ReplayM), .StoreAmoMisalignedFaultM(StoreAmoMisalignedFaultM & ~Slot1ReplayM),
       .MTimerInt, .MExtInt, .SExtInt, .MSwInt,
       .MTIME_CLINT, .IEUAdrxTvalM, .SetFflagsM,
-      .InstrAccessFaultF, .HPTWInstrAccessFaultF(HPTWInstrAccessFaultHeldF), .HPTWInstrPageFaultF(HPTWInstrPageFaultHeldF), .LoadAccessFaultM, .StoreAmoAccessFaultM, .SelHPTW,
+      .InstrAccessFaultF, .HPTWInstrAccessFaultF(HPTWInstrAccessFaultHeldF), .HPTWInstrPageFaultF(HPTWInstrPageFaultHeldF), .LoadAccessFaultM(LoadAccessFaultM & ~Slot1ReplayM), .StoreAmoAccessFaultM(StoreAmoAccessFaultM & ~Slot1ReplayM), .SelHPTW,
       .PrivilegeModeW, .SATP_REGW,
       .STATUS_MXR, .STATUS_SUM, .STATUS_MPRV, .STATUS_MPP, .STATUS_FS,
       .PMPCFG_ARRAY_REGW, .PMPADDR_ARRAY_REGW,
@@ -309,9 +418,11 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
 
   // multiply/divide unit
   if (P.ZMMUL_SUPPORTED) begin : mdu
+    // The operands, funct3, W64 and divide start come from whichever slot holds the bundle's MDU
+    // operation (see ieu.sv).
     mdu #(P) mdu(.clk, .reset, .StallM, .StallW, .FlushE, .FlushM, .FlushW,
-      .ForwardedSrcAE, .ForwardedSrcBE,
-      .Funct3E, .Funct3M, .IntDivE, .W64E, .MDUActiveE,
+      .ForwardedSrcAE(MDUSrcAE), .ForwardedSrcBE(MDUSrcBE),
+      .Funct3E(MDUFunct3E), .Funct3M(MDUFunct3M), .IntDivE(MDUIntDivE), .W64E(MDUW64E), .MDUActiveE,
       .MDUResultW, .DivBusyE);
   end else begin // no M instructions supported
     assign MDUResultW = '0;
@@ -348,6 +459,20 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
     assign {FPUStallD, FWriteIntE, FCvtIntE, FIntResM, FCvtIntW, FRegWriteM,
             IllegalFPUInstrD, SetFflagsM, FpLoadStoreM,
             FWriteDataM, FCvtIntResW, FIntDivResultW, FDivBusyE} = '0;
+  end
+
+  // Macro-op fusion pairs slot 0 with slot 1 and borrows slot 1's ALU and comparator, so it needs dual issue.
+  if (P.FUSION_SUPPORTED & ~P.SUPERSCALAR_SUPPORTED) begin : fusionneedssuperscalar
+    $error("FUSION_SUPPORTED = 1 requires SUPERSCALAR_SUPPORTED = 1");
+  end
+  // The late ALU exists only in ieusuperscalar, so it needs dual issue too.
+  if (P.LATE_ALU_SUPPORTED & ~P.SUPERSCALAR_SUPPORTED) begin : latealuneedssuperscalar
+    $error("LATE_ALU_SUPPORTED = 1 requires SUPERSCALAR_SUPPORTED = 1");
+  end
+  // The static predictor redirects fetch from Decode (BPRedirectD), which would leave a slot 1 beside a
+  // predicted-taken slot 0 on the wrong path.  Dual issue is built only with the dynamic predictors.
+  if (P.SUPERSCALAR_SUPPORTED & P.BPRED_SUPPORTED & (P.BPRED_TYPE == BP_STATIC)) begin : superscalarneedsdynamicbp
+    $error("SUPERSCALAR_SUPPORTED = 1 does not support BPRED_TYPE = BP_STATIC");
   end
 
 endmodule
