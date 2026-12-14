@@ -97,14 +97,10 @@ module csrc import cvw::*; #(parameter cvw_t P) (
   assign CounterEvent[0]    = 1'b1;                                                      // MCYCLE always increments
   assign CounterEvent[1]    = 1'b0;                                                      // Counter 1 doesn't exist
   assign CounterEvent[2]    = InstrValidNotFlushedM;                                     // MINSTRET instructions retired
-  // Slot 1 retires alongside slot 0, so minstret advances by two that cycle.  It honours
-  // mcountinhibit.IR for the same reason slot 0 does: with the counter frozen by software, an
-  // ungated second retirement would let minstret drift upward.  Slot 1 is never a CSR access, but its
-  // branches and jumps are counted below.
+  // Slot 1 retires with slot 0, so minstret gets +2; mcountinhibit.IR gates it too.
   assign Instr1RetireM      = Issue1M & InstrValidNotFlushedM & ~MCOUNTINHIBIT_REGW[2];
-  // Slot 1's branch or jal retires with slot 0.  CounterEvent[3] and [4] count slot 0 only, so slot 1
-  // adds its own increment through Instr1ClassInc below.
-  // Not gated by the MINSTRET inhibit: each counter applies its own inhibit in the loop below.
+  // Slot 1's branch or jal is added through Instr1ClassInc, since CounterEvent[3:4] count slot 0 only.
+  // Each counter applies its own inhibit.
   assign Branch1RetireM     = Branch1M & Issue1M & InstrValidNotFlushedM;
   assign Jump1RetireM       = Jump1M & Issue1M & InstrValidNotFlushedM;
   if (P.COUNTERS > 3) begin : cevent                                                   // User-defined counters
