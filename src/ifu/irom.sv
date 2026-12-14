@@ -53,7 +53,7 @@ module irom import cvw::*; #(parameter cvw_t P) (
     if (BANKW == 32)
       mux4 #(32) instrmux(Bank0F, {Bank1F[15:0], Bank0F[31:16]}, Bank1F, {Bank0F[15:0], Bank1F[31:16]}, AdrD, IROMInstrF);
     else begin : window
-      // Put the PC's bank first, then shift down to its halfword
+      // Low half = the word holding the PC (AdrD[BANKB]: 0 = Bank0, 1 = Bank1)
       logic [2*BANKW-1:0] PairF;
       mux2 #(2*BANKW) pairmux({Bank1F, Bank0F}, {Bank0F, Bank1F}, AdrD[BANKB], PairF);
       assign IROMInstrF = PairF[16*AdrD[BANKB-1:1] +: BANKW];
