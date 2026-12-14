@@ -37,7 +37,7 @@ module gshare import cvw::*; #(parameter cvw_t P,
 
   logic [1:0]             PHTBPDirF, BPDirD, BPDirE, FwdNewBPDirF;
   logic [1:0]             NewBPDirE, NewBPDirM, NewBPDirW;
-  logic [1:0]             NewBPDirFixM;
+  logic [1:0]             NewBPDirFixM;               // PHT write value in Memory: late-branch update if LateBrM, else NewBPDirM
 
   logic [k-1:0]           IndexNextF, IndexF, IndexD, IndexE, IndexM, IndexW;
 
@@ -100,7 +100,6 @@ module gshare import cvw::*; #(parameter cvw_t P,
     // BPDirM --> predicted direction of branch from fetch
     // LateBrTakenM --> resolved direction of branch in Memory
     // NewBPDirLateM --> new direction to update the PHT with (saturating counter)
-    // if branch is taken in memory, then update with NewBPDirLateM (new one), else update with NewBPDirM (old one from fecth)
     flopenrc #(2) PredictionRegM(clk, reset, FlushM, ~StallM, BPDirE, BPDirM);
     satCounter2 BPDirUpdateLateM(.BrDir(LateBrTakenM), .OldState(BPDirM), .NewState(NewBPDirLateM));
     assign NewBPDirFixM = LateBrM ? NewBPDirLateM : NewBPDirM;
