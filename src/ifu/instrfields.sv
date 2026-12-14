@@ -59,16 +59,12 @@ module instrfields import cvw::*;  #(parameter cvw_t P) (
   assign CRs2        = Instr[6:2];
 
   always_comb begin
-    // A 32-bit instruction keeps its fields in fixed positions.  They are reported whether or not
-    // the format actually uses them -- for a store or a lui some are immediate bits -- which is what
-    // issue.sv has always done.  Treating an immediate as a register number is conservative: it can
-    // refuse a legal pair, never permit an illegal one.
     Rd  = Instr[11:7];
     Rs1 = Instr[19:15];
     Rs2 = Instr[24:20];
     Recognized = 1'b1;
     // Which opcodes occupy the load/store unit.  The floating-point and atomic forms are included
-    // because they use it just as much, even though only LOAD and STORE may appear in slot 1.
+    // because they use it just as much
     case (Instr[6:0])
       7'b0000011, 7'b0000111: MemRW = 2'b10;   // load, flw/fld
       7'b0100011, 7'b0100111: MemRW = 2'b01;   // store, fsw/fsd
@@ -77,8 +73,7 @@ module instrfields import cvw::*;  #(parameter cvw_t P) (
     endcase
     IsBranch = (Instr[6:0] == 7'b1100011);
     // jal reads no register: [19:15] and [24:20] are offset bits.  Reporting them as sources would
-    // only refuse pairs, but a slot 1 jal is common enough (loop back-edges, calls) to be worth exact.
-    //   addi a5,a5,1 ; jal ra,f     jal's [19:15] may happen to be 01111 = a5: still no dependency
+    // only refuse pairs, so zero it out to eliminate a false dependency
     IsJal = (Instr[6:0] == 7'b1101111);
     if (IsJal) begin
       Rs1 = 5'b0;
