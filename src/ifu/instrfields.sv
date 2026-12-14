@@ -99,9 +99,7 @@ module instrfields import cvw::*;  #(parameter cvw_t P) (
           5'b01_010: begin Rd = Instr[11:7];                    Recognized = 1'b1; end
           // c.slli: rd and rs1 are the same register.
           5'b10_000: begin Rd = Instr[11:7]; Rs1 = Instr[11:7]; Recognized = 1'b1; end
-          // Quadrant 2 funct3 100 holds four instructions, separated by Instr[12] and whether the
-          // CR source is x0.  c.jr and c.jalr are control transfers, so they stay unrecognized and
-          // never pair; c.mv and c.add are ordinary ALU operations.
+          // Quadrant 2 funct3 100: c.jr/c.jalr stay unrecognized (control transfers); c.mv/c.add are ALU ops.
           5'b10_100:
             if (CRs2 != 5'b0) begin
               Rs2 = CRs2;
@@ -109,10 +107,7 @@ module instrfields import cvw::*;  #(parameter cvw_t P) (
               if (Instr[12]) Rs1 = Instr[11:7];   // c.add reads rd as well; c.mv does not
               Recognized = 1'b1;
             end
-          // Loads and stores.  The 3-bit forms name x8-x15, so the register number is
-          // {2'b01, field} -- not a zero-extend.  The format itself fixes the access width, so
-          // unlike the 32-bit arms in issue.sv there is no funct3 to check: being recognized here
-          // is the legality check.
+          // Loads and stores: 3-bit forms name x8-x15 ({2'b01, field}); being recognized is the legality check.
           5'b00_010: begin                                        // c.lw
             Rd  = {2'b01, Instr[4:2]};
             Rs1 = {2'b01, Instr[9:7]};
@@ -123,9 +118,7 @@ module instrfields import cvw::*;  #(parameter cvw_t P) (
             Rs2 = {2'b01, Instr[4:2]};
             MemRW = 2'b01; Recognized = 1'b1;
           end
-          // The stack-pointer forms read x2 without naming it anywhere in the encoding.  Reporting
-          // that implicit source is essential: without it a dependency on sp is invisible and the
-          // pair would issue with stale data.
+          // sp forms read x2 implicitly; without reporting it, a dependency on sp is missed.
           5'b10_010: begin                                        // c.lwsp
             Rd  = Instr[11:7];
             Rs1 = 5'd2;
@@ -164,11 +157,7 @@ module instrfields import cvw::*;  #(parameter cvw_t P) (
             Rs2 = Instr[6:2];
             MemRW = 2'b01; Recognized = 1'b1;
           end
-          // Quadrant 1 funct3 100 holds the register-register and shift-immediate ALU forms, all
-          // using the 3-bit x8-x15 encoding and separated by Instr[11:10].  The reserved
-          // combinations are left unrecognized rather than trusted: slot 1's decompressor flags an
-          // illegal compressed instruction through IllegalCompInstr1D, which nothing reads, so an
-          // illegal encoding admitted here would execute instead of trapping.
+          // Reserved combinations stay unrecognized: admitted here, they would execute instead of trap.
           5'b01_100: begin
             Rd  = {2'b01, Instr[9:7]};
             Rs1 = {2'b01, Instr[9:7]};
@@ -183,26 +172,19 @@ module instrfields import cvw::*;  #(parameter cvw_t P) (
               end
             endcase
           end
-          // Conditional branches, in either slot, exactly as a 32-bit beq.  In slot 0 it writes
-          // nothing, and if it resolves taken Kill1E squashes slot 1; in slot 1 it resolves with
-          // slot 1's own comparator.
+          // Conditional branches, in either slot, decoded like a 32-bit beq.
           5'b01_110, 5'b01_111: begin                             // c.beqz, c.bnez
             Rs1 = {2'b01, Instr[9:7]};
             IsBranch = 1'b1; Recognized = 1'b1;
           end
-          // c.lui and c.addi16sp share a key and are told apart by rd.  Both are ALU operations, so
-          // either slot may hold them.  rd = x0 is a HINT and a zero immediate is reserved, so
-          // neither is claimed here.
+          // c.lui and c.addi16sp share a key (told apart by rd); both are ALU ops. x0 hints and zero immediates aren't claimed.
           5'b01_011:
             if ((Instr[11:7] != 5'b0) & ({Instr[12], Instr[6:2]} != 6'b0)) begin
               Rd = Instr[11:7];
               if (Instr[11:7] == 5'd2) Rs1 = 5'd2;                // c.addi16sp reads sp
               Recognized = 1'b1;                                  // otherwise c.lui, no source
             end
-          // c.j and c.jal, exactly as a 32-bit jal: they read nothing, and IsJal tells issue.sv to keep
-          // them out of slot 0 and admit them to slot 1 only under its jump rules.
-          //   c.j   = jal x0, offset   writes nothing
-          //   c.jal = jal ra, offset   writes ra; RV32 only -- on RV64 this key is c.addiw
+          // c.j/c.jal decode like jal; c.jal writes ra. RV32 only: on RV64 this key is c.addiw.
           5'b01_101: begin                                        // c.j
             IsJal = 1'b1; Recognized = 1'b1;
           end
