@@ -155,16 +155,8 @@ module datapathsuperscalar import cvw::*; #(parameter cvw_t P) (
 
   // Execute stage pipeline register and logic
   //
-  // Operand capture.  The Execute stage can be held while Memory and Writeback keep moving: a divide
-  // holds it for its whole iteration (DivBusyE, FDivBusyE) while older instructions drain and bubbles
-  // follow them.  An operand that was being forwarded from Memory or Writeback when the stall began
-  // then loses its source as the producer retires, and Slot0R1E/R2E still hold the register file value read
-  // in Decode, before the producer wrote it.  Single-issue Wally never meets this, because the only
-  // instruction in Execute during such a stall is the divide itself, which latches its operands when
-  // it starts.  With two slots the other instruction of the bundle sits there too, so the registers
-  // reload the forwarded operand every cycle of the stall, and hold the right value once forwarding
-  // stops.  The two cases cannot overlap with a flush: StallE without StallM means StallECause, which
-  // is already gated by ~FlushECause, so FlushE is low whenever CaptureE is high.
+  // Operand capture: while Execute is held (divide), a forwarded operand's source can retire, so the
+  // register file is reloaded every stall cycle. FlushE is low whenever CaptureE is high, so the two never overlap.
   logic              CaptureE;                       // Execute held while Memory advances: keep forwarded operands
   logic [P.XLEN-1:0] Slot0R1ENext, R2ENext, Slot1R1ENext, Slot1R2ENext;
   // Execute stalled, Memory advancing: forwarded operand is about to leave the forwarding path
@@ -173,24 +165,25 @@ module datapathsuperscalar import cvw::*; #(parameter cvw_t P) (
   mux2  #(P.XLEN)  r1enextmux(Slot0R1D, Slot0ForwardedSrcAE, CaptureE, Slot0R1ENext);
   // Capture the forwarded B operand each stall cycle; the producer leaves the forwarding path after one cycle
   mux2  #(P.XLEN)  r2enextmux(R2D, Slot0ForwardedSrcBE, CaptureE, R2ENext);
-  // A operand register: load on advance or capture, clear on flush, otherwise hold
+  // Loads Slot0R1ENext on advance or capture, clears on flush, holds otherwise. Once the producer has left
+  // forwarding, faemux picks Slot0R1E (its no-forward input), so Slot0ForwardedSrcAE equals Slot0R1E and this reloads its own value.
   flopenrc #(P.XLEN) R1EReg(clk, reset, FlushE, ~StallE | CaptureE, Slot0R1ENext, Slot0R1E);
-  // B operand register: load on advance or capture, clear on flush, otherwise hold
+  // Loads R2ENext on advance or capture, clears on flush, holds otherwise.
   flopenrc #(P.XLEN) R2EReg(clk, reset, FlushE, ~StallE | CaptureE, R2ENext, R2E);
   // Immediate is never forwarded, so it only loads on advance
   flopenrc #(P.XLEN) ImmExtEReg(clk, reset, FlushE, ~StallE, Slot0ImmExtD, Slot0ImmExtE);
 
   // Forwarding sources in the order each slot's select encodes them: no forward, own Writeback,
   // own Memory, other Writeback, other Memory.  The encoding is relative to the slot, so slot 1's
-  // muxes below take the same four sources with the pairs swapped.  See controller.sv for priority.
+  // muxes below take the same four sources with the pairs swapped.
   mux5  #(P.XLEN)  faemux(Slot0R1E, Slot0ResultW, IFResultM, Slot1ResultW, Slot1IEUResultM, Slot0ForwardAE, Slot0ForwardedSrcAE);
   mux5  #(P.XLEN)  fbemux(R2E, Slot0ResultW, IFResultM, Slot1ResultW, Slot1IEUResultM, Slot0ForwardBE, Slot0ForwardedSrcBE);
   comparator #(P.XLEN) comp(Slot0ForwardedSrcAE, Slot0ForwardedSrcBE, Slot0BranchSignedE, Slot0FlagsE);
   mux2  #(P.XLEN)  srcamux(Slot0ForwardedSrcAE, PCE, Slot0ALUSrcAE, Slot0SrcAE);
   mux2  #(P.XLEN)  srcbmux(Slot0ForwardedSrcBE, Slot0ImmExtE, Slot0ALUSrcBE, Slot0SrcBE);
   alu   #(P)       alu(Slot0SrcAE, Slot0SrcBE, W64E, UW64E, Slot0SubArithE, Slot0ALUSelectE, Slot0BSelectE, Slot0ZBBSelectE, Funct3E, Funct7E, Slot0Rs2E, Slot0BALUControlE, Slot0BMUActiveE, Slot0CZeroE, Slot0ALUResultE, IEUAdrRawE);
-  // jalr sets the least significant bit of the target address to zero.  jal and branch targets are
-  // always even, so masking on Slot0JumpE alone is sufficient and leaves load/store addresses untouched.
+  // jalr clears bit 0 of its target. jal targets are already even and branches don't set Slot0JumpE,
+  // so masking on Slot0JumpE alone is enough, and load/store addresses keep bit 0.
   assign Slot0IEUAdrE = {IEUAdrRawE[P.XLEN-1:1], IEUAdrRawE[0] & ~Slot0JumpE};
   // Non-ALU result: return address (PC+4) for a jump, otherwise the immediate (lui)
   mux2  #(P.XLEN)  altresultmux(Slot0ImmExtE, Slot0PCLinkE, Slot0JumpE, Slot0AltResultE);
@@ -216,10 +209,8 @@ module datapathsuperscalar import cvw::*; #(parameter cvw_t P) (
   mux2  #(P.XLEN)  srcbmux1(Slot1ForwardedSrcBE, Slot1ImmExtE, Slot1ALUSrcBE, Slot1SrcBE);
   alu   #(P)       alu1(Slot1SrcAE, Slot1SrcBE, W64_1E, UW64_1E, Slot1SubArithE, Slot1ALUSelectE, Slot1BSelectE, Slot1ZBBSelectE,
                         Slot1Funct3E, Slot1Funct7E, Slot1Rs2E, Slot1BALUControlE, Slot1BMUActiveE, Slot1CZeroE, Slot1ALUResultE, Slot1IEUAdrE);
-  // Slot 1's result when it is not the ALU's, as slot 0's altresultmux: lui writes its immediate, a jal
-  // its link address.  Slot 1's link is one instruction past slot 1, so it is Slot1PCLinkE (ifu.sv), not
-  // slot 0's Slot0PCLinkE.  The jal's target is its ALU sum, Slot1IEUAdrE, which goes to the IFU.
-  //   0x100 addi a0,a0,1 ; 0x104 jal ra,f     ra = 0x108   (0x106 if the jal is a c.jal)
+  // Slot 1's non-ALU result: lui writes its immediate, a jal its link (Slot1PCLinkE, one past slot 1).
+  // The jal's target is Slot1IEUAdrE, which goes to the IFU.
   mux2  #(P.XLEN)  altresultmux1(Slot1ImmExtE, Slot1PCLinkE, Slot1JumpE, Slot1AltResultE);
   mux2  #(P.XLEN)  ieuresultmux1(Slot1ALUResultE, Slot1AltResultE, Slot1ALUResultSrcE, Slot1IEUResultE);
 
@@ -234,14 +225,8 @@ module datapathsuperscalar import cvw::*; #(parameter cvw_t P) (
       default: Slot1ResultW = Slot1IEUResultW;
     endcase
 
-  // The address handed to the load/store unit, selected from whichever slot holds the bundle's one
-  // memory operation.  Each slot's ALU already computes its own sum, so this is only a choice of which
-  // one the LSU listens to.
-  //
-  // It is deliberately a separate output from Slot0IEUAdrE rather than a mux on it.  A single instruction
-  // is never both a control transfer and a memory access -- srcamux steers its one adder to PC+imm or
-  // to rs1+imm -- which is why slot 0 can send one net to both the IFU and the LSU.  That stops being
-  // This mux picks the address that Execute sends to the load/store unit (LSUAdrE)
+  // LSU address: slot 1's sum when slot 1 holds the memory op (and it isn't fused), else slot 0's.
+  // Separate from Slot0IEUAdrE (with no mux between), since no instruction is both a jump and a memory access.
   mux2  #(P.XLEN)  lsuadrmux(Slot0IEUAdrE, Slot1IEUAdrE, Slot1MemE & ~Slot1FuseAdrE, LSUAdrE);
   // MDU operands: slot 1's forwarded values when slot 1 holds the MDU op, otherwise slot 0's
   mux2  #(P.XLEN)  mdusrcamux(Slot0ForwardedSrcAE, Slot1ForwardedSrcAE, Slot1MduE, MDUSrcAE);
@@ -252,47 +237,10 @@ module datapathsuperscalar import cvw::*; #(parameter cvw_t P) (
   // 10 or 11: Slot0IEUResultE, slot 0's ALU result. This is the fused case, where slot 0's ALU op and slot 1's store are merged into one op, so the store writes slot 0's result.
   mux3  #(P.XLEN)  writedatamux(Slot0ForwardedSrcBE, Slot1ForwardedSrcBE, Slot0IEUResultE, {Slot1FuseStE, Slot1MemE}, WriteDataE);
 
-  // Late ALU: when an operand is produced too late to forward in Execute, its consumer is recomputed one
-  // stage later, in Memory.  The one late ALU serves one instruction per bundle: a slot 1, a late branch,
-  // or a late slot 0 (table below).
-  //
-  // Slot 1 late ALU.  A slot 1 that reads slot 0's result is paired anyway and executes here, one stage
-  // late, where slot 0's result is already sitting in Slot0IEUResultM.  Its Execute-stage ALU ran on a stale
-  // operand and that result is discarded.  The operands are captured after srcamux1/srcbmux1, so an
-  // immediate or the PC arrives as it would have in Execute, and the operand that depended on slot 0 is
-  // replaced.  Slot0IEUResultM rather than IFResultM: issue.sv only makes a pair late when slot 0 is an
-  // integer ALU operation, so the FPU's integer result never applies, and its mux would lengthen the path.
-  //
-  // An operand that the bundle ahead produced too late to forward in Execute (a load, say) arrives here
-  // from Writeback instead: Slot0ResultW for that bundle's slot 0, Slot1ResultW for its slot 1.  ieu.sv chooses.
-  //
-  // The late ALU implements only the base operations, so its bit-manipulation and czero inputs are tied
-  // off and synthesis removes that logic.  issue.sv keeps every other operation out of it.  Its output
-  // goes nowhere but the Writeback register: nothing forwards from it, and ieusuperscalar.sv's Slot1SlowStallD holds
-  // back any consumer until the result reaches Slot1ResultW.
-  //
-  // For a late branch the same registers carry slot 0's branch operands instead -- its rs1 and rs2 after
-  // forwarding, which is what the comparator in Execute would have used -- and the late ALU subtracts.
-  //
-  // A late slot 0 (ieu.sv) uses the late ALU too.  Its operands reach it in two steps, as slot 1's do:
-  //   bundle A:  lw   a5, 0(a0)
-  //   bundle B:  addi a4, a5, 3     <- slot 0 is late
-  //   1. End of Execute (lateinamux): store what is available now.  Operand A is a5, still wrong -- the
-  //      load is only in Memory -- and operand B is the immediate 3, which is right.
-  //   2. Memory (latesrcamux, below): replace what came too late.  Slot1LateSelAM = 10 swaps the wrong a5
-  //      for Slot0ResultW, the loaded a5 now in Writeback; Slot1LateSelBM = 00 keeps the 3.
-  // Step 1 is needed because only the slow operand comes from Writeback; the other one (an immediate,
-  // or a register that was ready in Execute) must be carried from Execute to Memory.
-  //
-  // Names: Slot1LateInAE is late ALU operand A as chosen in Execute, Slot1SrcAM the same value stored in
-  // Memory, LateSrcAM it after the swap.  The "2" dates from when only slot 1 used the late ALU.
-  //
-  // What step 1 stores depends on who uses the late ALU (at most one instruction per bundle):
-  //   slot 1 (normal)   slot 1's ALU inputs              Slot1SrcAE, Slot1SrcBE        slot 1's operation
-  //   late branch       slot 0's two register values     Slot0ForwardedSrcAE/BE     subtract (LateBrM)
-  //   late slot 0       slot 0's ALU inputs              Slot0SrcAE, Slot0SrcBE          slot 0's operation
-  // A late slot 0 takes Slot0SrcAE/Slot0SrcBE rather than Slot0ForwardedSrcAE/BE because its operand may be the PC or
-  // an immediate, which Slot0SrcAE/Slot0SrcBE already include.  LateBrE and Slot0LateRawE are never both set.
+  // Late ALU: recomputes one bundle op in Memory when an operand came too late to forward in Execute.
+  // One per bundle: a dependent slot 1, a late branch, or a late slot 0.
+  // Execute stores both operands in Memory-stage registers (lateinamux). In Memory, an operand whose
+  // producer has reached Writeback is replaced by that result (latesrcamux).
 
   if (P.LATE_ALU_SUPPORTED) begin : lateALU
     // 00 slot 1's ALU inputs, 01 slot 0's branch operands, 10 slot 0's ALU inputs, 11 slot 1's branch operands
@@ -308,10 +256,8 @@ module datapathsuperscalar import cvw::*; #(parameter cvw_t P) (
                                      {LateALUSelectE, LateFunct3E, LateSubArithE, LateW64E, Slot1LateSelAE, Slot1LateSelBE, LateBrE, Slot0LateRawE},
                                      {Slot1ALUSelectM, Slot1Funct3M, Slot1SubArithM, W64_1M, Slot1LateSelAM, Slot1LateSelBM, LateBrM, Slot0LateRawM});
 
-    // Slot0LateM is set when slot 0 was sent late and at least one operand was really replaced.
-    //   Decode can mark slot 0 late from raw bits; if no operand is actually replaced, slot 0's Execute result is correct and is used.
-    // Slot1LateM is set only when neither a late branch (LateBrM) nor a late slot 0 (Slot0LateRawM) is using the late ALU,
-    //   and an operand was replaced for slot 1.
+    // Late flags are set only when Memory actually swaps an operand. Decode can mark slot 0 late before that is known.
+    // Slot 1 uses the late ALU only when no late branch or late slot 0 does.
     assign Slot0LateM = Slot0LateRawM & (|Slot1LateSelAM | |Slot1LateSelBM);
     assign Slot1LateM = ~LateBrM & ~Slot0LateRawM & (|Slot1LateSelAM | |Slot1LateSelBM);
     mux4  #(P.XLEN)  latesrcamux(Slot1SrcAM, Slot0IEUResultM, Slot0ResultW, Slot1ResultW, Slot1LateSelAM, LateSrcAM);
@@ -322,9 +268,7 @@ module datapathsuperscalar import cvw::*; #(parameter cvw_t P) (
                              .Funct7(7'b0), .Rs2E(5'b0), .BALUControl(3'b0), .BMUActive(1'b0), .CZero(2'b0),
                              .ALUResult(Slot1LateResultM), .Sum(Slot1LateSumM));
 
-    // Branch flags from the late ALU's subtraction A - B.  When the signs agree the difference cannot
-    // overflow, so its sign answers both comparisons; when they differ, the operand signs alone do --
-    // the same reasoning as alu.sv's slt/sltu.  Equality is compared directly rather than by zero-testing
+    // Branch flags from the late ALU's subtraction A - B. Equality is compared directly rather than by zero-testing
     // the difference, which would wait for the carry chain.
     assign LateSignA = LateSrcAM[P.XLEN-1];
     assign LateSignB = LateSrcBM[P.XLEN-1];
@@ -351,13 +295,8 @@ module datapathsuperscalar import cvw::*; #(parameter cvw_t P) (
   flopenrc #(P.XLEN) SrcAMReg(clk, reset, FlushM, ~StallM, Slot0SrcAE, Slot0SrcAM);
   flopenrc #(P.XLEN) IEUResultMReg(clk, reset, FlushM, ~StallM, Slot0IEUResultE, Slot0IEUResultM);
   flopenrc #(P.XLEN) WriteDataMReg(clk, reset, FlushM, ~StallM, WriteDataE, WriteDataRawM);
-  // Late store data: a store whose data (not address) the bundle ahead produced too late to forward
-  // in Execute -- a load, a multiply or a late ALU result -- goes on anyway, and picks the data up here
-  // in Memory, where its producer is now in Writeback (ieu.sv).
-  //   bundle A:  add a5, a5, s10     <- late: a5 is computed in Memory
-  //   bundle B:  sw  a5, 0(t4)       <- would stall a cycle; instead takes a5 from Slot0ResultW in Memory
-  // StDataLateM uses the late ALU's codes: 00 none, 10 Slot0ResultW, 11 Slot1ResultW.  Code 01 (slot 0's
-  // result in Memory, for a same-bundle consumer) never occurs for store data, so its input repeats 00's.
+  // Late store data: a store whose data came too late to forward takes it from Writeback in Memory (stdatalatemux).
+  // StDataLateM 10 picks slot 0's Writeback result, 11 slot 1's; 00 and 01 use the raw data.
   mux4 #(P.XLEN) stdatalatemux(WriteDataRawM, WriteDataRawM, Slot0ResultW, Slot1ResultW, StDataLateM, WriteDataM);
 
   // Writeback stage pipeline register and logic
