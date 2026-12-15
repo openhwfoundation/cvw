@@ -16,7 +16,7 @@ set objdump_file "${BUILD_DIR}/${TEST_NAME}.elf.objdump"
 
 dtm_ir $IR_DTMCS
 dtm_dr 32 0
-dtm_check 0x3f0
+dtm_check 0x3f0 [expr {7 << 4}]
 dtm_ir $IR_DMI
 dmi_scan $DM_DATA1 0x0badf00d 2
 dmi_scan $DM_DATA1 0 1

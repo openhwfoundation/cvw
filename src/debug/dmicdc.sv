@@ -28,49 +28,21 @@
 // and limitations under the License.
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-
-// Only one 1-bit toggle crosses in each direction. The request and
-// response payloads are held stable in their source domain while the
-// toggle is in flight, so they are sampled directly by the other
-// domain without synchronizers (bundled data). One request may be in
-// flight at a time; Busy is high from launch until the response
-// is delivered to TCK (it is low in the RspValid cycle).
-//
-// Request:  TCK: ReqToggle flips  -> clk: DMIVALID one-cycle pulse
-// Response: clk: AckToggle flips on DMIRSPVALID -> TCK: RspValid pulse
-//
-// Reset: TRST and the core reset are decoupled, so either side can be
-// reset or cleared while a transfer is in flight. A
-// dmi_reset_ctrl_half in each domain walks both sides through
-// isolate, then clear, then resume:
-//
-//   * reset_b is asynchronous and forces ISOLATE, so the other side
-//     sees the request even if this side's clock is stopped. On TCK
-//     that is TRST (trstn); on the core it is the system reset.
-//   * DTMClear is a synchronous start request (Test-Logic-Reset
-//     without TRST, or dtmhardreset). The one-cycle pulse is held
-//     until the FSM accepts it (Start && Echo == IDLE).
-//   * Isolate stops new traffic on both sides before any handshake
-//     flop is cleared: TCK blocks ReqLaunch and suppresses RspValid;
-//     the core ignores the request edge detector and will not flip
-//     AckToggle. Busy stays high so dmistat = 3 for the sequence.
-//   * Clear then resets the toggle path, including the two-flop
-//     synchronizers, so a leftover edge cannot become a phantom
-//     request or a duplicated abstract command.
-//
-// The Echo path is required: the initiator advances only when the
-// other side has finished the same phase (dmi_reset_fsm.sv,
-// ISOLATE/CLEAR/POST_CLEAR). That is the two-way handshake.
+// One toggle crosses each way; the payloads are held stable while it is in
+// flight, so they cross without synchronizers (bundled data). One access at a
+// time. A dmi_reset_ctrl_half on each side runs the isolate/clear/resume
+// handshake when either side resets, so leftover toggle edges can't become
+// phantom requests. See docs/debug/dmicdc.md for the reset and replay cases.
 
 module dmicdc #(parameter ABITS = 7) (
   // TCK domain (DTM side)
   input  logic                tck,
-  input  logic                trstn,        // asynchronous TCK-side reset_b (TRST)
-  input  logic                DTMClear,     // synchronous start (TLR or dtmhardreset)
-  input  logic                ReqSend,      // one-TCK-cycle strobe to launch a request
-  input  logic [ABITS+34-1:0] dmi,          // scanned {address, data, op}; sampled on launch
-  output logic                Busy,         // request in flight, or a reset sequence
-  output logic                RspValid,     // one-TCK-cycle pulse when the response arrives
+  input  logic                trstn,        // JTAG TRST, asynchronous
+  input  logic                DTMClear,     // dtmhardreset or Test-Logic-Reset entry (one cycle)
+  input  logic                ReqSend,      // Update-DR of an accepted read or write (one cycle)
+  input  logic [ABITS+34-1:0] dmi,          // {address, data, op} scanned in
+  output logic                Busy,         // reported busy (dmistat/op = 3)
+  output logic                RspValid,     // response delivered (one cycle)
   output logic [31:0]         RspData,
   output logic [1:0]          RspOp,
 
@@ -89,17 +61,20 @@ module dmicdc #(parameter ABITS = 7) (
   input  logic [31:0]         DMIRSPDATA,
   input  logic [1:0]          DMIRSPOP,
   /* verilator lint_off UNUSEDSIGNAL */
-  input  logic                DMIRSPREADY,  // unused: the DM doesn't backpressure for now
+  input  logic                DMIRSPREADY,  // unused: the DM doesn't backpressure
   /* verilator lint_on UNUSEDSIGNAL */
   input  logic                DMIRSPVALID
 );
 
   // TCK domain
   logic                Isolate, Clear;
-  logic                Start, StartHold;
+  logic                DTMClearHold;
   logic [1:0]          PhaseOut, EchoOut;
   logic                ClrAck;
-  logic                ReqLaunch;
+  logic                ReqLaunch, ReqNew, ReqDefer, Replay;
+  logic                ReplayPend, InFlight;
+  logic                TckResetActive, TckResetTail, TckReset;
+  logic                Outstanding, LaunchBlocked;
   logic                ReqToggle;
   logic [ABITS+34-1:0] ReqHold;
   logic                AckToggleTck, AckToggleTckPrev;
@@ -116,25 +91,22 @@ module dmicdc #(parameter ABITS = 7) (
   // Reset controller (both sides)
   ///////////////////////////////////////////
 
-  // Latch a one-cycle (or short) start request until the local FSM
-  // leaves IDLE, which is when Start is accepted. TRST clears the
-  // latch: reset_b already started the sequence.
+  // Hold the DTMClear pulse until the TCK FSM leaves IDLE; a pulse during a
+  // running sequence merges into it
   always_ff @(posedge tck, negedge trstn)
-    if (~trstn)                 StartHold <= 1'b0;
-    else if (DTMClear)          StartHold <= 1'b1;
-    else if (PhaseOut != 2'b00) StartHold <= 1'b0;
+    if (~trstn)                 DTMClearHold <= 1'b0;
+    else if (DTMClear)          DTMClearHold <= 1'b1;
+    else if (PhaseOut != 2'b00) DTMClearHold <= 1'b0;
 
-  assign Start = StartHold;
-
+  // TCK side: TRST forces a sequence through reset_b; DTMClear starts one
   dmi_reset_ctrl_half tckrst (
     .clock(tck), .reset_b(trstn),
-    .Start, .IsoAck(1'b1), .ClrAck(1'b1),
+    .Start(DTMClearHold), .IsoAck(1'b1), .ClrAck(1'b1),
     .PhaseIn(DMPhase), .EchoIn(DMEcho),
     .Isolate, .Clear, .PhaseOut, .EchoOut
   );
 
-  // The core has no synchronous clear request; its reset_b is the
-  // (active-high) system reset, inverted for ResetCtrl.
+  // Core side: only the system reset starts a sequence
   dmi_reset_ctrl_half dmrst (
     .clock(clk), .reset_b(~reset),
     .Start(1'b0), .IsoAck(1'b1), .ClrAck(1'b1),
@@ -146,39 +118,67 @@ module dmicdc #(parameter ABITS = 7) (
   // Request: TCK -> clk
   ///////////////////////////////////////////
 
-  // Launch only when idle. Isolate blocks a launch for the whole
-  // reset sequence, including the cycles after Clear has already
-  // dropped the in-flight Busy term.
-  assign ReqLaunch = ReqSend & ~Busy & ~Isolate;
+  // -----------------------------------------
+  // TCK-side resets: forget, don't replay
+  // -----------------------------------------
+  // dtmhardreset, Test-Logic-Reset and TRST forget any outstanding access
+  // (spec: dtmhardreset) and are not reported busy. TckReset spans the
+  // pending start, the FSM's phases, and the tail until Isolate drops.
+  assign TckResetActive = DTMClearHold | (PhaseOut != 2'b00);
+  always_ff @(posedge tck, negedge trstn)
+    if (~trstn)              TckResetTail <= 1'b1;
+    else if (TckResetActive) TckResetTail <= 1'b1;
+    else if (~Isolate)       TckResetTail <= 1'b0;
+  assign TckReset = TckResetActive | TckResetTail;
 
-  // Payload (hold) register. No reset: the DM only samples it on
-  // DMIVALID, which can't occur until after a launch has loaded it.
-  flopen #(ABITS+34) reqholdreg (tck, ReqLaunch, dmi, ReqHold);
+  // -----------------------------------------
+  // Launch, hold and replay
+  // -----------------------------------------
+  // An access whose Capture-DR reported not-busy must complete. If a core
+  // reset sequence blocks or wipes it, hold it in ReqHold and launch it
+  // when the sequence is over; Busy stays high until it completes.
+  // InFlight also counts the response cycle, which Isolate may block.
+  assign InFlight      = (ReqToggle ^ AckToggleTck) | (AckToggleTck ^ AckToggleTckPrev);
+  assign Outstanding   = ReplayPend | (ReqToggle ^ AckToggleTck);
+  assign LaunchBlocked = Isolate | DTMClearHold | Outstanding;
+
+  assign ReqNew    = ReqSend & ~LaunchBlocked;  // launch now
+  assign ReqDefer  = ReqSend & LaunchBlocked;   // hold for launch after the sequence
+
+  // Nothing can be in flight here: CLEAR reset the toggles (monitor check c)
+  assign Replay    = ReplayPend & ~Isolate & ~TckResetActive;
+  assign ReqLaunch = ReqNew | Replay;
+
+  // Replay an access a core reset wiped in flight; DTMClear forgets it
+  always_ff @(posedge tck, negedge trstn)
+    if (~trstn)                                           ReplayPend <= 1'b0;
+    else if (DTMClear | Replay)                           ReplayPend <= 1'b0;
+    else if (ReqDefer | (Isolate & InFlight & ~TckReset)) ReplayPend <= 1'b1;
+
+  // -----------------------------------------
+  // Request crossing
+  // -----------------------------------------
+  // Payload: sampled by the DM only after a launch has loaded it (trstn must
+  // reset the TCK side at power-up); a replay relaunches the value held
+  flopen #(ABITS+34) reqholdreg (tck, ReqNew | ReqDefer, dmi, ReqHold);
   assign {DMIADDR, DMIDATA, DMIOP} = ReqHold;
 
-  // Toggle and its synchronizer. Cleared only in the CLEAR phase,
-  // after both sides have isolated, so a mid-flight edge cannot
-  // appear as a new request on the other side.
+  // Toggle and synchronizers are cleared only in CLEAR, after both sides isolate
   flopenr #(1) reqtogglereg (tck, Clear, ReqLaunch, ~ReqToggle, ReqToggle);
-
-  // TCK -> clk synchronizer
   syncr reqsync (clk, DMClear, ReqToggle,  ReqToggleClk);
-  flopr #(1) reqtoggleprev (clk, DMClear, ReqToggleClk, ReqToggleClkPrev);
+
+  // Edge detector holds while isolated, so a replay launched just before the
+  // core leaves isolation waits instead of being lost
+  flopenr #(1) reqtoggleprev (clk, DMClear, ~DMIsolate, ReqToggleClk, ReqToggleClkPrev);
 
   assign DMIVALID = ~DMIsolate & (ReqToggleClk ^ ReqToggleClkPrev);
-
-  // The CDC can always take a response; the DM answers the cycle after
-  // DMIVALID and never applies backpressure.
-  assign DMIREADY = 1'b1;
+  assign DMIREADY = 1'b1;   // the DM answers the cycle after DMIVALID
 
   ///////////////////////////////////////////
   // Response: clk -> TCK
   ///////////////////////////////////////////
 
-  // Capture the response and flip the ack toggle on the same edge.
-  // The response register holds until the next accepted DMIRSPVALID.
-  // Isolate/Clear drop an in-flight DM response so it cannot come
-  // out as RspValid after the crossing is cleared.
+  // Capture the response and flip the ack toggle together; dropped while isolated
   assign AckToggleNext = ~AckToggle;
   assign AckEn         = DMIRSPVALID & ~DMIsolate;
 
@@ -187,11 +187,12 @@ module dmicdc #(parameter ABITS = 7) (
                              {DMIRSPDATA, DMIRSPOP},
                              {RspData, RspOp});
 
-  // clk -> TCK Synchronizer
   syncr acksync (tck, Clear, AckToggle, AckToggleTck);
   flopr #(1) acktoggleprev (tck, Clear, AckToggleTck, AckToggleTckPrev);
 
-  assign RspValid = ~Isolate & (AckToggleTck ^ AckToggleTckPrev);
-  assign Busy     = Isolate | (ReqToggle ^ AckToggleTck);
+  // DTMClearHold drops a forgotten access's response before Isolate rises
+  assign RspValid = ~Isolate & ~DTMClearHold & (AckToggleTck ^ AckToggleTckPrev);
+  // During a TCK-side reset only an access held for later launch is busy
+  assign Busy     = TckReset ? ReplayPend : LaunchBlocked;
 
 endmodule

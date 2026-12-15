@@ -8,12 +8,20 @@
 #   TV_IR <width> <tdi>             IR scan (OpenOCD can't return the
 #                                   IR's TDO, so there is no Spike value)
 #   TV_DR <width> <tdi> <tdo>       DR scan; tdo is what Spike shifted out
-#   TV_TLR                          Test-Logic-Reset (TMS high), then idle
+#   TV_TLR [<n>]                    Test-Logic-Reset (TMS high for n TCK,
+#                                   default 5), then idle
 #   TV_TRST                         Pulse the TRST pin (testbench only;
 #                                   Spike is taken through Test-Logic-Reset)
 #   TV_SYSRESET [<0|1>]             Pulse SoC reset_ext, or assert (1) /
 #                                   release (0) it (testbench only; Spike
 #                                   is not reset)
+#   TV_SYSRESET_SCAN <bit> <len>    Pulse reset_ext for len TCK, starting
+#                                   at shift bit <bit> of the next raw
+#                                   scan (testbench only)
+#   TV_SYSRESET_AFTER <clks> <len>  After the next raw scan's Update and
+#                                   one idle cycle, wait clks clk cycles,
+#                                   then pulse reset_ext for len clk
+#                                   cycles (testbench only)
 #   TV_CDCWAIT                      Clock TCK and wait on clk for a
 #                                   ResetCtrl sequence (testbench only)
 #   TV_TCK <ns>                     TCK half-period for the raw scans
@@ -44,9 +52,13 @@ set IR_BYPASS 0x1f
 # Wally's IDCODE (config P.JEDEC, src/debug/data_reg.sv): version 1,
 # part 0x002a, manufacturer 0x602 (OpenHW Group, JEP106 bank 13 id 0x02).
 set WALLY_IDCODE 0x1002ac05
-# Wally's dtmcs after reset: errinfo=4, idle=0, dmistat=0, abits=7,
+# Wally's dtmcs after reset: errinfo=4, idle=1, dmistat=0, abits=7,
 # version=1.
-set WALLY_DTMCS 0x00100071
+set WALLY_DTMCS 0x00101071
+# dtmcs.idle: one Run-Test/Idle cycle after each DMI scan is enough
+# when TCK is at least 4 times slower than clk (the default TCK is
+# about 10 times slower).
+set WALLY_IDLE [expr {($WALLY_DTMCS >> 12) & 7}]
 
 proc dtm_ir {ir} {
     global DTM_TAP
@@ -70,9 +82,9 @@ proc dtm_dr_unscanned {width tdi} {
     echo [format "TV_DR %d 0x%x 0x0" $width $tdi]
 }
 
-proc dtm_tlr {} {
+proc dtm_tlr {{n 5}} {
     pathmove RESET IDLE
-    echo "TV_TLR"
+    if {$n == 5} { echo "TV_TLR" } else { echo "TV_TLR $n" }
 }
 
 # Pulse TRST. Spike has no TRST pin that OpenOCD can drive here, so
@@ -93,6 +105,14 @@ proc dtm_sysreset {{hold ""}} {
 }
 
 proc dtm_cdc_wait {} { echo "TV_CDCWAIT" }
+
+# Core reset in the middle of the next raw scan's shift (testbench
+# only; Spike is not reset).
+proc dtm_sysreset_scan {bit len} { echo "TV_SYSRESET_SCAN $bit $len" }
+
+# Core reset clks clk cycles after the next raw scan's access is
+# launched (testbench only; Spike is not reset).
+proc dtm_sysreset_after {clks len} { echo "TV_SYSRESET_AFTER $clks $len" }
 
 proc dtm_tck {ns} { echo "TV_TCK $ns" }
 proc dtm_rti {n} { echo "TV_RTI $n" }
@@ -142,4 +162,41 @@ proc dtm_restore_dmi {} {
 # sides back in step with dtm_ir.
 proc dtm_ir_unscanned {width tdi} {
     echo [format "TV_IR %d 0x%x" $width $tdi]
+}
+
+# Leave the DTM with a sticky busy error, deterministically. With TCK 5
+# times faster than clk and no Run-Test/Idle, the Capture-DR of the
+# scan after a dmi read comes 2 TCK (under half a clk cycle) after the
+# read's Update-DR, long before the read can reach the DM. That capture
+# must report busy (op 3), set the sticky error, and ignore the access
+# scanned in by the same scan ({addr tdi op}, a nop by default). Leaves
+# IR = dmi and the default TCK and Run-Test/Idle. Spike answers at once,
+# so the check uses the spec value.
+proc dmi_make_sticky {raddr {addr 0} {tdi 0} {op 0}} {
+    global IR_DMI
+    dtm_ir $IR_DMI
+    dtm_tck 1
+    dtm_rti 0
+    dmi_scan $raddr 0 1
+    dmi_scan $addr $tdi $op
+    dtm_check 0x3 3
+    dtm_tck 52
+    dtm_rti 1
+}
+
+# Have the DTM accept a dmi access ({addr data op}) and hold it without
+# letting it reach the DM, then keep it held (testbench only). A core
+# reset asserted during the scan's shift, after its Capture-DR reported
+# not-busy, isolates the crossing before Update-DR, so dmicdc accepts the
+# access and holds it until the reset sequence is over. The core reset is
+# then asserted again and left on: release it with "dtm_sysreset 0", and
+# the access is launched (or, after dtmhardreset, forgotten).
+proc dmi_hold_in_reset {addr data op} {
+    global IR_DMI
+    dtm_ir $IR_DMI
+    dtm_tck 20
+    dtm_sysreset_scan 30 100
+    dmi_scan $addr $data $op
+    dtm_sysreset 1
+    dtm_tck 52
 }

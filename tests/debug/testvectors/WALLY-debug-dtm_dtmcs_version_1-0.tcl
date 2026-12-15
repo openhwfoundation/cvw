@@ -15,7 +15,7 @@ set objdump_file "${BUILD_DIR}/${TEST_NAME}.elf.objdump"
 
 dtm_ir $IR_DTMCS
 dtm_dr 32 0
-dtm_check 0xf
+dtm_check 0xf 1
 
 dtm_restore_dmi
 halt_hart

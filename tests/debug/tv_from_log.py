@@ -34,7 +34,7 @@
 #       <value>, expect those bits of <value> (the spec value).
 #   TV_SCAN_ALT <mask> <value>
 #       Also accept TDO whose mask bits equal <value>'s.
-#   TV_TLR, TV_TCK <ns>, TV_RTI <n>
+#   TV_TLR [<n>], TV_TCK <ns>, TV_RTI <n>
 #       Test-Logic-Reset; TCK half-period; Run-Test/Idle cycles before
 #       each raw scan (testbench timing only).
 #   TV_TRST
@@ -42,6 +42,13 @@
 #   TV_SYSRESET [<0|1>]
 #       Pulse the SoC reset_ext (no argument), or assert (1) / release
 #       (0) it. Testbench only: Spike is not reset.
+#   TV_SYSRESET_SCAN <bit> <len>
+#       Pulse reset_ext for <len> TCK, starting at shift bit <bit> of the
+#       next raw scan (testbench only).
+#   TV_SYSRESET_AFTER <clks> <len>
+#       After the next raw scan's Update-xR and one Run-Test/Idle cycle,
+#       wait <clks> clk cycles, then pulse reset_ext for <len> clk
+#       cycles (testbench only).
 #   TV_CDCWAIT
 #       Clock TCK and wait on clk for a ResetCtrl sequence to finish
 #       (testbench only).
@@ -97,8 +104,14 @@ def main(logname, tvname):
                                 "tdi": int(args[1], 0),
                                 "tdo": int(args[2], 0) if len(args) > 2 else None,
                                 "mask": None, "alt": None, "note": ""})
-            elif name in ("TV_TLR", "TV_TRST", "TV_CDCWAIT"):
+            elif name == "TV_TLR":
+                vectors.append({"raw": "tlr" if not args else f"tlr {int(args[0])}"})
+            elif name in ("TV_TRST", "TV_CDCWAIT"):
                 vectors.append({"raw": name[3:].lower()})
+            elif name == "TV_SYSRESET_SCAN":
+                vectors.append({"raw": f"sysresetscan {int(args[0])} {int(args[1])}"})
+            elif name == "TV_SYSRESET_AFTER":
+                vectors.append({"raw": f"sysresetafter {int(args[0])} {int(args[1])}"})
             elif name == "TV_SYSRESET":
                 vectors.append({"raw": "sysreset" if not args else f"sysreset {int(args[0])}"})
             elif name in ("TV_TCK", "TV_RTI"):

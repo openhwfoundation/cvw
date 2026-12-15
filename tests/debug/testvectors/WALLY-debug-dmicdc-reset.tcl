@@ -73,6 +73,9 @@ dtm_ir $IR_DTMCS
 dtm_dr 32 0
 dtm_check $DMISTAT_MASK 0
 
+# The reset wiped the write in flight; dmicdc replays it on the reset
+# DM, so by now it has completed and dmistat is 0 (testbench monitor
+# check a confirms the write really did complete).
 # A NOP scan must not present a leftover response (op = 0).
 dtm_ir $IR_DMI
 dmi_scan 0 0 0

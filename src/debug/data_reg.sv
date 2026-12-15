@@ -60,7 +60,7 @@ module data_reg import cvw::*; #(parameter cvw_t P) (
   idreg #(32) idcode(tck, tdi, resetn, P.JEDEC, ShiftDR, ClockDR, tdo_idcode);
 
   // DTMCS TODO (JACOB): Debug Spec Section 6.1.4
-  internalreg #(32) dtmcsreg(tck, tdi, resetn, DTMCSNext, {11'b0, 3'd4, 6'd0, 2'b0, P.DTM_ABITS, 4'b1},
+  internalreg #(32) dtmcsreg(tck, tdi, resetn, DTMCSNext, {11'b0, 3'd4, 3'd0, 3'd1, 2'b0, P.DTM_ABITS, 4'b1},
   ShiftDR, ClockDR, dtmcs, tdo_dtmcs);
 
   // DMI

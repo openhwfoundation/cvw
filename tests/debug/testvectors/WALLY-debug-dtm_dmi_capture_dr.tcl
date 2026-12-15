@@ -10,6 +10,9 @@
 # DTM must then report busy (op 3) or the real result, never op 0
 # with other data. A write at the fast TCK, read back slowly,
 # shows the DTM handles scans at that speed.
+# Sticky op: after a capture reports busy (dmi_make_sticky), the read
+# that caused it finishes, but a capture long after must still report
+# op 3: op is not updated while it is sticky.
 ######################################################################
 log_output "${BUILD_DIR}/log/${TEST_NAME}.log"
 debug_level 3
@@ -45,6 +48,12 @@ dtm_ir $IR_DMI
 dmi_scan $DM_DATA0 0 1
 dmi_scan 0 0 0
 dtm_check 0x3fffffffc
+dmi_make_sticky $DM_DATA1
+dtm_rti 64
+dmi_scan 0 0 0
+dtm_check 0x3 3
+dtm_rti 1
+dtmcs_write [expr {1 << 16}]
 
 dtm_restore_dmi
 halt_hart

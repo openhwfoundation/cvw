@@ -82,8 +82,6 @@ module dtm import cvw::*; #(parameter cvw_t P) (
   logic        RspValid;
   logic [31:0] RspData;
   logic [1:0]  RspOp;
-  logic        Discard;
-  logic        RspDeliver;
   logic [31:0] NextData;
 
   // Test Data Register Stuff
@@ -96,6 +94,7 @@ module dtm import cvw::*; #(parameter cvw_t P) (
   logic        DMIReset;
   logic        DTMClear;
   logic        Sticky;
+  logic        ResetnQ;
 
   logic [1:0]  DMIStatus;
 
@@ -142,8 +141,10 @@ module dtm import cvw::*; #(parameter cvw_t P) (
   assign UpdateDTMCS = UpdateDR  & (CurrentInst[4:0] == 5'b10000);
 
   // Launch a DMI access on Update-DR for a read or write, unless the
-  // sticky busy error is set. Busy can't be high here: a scan that
-  // captured busy has already set Sticky. dmicdc also gates on ~Busy.
+  // sticky busy error is set. A scan that captured busy has already set
+  // Sticky, so Busy is only high here if a core-reset sequence started
+  // after this scan's Capture-DR; dmicdc then holds the access and
+  // replays it when the sequence is over.
   assign ReqSend = UpdateDMI & ~Sticky & ((dmi[1:0] == RD) | (dmi[1:0] == WR));
 
   // DTMClear starts a CDC isolate/clear: Test-Logic-Reset without
@@ -152,7 +153,12 @@ module dtm import cvw::*; #(parameter cvw_t P) (
   // would begin when TRST is released.
   assign DTMHardReset = UpdateDTMCS & dtmcs[17];
   assign DMIReset     = UpdateDTMCS & dtmcs[16];
-  assign DTMClear     = DTMHardReset | (~resetn & trstn);
+  // Start on entry to Test-Logic-Reset only, not for as long as the
+  // TAP stays there, so one TLR starts one sequence.
+  always_ff @(posedge tck, negedge trstn)
+    if (~trstn) ResetnQ <= 1'b0;
+    else        ResetnQ <= resetn;
+  assign DTMClear     = DTMHardReset | (~resetn & ResetnQ);
 
   dmicdc #(P.DTM_ABITS) cdc (.tck, .trstn, .DTMClear, .ReqSend, .dmi,
     .Busy, .RspValid, .RspData, .RspOp,
@@ -160,19 +166,18 @@ module dtm import cvw::*; #(parameter cvw_t P) (
     .DMIADDR, .DMIDATA, .DMIOP, .DMIREADY, .DMIVALID,
     .DMIRSPDATA, .DMIRSPOP, .DMIRSPREADY, .DMIRSPVALID);
 
-  assign DTMCSNext = {11'b0, 3'd4, DTMHardReset, DMIReset, 1'b0, 3'd0, DMIStatus, P.DTM_ABITS, 4'b1};
+  // dtmcs: errinfo = 4 (no further information), dtmhardreset and
+  // dmireset read 0, idle = 1 (one Run-Test/Idle cycle is enough when
+  // TCK is at least 4 times slower than clk; a debugger must still
+  // check dmistat), dmistat, abits, version = 1 (0.13 and 1.0).
+  assign DTMCSNext = {11'b0, 3'd4, 2'b0, 1'b0, 3'd1, DMIStatus, P.DTM_ABITS, 4'b1};
 
-  // Sticky busy error: set when a scan captures dmi while an access
-  // is in flight Isolate is included in the busy signal so if the
-  // debug module is resetting the DMI and a DMI command comes over
-  // JTAG, the sticky bit is set.
+  // Sticky busy error: set when a scan captures dmi while Busy (an
+  // access in flight or held, or a core-initiated reset sequence). The
+  // access scanned in by that scan is then ignored, as the spec defines
+  // busy. Busy is decided at Capture-DR: an access whose capture saw
+  // not-busy is always carried out (see the replay in dmicdc).
   flopenr #(1) stickyreg (tck, ~resetn | DMIReset | DTMHardReset, CaptureDMI & Busy, 1'b1, Sticky);
-
-  // An access in flight can't be cancelled across the crossing. After
-  // dtmhardreset or Test-Logic-Reset, drop its response when it arrives.
-  // Cleared whenever nothing is in flight (Busy also drops in the
-  // RspValid cycle), which also initializes it on the first TCK edge.
-  flopenr #(1) discardreg (tck, ~Busy, ~resetn | DTMHardReset, 1'b1, Discard);
 
   // DMI result captured by the next scan. Update-DR records the address
   // and data scanned in; the response then replaces the data for a read
@@ -181,7 +186,8 @@ module dtm import cvw::*; #(parameter cvw_t P) (
   // busy. Based on the Debug Module Interface Signals found in
   // Appendix A.3 of the v1.0 Debug Specification.
   // DMIOP is dmicdc's held request op, stable until the next launch.
-  assign RspDeliver = RspValid & ~Discard;
+  // RspValid never carries the response of an access forgotten by
+  // dtmhardreset or Test-Logic-Reset: dmicdc drops it.
   assign NextData   = (DMIOP == RD) ? RspData : DMINextReg[33:2];
 
   always_ff @(posedge tck or negedge trstn) begin
@@ -189,14 +195,14 @@ module dtm import cvw::*; #(parameter cvw_t P) (
       DMINextReg <= '0;
     end else if (~resetn | DTMHardReset) begin
       DMINextReg <= '0;
-    end else if (RspDeliver) begin
+    end else if (RspValid) begin
       DMINextReg[33:0] <= {NextData, RspOp};
-    end else if (UpdateDMI & ~Sticky & ~Busy) begin
+    end else if ((UpdateDMI & ~Sticky & ~Busy) | ReqSend) begin
       DMINextReg[P.DTM_ABITS+34-1:2] <= dmi[P.DTM_ABITS+34-1:2];
     end
   end
 
-  assign DMIStatus = (Sticky | Busy) ? 2'b11 : RspDeliver ? RspOp : DMINextReg[1:0];
-  assign DMINext   = {DMINextReg[P.DTM_ABITS+34-1:34], RspDeliver ? NextData : DMINextReg[33:2], DMIStatus};
+  assign DMIStatus = (Sticky | Busy) ? 2'b11 : RspValid ? RspOp : DMINextReg[1:0];
+  assign DMINext   = {DMINextReg[P.DTM_ABITS+34-1:34], RspValid ? NextData : DMINextReg[33:2], DMIStatus};
 
 endmodule

@@ -85,6 +85,18 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
   // start of a new test (that would restart the replay forever).
   bit mid_test_reset = 1'b0;
 
+  // "sysresetscan <bit> <len>" (testbench only): pulse reset_ext for
+  // <len> TCK cycles, starting at shift bit <bit> of the next raw scan.
+  int scan_reset_bit = -1;
+  int scan_reset_len = 0;
+
+  // "sysresetafter <clks> <len>" (testbench only): after the next raw
+  // scan's Update-xR, take one more TCK edge (so a DMI access is
+  // launched), wait <clks> clk cycles with TCK stopped, then pulse
+  // reset_ext for <len> clk cycles.
+  int after_reset_clks = -1;
+  int after_reset_len = 0;
+
   // ANSII color codes
   string red     = "\033[1;31m"; // Red text
   string green   = "\033[1;32m"; // Green text
@@ -116,6 +128,16 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
     rti_cycles = n;
   endfunction
 
+  function void setAfterReset(input int clks, input int len);
+    after_reset_clks = clks;
+    after_reset_len = len;
+  endfunction
+
+  function void setScanReset(input int bitno, input int len);
+    scan_reset_bit = bitno;
+    scan_reset_len = len;
+  endfunction
+
   function void setCurIr(input logic [4:0] ir);
     cur_ir = ir;
   endfunction
@@ -123,6 +145,75 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
   function logic [4:0] getCurIr();
     return cur_ir;
   endfunction
+
+  function int unsigned getCdcErrors();
+    return CdcErrors;
+  endfunction
+
+  // ----------------------------------------------------------------
+  //  DMI clock-domain-crossing monitor
+  // ----------------------------------------------------------------
+  // Watches the DTM's TCK side through hierarchical references, so it
+  // checks every debug test, not only the ones that try to break it.
+  // Failures are added to DebuggerErrors in reportErrors().
+  //
+  // (a) A DMI op accepted at Update-DR (read or write, no sticky error)
+  //     must complete before a Capture-DR reports not-busy: its response
+  //     must reach the TCK side (RspValid). Only a deliberate clear
+  //     (Test-Logic-Reset, dtmhardreset, TRST) may drop it. A debugger
+  //     treats busy as "this scan was ignored, the one before it is
+  //     still running", so an op lost after its Capture-DR said not-busy
+  //     can't be reported by setting busy later; it has to be carried out.
+  //     Catches an op dropped at Update-DR and one wiped in flight.
+  // (b) The TCK-side reset FSM starts one isolate/clear sequence per
+  //     trigger edge (entering Test-Logic-Reset, or dtmhardreset).
+  //     TRST forces ISOLATE directly, so it is not counted.
+  // (c) A replay never launches while a request toggle is still in flight
+  //     (dmicdc doesn't gate Replay on it: the CLEAR phase is meant to
+  //     guarantee it). Launching then would flip ReqToggle back, cancel
+  //     the pending edge and lose the access.
+  `define CDC_DTM testbench.dut.debug.dtm
+  int unsigned CdcErrors = 0;
+  logic        CdcOwed = 1'b0, CdcTrigPending = 1'b0, CdcDTMClearQ = 1'b0;
+
+  always @(posedge tck or negedge trstn) begin
+    if (~trstn) begin
+      CdcOwed        <= 1'b0;
+      CdcTrigPending <= 1'b0;
+      CdcDTMClearQ   <= 1'b0;
+    end else begin
+      // (a)
+      if (`CDC_DTM.CaptureDMI & CdcOwed & ~`CDC_DTM.Busy & ~`CDC_DTM.Sticky & ~`CDC_DTM.cdc.RspValid) begin
+        $display("%sFAILED:%s dmicdc: an accepted DMI op never completed, but a capture reports op=%0d",
+                 red, normal, `CDC_DTM.DMIStatus);
+        CdcErrors++;
+        CdcOwed <= 1'b0;                   // report each lost op once
+      end else if (`CDC_DTM.DTMClear | `CDC_DTM.cdc.RspValid)
+        CdcOwed <= 1'b0;
+      else if (`CDC_DTM.ReqSend)
+        CdcOwed <= 1'b1;
+
+      // (c)
+      if (`CDC_DTM.cdc.Replay & `CDC_DTM.cdc.InFlight) begin
+        $display("%sFAILED:%s dmicdc: replay launched while a request was still in flight",
+                 red, normal);
+        CdcErrors++;
+      end
+
+      // (b)
+      CdcDTMClearQ <= `CDC_DTM.DTMClear;
+      if (`CDC_DTM.cdc.tckrst.fsm.state == 2'b00 && `CDC_DTM.cdc.tckrst.fsm.nextState == 2'b01) begin
+        if (~CdcTrigPending) begin
+          $display("%sFAILED:%s dmicdc: TCK-side reset sequence started again with no new trigger",
+                   red, normal);
+          CdcErrors++;
+        end
+        CdcTrigPending <= 1'b0;
+      end else if (`CDC_DTM.DTMClear & ~CdcDTMClearQ)
+        CdcTrigPending <= 1'b1;
+    end
+  end
+  `undef CDC_DTM
 
   // ----------------------------------------------------------------
   //  Write instruction task.
@@ -193,6 +284,7 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
   task automatic raw_scan(input bit ir, input int width, input logic [63:0] val,
                           output logic [63:0] out);
     logic o;
+    bit   pulsed = 0;
     out = '0;
     repeat (rti_cycles) jtag_cycle_rise(1'b0, 1'b0, o); // Run-Test/Idle
     jtag_cycle_rise(1'b1, 1'b0, o);                     // Select-DR-Scan
@@ -200,16 +292,44 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
     jtag_cycle_rise(1'b0, 1'b0, o);                     // Capture-xR
     jtag_cycle_rise(1'b0, 1'b0, o);                     // capture, -> Shift-xR
     for (int k = 0; k < width; k++) begin
+      // "sysresetscan": core reset pulse inside this scan's shift
+      if (k == scan_reset_bit) begin
+        pulsed = 1;
+        mid_test_reset = 1'b1;
+        sysresetReq = 1'b1;
+      end
+      if (k == scan_reset_bit + scan_reset_len) sysresetReq = 1'b0;
       jtag_cycle_rise(k == width - 1, val[k], o);       // last bit -> Exit1-xR
       out[k] = o;
     end
+    if (scan_reset_bit >= 0) begin
+      sysresetReq = 1'b0;                               // if it outlasted the shift
+      scan_reset_bit = -1;
+    end
     jtag_cycle_rise(1'b1, 1'b0, o);                     // Update-xR
+    if (after_reset_clks >= 0) begin
+      jtag_cycle_rise(1'b0, 1'b0, o);                   // Run-Test/Idle: launch
+      repeat (after_reset_clks) @(posedge clk);
+      pulsed = 1;
+      mid_test_reset = 1'b1;
+      sysresetReq = 1'b1;
+      repeat (after_reset_len) @(posedge clk);
+      sysresetReq = 1'b0;
+      after_reset_clks = -1;
+    end
+    if (pulsed) begin
+      // Let the initial block see the reset's falling edge first.
+      if (reset) @(negedge reset);
+      #1 mid_test_reset = 1'b0;
+    end
   endtask
 
-  // Test-Logic-Reset by holding TMS high, then Run-Test/Idle.
-  task automatic jtag_tlr();
+  // Test-Logic-Reset by holding TMS high for n TCK cycles (5 by
+  // default, which is the least that reaches TLR from any state),
+  // then Run-Test/Idle.
+  task automatic jtag_tlr(input int n = 5);
     logic o;
-    repeat (5) jtag_cycle_rise(1'b1, 1'b0, o);
+    repeat (n) jtag_cycle_rise(1'b1, 1'b0, o);
     jtag_cycle_rise(1'b0, 1'b0, o);
   endtask
 
@@ -417,7 +537,7 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
 
     // Raw JTAG lines, each run just before DMI testvector [vecidx]
     typedef struct {
-      string       kind;     // "ir", "dr", "tlr", "trst", "sysreset", "cdcwait", "tck", "rti"
+      string       kind;     // "ir", "dr", "tlr", "trst", "sysreset", "sysresetscan", "sysresetafter", "cdcwait", "tck", "rti"
       int          width;    // scan width, or the tck/rti argument
       logic [63:0] tdi, expected, mask, alt, altmask;
       int          vecidx;
@@ -599,15 +719,23 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
           split(line, " ", items);
 
           // Raw JTAG lines: "ir|dr <width> <tdi>[ -> <tdo> mask=<m>[ alt=<v>/<m>]]",
-          // "tlr", "trst", "sysreset [<0|1>]", "cdcwait", "tck <n>", "rti <n>"
+          // "tlr [<n>]", "trst", "sysreset [<0|1>]", "sysresetscan <bit> <len>",
+          // "sysresetafter <clks> <len>",
+          // "cdcwait", "tck <n>", "rti <n>"
           if (items[0] == "ir" | items[0] == "dr" | items[0] == "tlr" |
               items[0] == "tck" | items[0] == "rti" | items[0] == "trst" |
-              items[0] == "sysreset" | items[0] == "cdcwait") begin
+              items[0] == "sysreset" | items[0] == "sysresetscan" |
+              items[0] == "sysresetafter" |
+              items[0] == "cdcwait") begin
             rawop_t r;
             r.kind = items[0];
             r.width = (items.size() > 1) ? items[1].atoi() : 0;
             r.tdi = '0; r.expected = '0; r.mask = '0; r.alt = '0; r.altmask = '0;
-            if (items.size() > 2) void'($sscanf(items[2], "%h", r.tdi));
+            if (items.size() > 2) begin
+              if (items[0] == "sysresetscan" | items[0] == "sysresetafter")
+                r.tdi = 64'(items[2].atoi()); // <len>, decimal
+              else void'($sscanf(items[2], "%h", r.tdi));
+            end
             if (!dontcompare & items.size() > 5) begin
               void'($sscanf(items[4], "%h", r.expected));
               void'($sscanf(items[5].substr(5, items[5].len() - 1), "%h", r.mask));
@@ -973,7 +1101,7 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
         "tck": setTckTime(r.width);
         "rti": setRtiCycles(r.width);
         "tlr": begin
-          jtag_tlr();
+          jtag_tlr(r.width > 0 ? r.width : 5);
           setCurIr(5'h01); // IDCODE
         end
         "trst": begin
@@ -981,6 +1109,8 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
           setCurIr(5'h01); // IDCODE
         end
         "sysreset": jtag_sysreset(r.width == 0 && r.text == "sysreset" ? -1 : r.width);
+        "sysresetscan": setScanReset(r.width, int'(r.tdi));
+        "sysresetafter": setAfterReset(r.width, int'(r.tdi));
         "cdcwait": cdc_wait();
         default: begin
           raw_scan(r.kind == "ir", r.width, r.tdi, out);
@@ -1015,7 +1145,9 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
 
     function void reportErrors();
       //DebuggerErrors = error_locations.size();
-      setDebuggerErrors(error_locations.size());
+      setDebuggerErrors(error_locations.size() + getCdcErrors());
+      if (getCdcErrors() > 0)
+        $display("dmicdc monitor errors: %0d", getCdcErrors());
       if (error_locations.size() > 0) begin
         $display("errors: %d", error_locations.size());
         $display("Number of errors: %d. The following testvector indices had errors.", error_locations.size());
