@@ -129,6 +129,7 @@ module tap_controller
          CaptureIR <= 0;
          ShiftIR <= 0;
          ShiftDR <= 0;
+         CaptureDR <= 0;
          reset <= 0;
          enable <= 0;
       end else begin

@@ -216,7 +216,7 @@ module fpgaTop
                     .HTRANS, .HMASTLOCK, .HREADY, .TIMECLK(1'b0),
                     .GPIOIN, .GPIOOUT, .GPIOEN,
                     .UARTSin, .UARTSout, .SDCIn, .SDCCmd, .SDCCS(SDCCSin), .SDCCLK, .ExternalStall(RVVIStall),
-                    .trstn(1'b1)); // JTAG isn't brought out here; hold TRST released
+                    .trstn(1'b0)); // JTAG isn't brought out here; hold the TCK side in reset
 
 
   // ahb lite to axi bridge
