@@ -182,7 +182,7 @@ coverage exclude -scope /core/ifu/bus/icache/UnCachedDataMux -linerange [TagLine
 # on CacheBusAck.
 ExcludeRows /core/ifu e {BusCommittedF_1}
 
-# I$ (cache READ_ONLY_CACHE = 1).  The IFU ties FlushCache and CMOpM to 0 and never writes (CacheRWF[0] = 0), and a
+# I$ (cache READ_ONLY_CACHE = 1).  The IFU ties FlushCache and CMOpM to 0 and never writes (CacheRW[0] = 0), and a
 # read-only cache has no dirty bits (Dirty = 0, so LineDirty = HitDirtyWay = 0).  So the I$ never enters
 # STATE_WRITEBACK, STATE_FLUSH or STATE_FLUSH_WRITEBACK, never sets a dirty bit or clears a valid bit, and never
 # selects FlushAdr or the writeback address.  The rows below need one of these.
@@ -190,7 +190,7 @@ coverage exclude -scope $IC/cachefsm -fstate CurrState STATE_WRITEBACK STATE_FLU
 coverage exclude -scope $IC/cachefsm -linerange [TagLine ${SRC}/cache/cachefsm.sv "icache FLUSHStatement"] -item bs 1
 coverage exclude -scope $IC/cachefsm -linerange [TagLine ${SRC}/cache/cachefsm.sv "icache WRITEBACKStatement"] -item bs 1
 coverage exclude -scope $IC/cachefsm -linerange [TagLine ${SRC}/cache/cachefsm.sv cachefsm-writeback-arm]-[TagLine ${SRC}/cache/cachefsm.sv cachefsm-flush-writeback-wait]
-ExcludeTermRows $IC/cachefsm e {{CacheRWF\[0\]_1} FlushCache_1 AnyUpdateHit_1 LineDirty_1 {(CurrState == STATE_WRITEBACK)_1}
+ExcludeTermRows $IC/cachefsm e {{CacheRW\[0\]_1} FlushCache_1 AnyUpdateHit_1 LineDirty_1 {(CurrState == STATE_WRITEBACK)_1}
   {(CurrState == STATE_FLUSH)_1} {(CurrState == STATE_FLUSH_WRITEBACK)_1}}
 ExcludeRows $IC/cachefsm e {Hit_*} [TagLine ${SRC}/cache/cachefsm.sv "icache storeAMO1"]
 ExcludeRows $IC/cachefsm e {{(CurrState == STATE_ACCESS)_*} {(CurrState == STATE_WRITE_LINE)_*}} [TagLine ${SRC}/cache/cachefsm.sv "icache SetDirty"]
@@ -227,7 +227,7 @@ for {set i 0} {$i < 4} {incr i} {
 # resetDelay is 1 only in the first cycle after reset, when the cold I$ is missing on the reset vector fetch, so
 # the AnyMiss term of SelAdrData/SelAdrTag is 1 and masks it.  The I$ CacheEn reset_1 row needs reset while the I$
 # is in STATE_ACCESS and stalled without a stall condition; the I$ is not stalled during reset.
-ExcludeRows $IC/cachefsm e {resetDelay_1 {+CacheRWF\[0\]*}}
+ExcludeRows $IC/cachefsm e {resetDelay_1} [TagLine ${SRC}/cache/cachefsm.sv "icache SelAdrCauses"]
 ExcludeRows $IC/cachefsm e {resetDelay_1} [TagLine ${SRC}/cache/cachefsm.sv "icache SelAdrTag"]
 ExcludeRows $IC/cachefsm e {reset_1} [TagLine ${SRC}/cache/cachefsm.sv "dcache CacheEn"]
 
