@@ -191,8 +191,12 @@ set_false_path -from [get_ports trstn]
 # Issue with tck and implementation - seems to fix (jes)
 # Issue related to JTAG tck treating it as a global clock
 set_property CLOCK_DEDICATED_ROUTE FALSE [get_nets tck_IBUF]
-set_false_path -from [get_clocks tck_pin] -to [get_clocks -of_objects [get_pins mmcm/inst/mmcm_adv_inst/CLKOUT2]]
-set_false_path -from [get_clocks -of_objects [get_pins mmcm/inst/mmcm_adv_inst/CLKOUT2]] -to [get_clocks tck_pin]
+# TCK <-> CPUCLK paths are the DMI crossing (dmicdc): toggles into
+# synchronizers plus bundled request/response data sampled after them.
+# The data must arrive well within one CPUCLK period (50 ns at 20 MHz),
+# so bound the delay instead of cutting it with a false path.
+set_max_delay -datapath_only -from [get_clocks tck_pin] -to [get_clocks -of_objects [get_pins mmcm/inst/mmcm_adv_inst/CLKOUT2]] 20.0
+set_max_delay -datapath_only -from [get_clocks -of_objects [get_pins mmcm/inst/mmcm_adv_inst/CLKOUT2]] -to [get_clocks tck_pin] 20.0
 
 # *********************************
 #set_property DCI_CASCADE {64} [get_iobanks 65]
