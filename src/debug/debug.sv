@@ -167,6 +167,7 @@ module debug import cvw::*; #(parameter cvw_t P) (
   logic NextDebugFPREnable;
 
   logic CommandWrite;
+  logic CommandBusy, CommandDone, BusyAccess, BusyErr, DataAccess;
   logic AccessRegCmd;
   logic [15:0] RegNO;
 
@@ -226,7 +227,7 @@ module debug import cvw::*; #(parameter cvw_t P) (
           };
         end
 
-        ABSTRACTCS: DMIRSPDATA <= AbstractCS;
+        ABSTRACTCS: DMIRSPDATA <= {AbstractCS[31:13], CommandBusy, AbstractCS[11:0]};
         default: DMIRSPDATA <= 32'b0;
       endcase
     end
@@ -287,7 +288,7 @@ module debug import cvw::*; #(parameter cvw_t P) (
       Data0 <= '0;
     end else begin
       Data0 <= Data0;
-      if (WriteRequest & (DMIADDR == DATA0)) begin
+      if (WriteRequest & (DMIADDR == DATA0) & ~CommandBusy) begin
         Data0 <= DMIDATA;
       end else if (ReadRegister) begin
         Data0 <= DebugPRDATA[31:0];
@@ -302,7 +303,7 @@ module debug import cvw::*; #(parameter cvw_t P) (
         Data1 <= '0;
       end else begin
         Data1 <= Data1;
-        if (WriteRequest & (DMIADDR == DATA1)) begin
+        if (WriteRequest & (DMIADDR == DATA1) & ~CommandBusy) begin
           Data1 <= DMIDATA;
         end else if (ReadRegister & (Command[22:20] == 3'd3)) begin
           Data1 <= DebugPRDATA[63:32];
@@ -315,7 +316,7 @@ module debug import cvw::*; #(parameter cvw_t P) (
   always_ff @(posedge clk) begin
     if (ResetDM) begin
       Command <= '0;
-    end else if (WriteRequest & (DMIADDR == COMMAND)) begin
+    end else if (CommandWrite) begin
       Command <= DMIDATA;
     end
   end
@@ -325,12 +326,15 @@ module debug import cvw::*; #(parameter cvw_t P) (
     if (ResetDM) begin
       // Number of data registers
       AbstractCS <= P.LLEN > 32 ? 32'h0000_0002 : 32'h000_0001;
-    end else if (WriteRequest & (DMIADDR == ABSTRACTCS)) begin
+    end else if (CommandDone & (BusyErr | BusyAccess)) begin
+      // An access during the command wins over the command's own error (spec 3.7)
+      AbstractCS[10:8] <= AbstractCS[10:8] == 3'b0 ? 3'd1 : AbstractCS[10:8];
+    end else if (WriteRequest & (DMIADDR == ABSTRACTCS) & ~CommandBusy) begin
       AbstractCS[11] <= DMIDATA[11]; // RelaxedPriv
       AbstractCS[10:8] <= DMIDATA[8] == 1'b1 ? 3'b0 : AbstractCS[10:8];
-    end else if (WriteRequest & (DMIADDR == COMMAND)) begin
+    end else if (CommandWrite) begin
       AbstractCS[10:8] <= AbstractCS[10:8] == 3'b0 ? CMDErr : AbstractCS[10:8];
-    end else if (DebugPENABLE & DebugPREADY & AARException) begin
+    end else if (CommandDone & AARException) begin
       AbstractCS[10:8] <= CMDErr;
     end
   end
@@ -409,7 +413,19 @@ module debug import cvw::*; #(parameter cvw_t P) (
   // accesses through the abstract command interface.
   // ------------------------------------------------------------------
 
-  assign CommandWrite = WriteRequest & (DMIADDR == COMMAND);
+  assign CommandWrite = WriteRequest & (DMIADDR == COMMAND) & ~CommandBusy;
+  assign CommandDone  = DebugPENABLE & DebugPREADY;
+
+  // abstractcs.cmderr = 1 (busy): command, abstractcs or abstractauto written,
+  // or a data register read or written, while a command executes. The access
+  // is ignored, and cmderr is set when the command completes.
+  assign DataAccess = (DMIADDR == DATA0) | ((DMIADDR == DATA1) & (P.LLEN == 64 | P.D_SUPPORTED));
+  assign BusyAccess = CommandBusy & DMIVALID & DMActive &
+                      (((DMIOP == WR) & ((DMIADDR == COMMAND) | (DMIADDR == ABSTRACTCS) | (DMIADDR == ABSTRACTAUTO))) |
+                       (((DMIOP == WR) | (DMIOP == RD)) & DataAccess));
+  always_ff @(posedge clk)
+    if (ResetDM | CommandDone) BusyErr <= 1'b0;
+    else if (BusyAccess)       BusyErr <= 1'b1;
 
   assign NextCommand = DMIDATA;
   assign StartCommand = CommandWrite & DMIRSPREADY & ~|CMDErr & ~|AbstractCS[10:8]
@@ -417,7 +433,7 @@ module debug import cvw::*; #(parameter cvw_t P) (
 
   debug_apb_requester #(P) debug_apb(.clk, .reset(ResetDM),
     .NextCommand, .Command, .StartCommand, .CommandWrite, .Data0, .Data1,
-    .ValidCommand, .ValidSize, .AARException,
+    .ValidCommand, .ValidSize, .AARException, .CommandBusy,
     .DebugPCLK, .DebugPRESETn, .DebugPENABLE,
     .DebugPSELRegister, .DebugPSELMemory,
     .DebugPWRITE, .DebugPWDATA, .DebugPSTRB, .DebugPADDR,
