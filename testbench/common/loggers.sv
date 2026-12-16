@@ -299,7 +299,7 @@ endmodule
 module bpholdbufstats #(parameter ENTRIES = 2, parameter WIDTH = 2, parameter WINDOW = 1024) (
   input logic               clk, reset,
   input logic [ENTRIES-1:0] Valid,
-  input logic               Drain, BPBorrowF, EnqM, Coalesce, FullPop, StallF, StallW
+  input logic               Drain, BPBorrowF, EnqueueM, MatchAny, Full, StallF, StallW
 );
   string Path;
   longint Hist[ENTRIES:0];
@@ -329,14 +329,14 @@ module bpholdbufstats #(parameter ENTRIES = 2, parameter WIDTH = 2, parameter WI
     end else if (Sampling & ~reset) begin
       Hist[Occ]++;
       Cycles++;
-      if (StallF)                       StallFCycles++;
-      if (Drain)                        Drains++;
-      if (Drain & ~StallF)              RunDrains++;
-      if (BPBorrowF)                    BorrowCycles++;
-      if (BPBorrowF & StallW)           BorrowStallCycles++;
-      if (EnqM)                         Enqs++;
-      if (EnqM & Coalesce)              Coalesces++;
-      if (EnqM & ~Coalesce & FullPop)   Lost++;
+      if (StallF)                               StallFCycles++;
+      if (Drain)                                Drains++;
+      if (Drain & ~StallF)                      RunDrains++;
+      if (BPBorrowF)                            BorrowCycles++;
+      if (BPBorrowF & StallW)                   BorrowStallCycles++;
+      if (EnqueueM)                             Enqs++;
+      if (EnqueueM & MatchAny)                  Coalesces++;
+      if (EnqueueM & ~MatchAny & Full & ~Drain) Lost++;
       WinSum += longint'(Occ); WinCycles++; if (Occ > WinMax) WinMax = Occ;
       if (WinCycles == WINDOW) begin
         $fwrite(file, "%0d %0.3f %0d\n", Cycles - WINDOW, real'(WinSum) / WINDOW, WinMax);
@@ -356,4 +356,4 @@ module bpholdbufstats #(parameter ENTRIES = 2, parameter WIDTH = 2, parameter WI
 endmodule
 
 bind bpholdbuf bpholdbufstats #(.ENTRIES(ENTRIES), .WIDTH(WIDTH)) stats(.clk, .reset, .Valid, .Drain, .BPBorrowF,
-  .EnqM, .Coalesce, .FullPop, .StallF, .StallW);
+  .EnqueueM, .MatchAny, .Full, .StallF, .StallW);

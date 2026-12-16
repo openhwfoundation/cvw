@@ -83,43 +83,42 @@ module gshare import cvw::*; #(parameter cvw_t P,
     localparam BANKS = P.BP_PHT_BANKS;
     localparam BB    = $clog2(BANKS);
     localparam BK    = k - BB;
-    logic [BANKS-1:0] BankBorrowF, BankSelF;
-    logic [1:0]       BankRdF[BANKS-1:0];
-    logic [1:0]       BankRdSelF[BANKS-1:0];
+    logic [BANKS-1:0] BPBankBorrowF, BPBankSelF;
+    logic [1:0]       BPBankReadF[BANKS-1:0];
+    logic [1:0]       BPBankReadSelF[BANKS-1:0];
 
     for (genvar b = 0; b < BANKS; b++) begin : bank
-      logic          RAMce, RAMwe, ReadF, WriteBankM, RdBankNextF, WrBankM;
-      logic [BK-1:0] RAMAdr, RdIdxNextF, RdIdxF, WrIdxM;
+      logic          RAMce, RAMwe, BPBankWrongM, BPReadBankNextF, BPWriteBankM;
+      logic [BK-1:0] RAMAdr, BPReadIndexNextF, BPReadIndexF, BPWriteIndexM;
       logic [1:0]    RAMDin, RAMDout;
 
       if (BANKS == 1) begin : sel
-        assign RdBankNextF = 1'b1;
-        assign BankSelF[b] = 1'b1;
-        assign WrBankM     = 1'b1;
+        assign BPReadBankNextF = 1'b1;
+        assign BPBankSelF[b]   = 1'b1;
+        assign BPWriteBankM    = 1'b1;
       end else begin : sel
-        assign RdBankNextF = IndexNextF[BB-1:0] == BB'(b);
-        assign BankSelF[b] = IndexF[BB-1:0] == BB'(b);
-        assign WrBankM     = IndexM[BB-1:0] == BB'(b);
+        assign BPReadBankNextF = IndexNextF[BB-1:0] == BB'(b);
+        assign BPBankSelF[b]   = IndexF[BB-1:0] == BB'(b);
+        assign BPWriteBankM    = IndexM[BB-1:0] == BB'(b);
       end
-      assign RdIdxNextF = IndexNextF[k-1:BB];
-      assign RdIdxF     = IndexF[k-1:BB];
-      assign WrIdxM     = IndexM[k-1:BB];
-      assign ReadF      = ~StallF & RdBankNextF;
-      assign WriteBankM = WriteGshareM & WrBankM;
+      assign BPReadIndexNextF = IndexNextF[k-1:BB];
+      assign BPReadIndexF     = IndexF[k-1:BB];
+      assign BPWriteIndexM    = IndexM[k-1:BB];
+      assign BPBankWrongM     = WriteGshareM & BPWriteBankM;
 
       bpholdbuf #(.DEPTH(2**BK), .WIDTH(2), .ENTRIES(P.BP_HOLDBUF_ENTRIES)) holdbuf(.clk, .reset,
-        .StallF, .StallW, .FlushW, .ReadF, .RdIdxNextF, .RdIdxF, .TableRdF(BankRdF[b]),
-        .WriteM(WriteBankM), .WrIdxM, .WrDataM(NewBPDirM), .BPBorrowF(BankBorrowF[b]),
+        .StallF, .StallW, .FlushW, .BPReadBankNextF, .BPReadIndexNextF, .BPReadIndexF, .BPReadDataF(BPBankReadF[b]),
+        .BPBankWrongM, .BPWriteIndexM, .BPWriteDataM(NewBPDirM), .BPBorrowF(BPBankBorrowF[b]),
         .RAMce, .RAMwe, .RAMAdr, .RAMDin, .RAMDout);
 
       ram1p1rwbe #(.USE_SRAM(P.USE_SRAM), .DEPTH(2**BK), .WIDTH(2)) PHT(
         .clk, .ce(RAMce), .addr(RAMAdr), .dout(RAMDout), .din(RAMDin), .we(RAMwe), .bwe(1'b1));
 
-      assign BankRdSelF[b] = BankRdF[b] & {2{BankSelF[b]}};
+      assign BPBankReadSelF[b] = BPBankReadF[b] & {2{BPBankSelF[b]}};
     end
 
-    or_rows #(BANKS, 2) BankOr(.a(BankRdSelF), .y(PHTBPDirF));
-    assign BPBorrowF = |BankBorrowF;
+    or_rows #(BANKS, 2) BankOr(.a(BPBankReadSelF), .y(PHTBPDirF));
+    assign BPBorrowF = |BPBankBorrowF;
 
   end else begin : twoPort
     assign BPBorrowF = 1'b0;
