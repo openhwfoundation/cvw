@@ -125,7 +125,6 @@ module debug import cvw::*; #(parameter cvw_t P) (
 
   // AbstractCS fields
   logic [4:0] ProgBufSize;
-  logic        Busy;
   logic        RelaxedPriv;
   logic [2:0]  CMDErr;
   logic [3:0]  DataCount;
@@ -420,7 +419,7 @@ module debug import cvw::*; #(parameter cvw_t P) (
   // or a data register read or written, while a command executes. The access
   // is ignored, and cmderr is set when the command completes.
   assign DataAccess = (DMIADDR == DATA0) | ((DMIADDR == DATA1) & (P.LLEN == 64 | P.D_SUPPORTED));
-  assign BusyAccess = CommandBusy & DMIVALID & DMActive &
+  assign BusyAccess = CommandBusy & DMIVALID &
                       (((DMIOP == WR) & ((DMIADDR == COMMAND) | (DMIADDR == ABSTRACTCS) | (DMIADDR == ABSTRACTAUTO))) |
                        (((DMIOP == WR) | (DMIOP == RD)) & DataAccess));
   always_ff @(posedge clk)
