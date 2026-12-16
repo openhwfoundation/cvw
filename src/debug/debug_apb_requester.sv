@@ -38,6 +38,7 @@ module debug_apb_requester import cvw::*; #(parameter cvw_t P) (
   output logic                 ValidCommand,
   output logic                 ValidSize,
   output logic                 AARException,
+  output logic                 CommandBusy,   // abstractcs.busy: a command is executing
   output logic                 DebugPCLK, DebugPRESETn,
   output logic                 DebugPENABLE,
   output logic                 DebugPSELRegister,
@@ -164,5 +165,6 @@ module debug_apb_requester import cvw::*; #(parameter cvw_t P) (
   // CMDErr for non-existent registers. Gets registered into
   // AbstractCS upon DebugPREADY
   assign AARException = DebugPENABLE & DebugPREADY & DebugPSLVERR;
+  assign CommandBusy  = ~Idle;
 
 endmodule
