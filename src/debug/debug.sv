@@ -41,13 +41,13 @@ module debug import cvw::*; #(parameter cvw_t P) (
   input  logic [6:0]           DMIADDR,
   input  logic [31:0]          DMIDATA,
   input  logic [1:0]           DMIOP,
-  input  logic                 DMIREADY,
+  output logic                 DMIREADY,
   input  logic                 DMIVALID,
 
   // DMI RESPONSE
   output logic [31:0]          DMIRSPDATA,
   output logic [1:0]           DMIRSPOP,
-  output logic                 DMIRSPREADY,
+  input  logic                 DMIRSPREADY,
   output logic                 DMIRSPVALID,
 
   // APB Requester interface
@@ -178,6 +178,9 @@ module debug import cvw::*; #(parameter cvw_t P) (
   // --------------------------------------------------------------------------
   // DMI Interface with Registers
   // --------------------------------------------------------------------------
+  // DMI handshake (Debug Spec Appendix A.3): the DM accepts a request every
+  // cycle and answers the next cycle, so it ignores DMIRSPREADY.
+  assign DMIREADY = 1'b1;
   assign InitRequest = ((DMIOP == RD) | (DMIOP == WR)) & DMIVALID;
   assign ReadRequest = DMIOP == RD & DMIVALID;
   assign WriteRequest = DMIOP == WR & DMIVALID & DMActive;
@@ -194,10 +197,6 @@ module debug import cvw::*; #(parameter cvw_t P) (
   // Reading Registers
   always_ff @(posedge clk) begin
     if (ResetDM) begin
-      DMIRSPREADY <= 1'b1;
-      DMIRSPDATA <= '0;
-      DMIRSPOP <= 2'b0;
-      DMIRSPREADY <= 1'b1;
       DMIRSPDATA <= '0;
       DMIRSPOP <= 2'b0;
     end else if (ReadRequest) begin
@@ -427,7 +426,7 @@ module debug import cvw::*; #(parameter cvw_t P) (
     else if (BusyAccess)       BusyErr <= 1'b1;
 
   assign NextCommand = DMIDATA;
-  assign StartCommand = CommandWrite & DMIRSPREADY & ~|CMDErr & ~|AbstractCS[10:8]
+  assign StartCommand = CommandWrite & ~|CMDErr & ~|AbstractCS[10:8]
                         & DMActive & DebugMode & DMIDATA[17];
 
   debug_apb_requester #(P) debug_apb(.clk, .reset(ResetDM),

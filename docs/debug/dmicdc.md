@@ -8,7 +8,7 @@ Design notes for `src/debug/dmicdc.sv`. The source keeps short comments; this fi
 - **clk → TCK (response).** `DMIRSPVALID` flips `AckToggle` and loads `RspData`/`RspOp` on the same edge. The TCK side synchronizes it, and the edge produces a one-cycle `RspValid`.
 - **Bundled data.** `ReqHold` and `RspData`/`RspOp` don't pass through synchronizers. They are held stable in their source domain while the toggle is in flight, and sampled only after the edge arrives. These paths have to be timed: their delay must be less than the synchronizer latency. On FPGAs, use `set_max_delay -datapath_only`, not a false path.
 - **One access at a time.** `Busy` is high from the launch until the response reaches TCK. It is low in the `RspValid` cycle itself, so a Capture-DR in that cycle already sees the result (`dtm.sv` bypasses `DMINextReg` there).
-- **`DMIREADY` is tied to 1.** The DM answers the cycle after `DMIVALID` and never applies backpressure, so `DMIRSPREADY` is unused.
+- **Both ready signals are tied to 1.** The DM drives `DMIREADY` = 1: it accepts a request every cycle and answers the next cycle, so it ignores `DMIRSPREADY`. The crossing drives `DMIRSPREADY` = 1: it always accepts the response, and it ignores `DMIREADY`.
 - **`ReqHold` has no reset.** The DM samples it only on `DMIVALID`, which can't happen before a launch has loaded it. A replay launches the value it already holds.
 
 ## 2. The reset handshake
