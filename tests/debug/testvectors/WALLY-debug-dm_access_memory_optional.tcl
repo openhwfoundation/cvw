@@ -18,7 +18,11 @@ set objdump_file "${BUILD_DIR}/${TEST_NAME}.elf.objdump"
 
 halt_hart
 set a [get_address $objdump_file fpr_init]
-set_arg0 3 $a
+# Put the address in data1, which is arg1 on RV32, so Spike's access has a
+# valid address. With address 0, Spike faults (cmderr 3), and on RV32 its
+# fault path leaves s1 corrupted, which broke the signature. Wally doesn't
+# support Access Memory, so it reports cmderr 2 either way.
+dmi_wr $DM_DATA1 [expr {$a & 0xffffffff}]
 cmd_wait [expr {(2 << 24) | (2 << 20)}]
 # Spec: "Debug Modules may optionally implement this command", and an
 # unsupported command gives cmderr 2. Wally does not implement it;
