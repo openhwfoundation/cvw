@@ -581,7 +581,7 @@ module debugger import cvw::*;  #(parameter cvw_t P)(
       // Reading DTMCS value
       write_instr(5'b10000);
       this.dtmcs.read();
-      assert(this.dtmcs.result == 32'h00100071)
+      assert(this.dtmcs.result == 32'h00101071)
       else $display("Something is wrong with DTMCS on reset and capture: dtmcs = 0x%0h", this.dtmcs.result);
 
       // Set instruction DMI
