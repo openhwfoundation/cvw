@@ -41,13 +41,13 @@ module dtm import cvw::*; #(parameter cvw_t P) (
   output logic [6:0]  DMIADDR,
   output logic [31:0] DMIDATA,
   output logic [1:0]  DMIOP,
-  output logic        DMIREADY,
+  input  logic        DMIREADY,
   output logic        DMIVALID,
 
   // DMI RESPONSE
   input logic [31:0]  DMIRSPDATA,
   input logic [1:0]   DMIRSPOP,
-  input logic         DMIRSPREADY,
+  output logic        DMIRSPREADY,
   input logic         DMIRSPVALID
 );
 
@@ -168,7 +168,7 @@ module dtm import cvw::*; #(parameter cvw_t P) (
 
   // dtmcs: errinfo = 4 (no further information), dtmhardreset and
   // dmireset read 0, idle = 1 (one Run-Test/Idle cycle is enough when
-  // TCK is at least 4 times slower than clk; a debugger must still
+  // TCK is at least about 5 times slower than clk; a debugger must still
   // check dmistat), dmistat, abits, version = 1 (0.13 and 1.0).
   assign DTMCSNext = {11'b0, 3'd4, 2'b0, 1'b0, 3'd1, DMIStatus, P.DTM_ABITS, 4'b1};
 

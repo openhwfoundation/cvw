@@ -54,14 +54,14 @@ module dmicdc #(parameter ABITS = 7) (
   output logic [ABITS-1:0]    DMIADDR,
   output logic [31:0]         DMIDATA,
   output logic [1:0]          DMIOP,
-  output logic                DMIREADY,
+  input  logic                DMIREADY,     // unused: the DM accepts a request every cycle
   output logic                DMIVALID,
 
   // DMI RESPONSE
   input  logic [31:0]         DMIRSPDATA,
   input  logic [1:0]          DMIRSPOP,
   /* verilator lint_off UNUSEDSIGNAL */
-  input  logic                DMIRSPREADY,  // unused: the DM doesn't backpressure
+  output logic                DMIRSPREADY,
   /* verilator lint_on UNUSEDSIGNAL */
   input  logic                DMIRSPVALID
 );
@@ -172,7 +172,7 @@ module dmicdc #(parameter ABITS = 7) (
   flopenr #(1) reqtoggleprev (clk, DMClear, ~DMIsolate, ReqToggleClk, ReqToggleClkPrev);
 
   assign DMIVALID = ~DMIsolate & (ReqToggleClk ^ ReqToggleClkPrev);
-  assign DMIREADY = 1'b1;   // the DM answers the cycle after DMIVALID
+  assign DMIRSPREADY = 1'b1;   // a response is always accepted
 
   ///////////////////////////////////////////
   // Response: clk -> TCK
