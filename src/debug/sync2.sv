@@ -33,14 +33,20 @@
 // been stable for two cycles (filters a mixed code after a reset)
 // ---------------------------------------------------------------------
 module sync2 (
-  input  logic       clock, reset_b,
+  input  logic       clock, aresetn, // aresetn: async (TRST only)
+  input  logic       reset,          // synchronous
   input  logic [1:0] In,
   output logic [1:0] Out
 );
   logic [1:0]        s1, s2, prev;
 
-  always_ff @ (posedge clock, negedge reset_b) begin
-    if (~reset_b) begin
+  always_ff @ (posedge clock, negedge aresetn) begin
+    if (~aresetn) begin
+      s1   <= 2'b00;
+      s2   <= 2'b00;
+      prev <= 2'b00;
+      Out  <= 2'b00;
+    end else if (reset) begin
       s1   <= 2'b00;
       s2   <= 2'b00;
       prev <= 2'b00;

@@ -28,15 +28,17 @@
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 module idreg #(parameter WIDTH = 8) (
-    input logic             tck, tdi, resetn,
+    input logic             tck, tdi, trstn, resetn,
     input logic [WIDTH-1:0] val,
     input logic             ShiftDR, ClockDR,
     output logic            tdo
 );
    logic [WIDTH-1:0]        y;
 
-   always @(posedge tck, negedge resetn) begin
-      if (~resetn) begin
+   always_ff @(posedge tck, negedge trstn) begin
+      if (~trstn) begin             // TRST: async
+         y <= val;
+      end else if (~resetn) begin   // Test-Logic-Reset: sync
          y <= val;
       end else if (ClockDR) begin
          y <= ShiftDR ? {tdi, y[WIDTH-1:1]} : val;

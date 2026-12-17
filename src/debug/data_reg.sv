@@ -30,7 +30,8 @@
 module data_reg import cvw::*; #(parameter cvw_t P) (
   input  logic                          tck,
   input  logic                          tdi,
-  input  logic                          resetn,
+  input  logic                          trstn,  // async
+  input  logic                          resetn, // Test-Logic-Reset, sync
   input  logic [P.DTM_INSTR_WIDTH-1:0]  CurrentInst,
   input  logic                          ShiftDR, ClockDR, UpdateDR,
   input  logic [31:0]                   DTMCSNext,
@@ -57,7 +58,7 @@ module data_reg import cvw::*; #(parameter cvw_t P) (
   } DTMINST;
 
   // ID Code
-  idreg #(32) idcode(tck, tdi, resetn, P.JEDEC, ShiftDR, ClockDR, tdo_idcode);
+  idreg #(32) idcode(tck, tdi, trstn, resetn, P.JEDEC, ShiftDR, ClockDR, tdo_idcode);
 
   // DTMCS TODO (JACOB): Debug Spec Section 6.1.4
   internalreg #(32) dtmcsreg(tck, tdi, resetn, DTMCSNext, {11'b0, 3'd4, 3'd0, 3'd1, 2'b0, P.DTM_ABITS, 4'b1},
@@ -71,8 +72,9 @@ module data_reg import cvw::*; #(parameter cvw_t P) (
   // clocked during Capture-DR and Shift-DR; here ClockDR is implemented
   // as a clock enable on TCK rather than as a gated clock.  When ShiftDR=0
   // the bypass register captures 0; when ShiftDR=1 it shifts TDI to TDO.
-  always_ff @(posedge tck, negedge resetn) begin
-    if (~resetn) tdo_bypass <= 0;
+  always_ff @(posedge tck, negedge trstn) begin
+    if (~trstn)       tdo_bypass <= 0; // TRST: async
+    else if (~resetn) tdo_bypass <= 0; // Test-Logic-Reset: sync
     else if (ClockDR) tdo_bypass <= tdi & ShiftDR;
   end
 

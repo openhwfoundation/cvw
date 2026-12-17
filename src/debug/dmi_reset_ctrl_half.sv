@@ -41,7 +41,8 @@
 // Top level: one side of the controller
 // ---------------------------------------------------------------------
 module dmi_reset_ctrl_half (
-  input  logic       clock, reset_b,
+  input  logic       clock, aresetn, // aresetn: async (TRST only)
+  input  logic       reset,          // synchronous
   input  logic       Start,            // request a clear sequence
   input  logic       IsoAck, ClrAck,   // from the local CDC
   input  logic [1:0] PhaseIn, EchoIn,  // from the other clock domain
@@ -53,17 +54,17 @@ module dmi_reset_ctrl_half (
   logic              FsmIsolate, FsmClear, EchoIsolate, EchoClear;
 
   // Bring the other side's signals into this clock domain
-  sync2 sync_phase (clock, reset_b, PhaseIn, PhaseSync);
-  sync2 sync_echo  (clock, reset_b, EchoIn, EchoSync);
+  sync2 sync_phase (clock, aresetn, reset, PhaseIn, PhaseSync);
+  sync2 sync_echo  (clock, aresetn, reset, EchoIn, EchoSync);
 
   // Our sequence: walks both sides through the four phases
-  dmi_reset_fsm fsm (clock, reset_b,
+  dmi_reset_fsm fsm (clock, aresetn, reset,
     Start, EchoSync, IsoAck, ClrAck,
     PhaseOut, FsmIsolate, FsmClear
   );
 
   // The other side's sequence: follow it and echo it back
-  echo echo (clock, reset_b, PhaseSync, IsoAck, ClrAck,
+  echo echo (clock, aresetn, reset, PhaseSync, IsoAck, ClrAck,
     EchoOut, EchoIsolate, EchoClear
   );
 

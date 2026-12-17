@@ -110,12 +110,12 @@ module dtm import cvw::*; #(parameter cvw_t P) (
     ShiftDR, CaptureDR, ClockDR, UpdateDR);
 
   // IR
-  inst_reg instructionreg (.tck, .tdi, .resetn,
+  inst_reg instructionreg (.tck, .tdi, .trstn, .resetn,
     .ShiftIR, .CaptureIR, .ClockIR, .UpdateIR,
     .tdo(tdo_ir), .instreg(CurrentInst));
 
   // tdr = Test Data Register
-  data_reg #(P) tdr (tck, tdi, resetn, CurrentInst, ShiftDR, ClockDR, UpdateDR,
+  data_reg #(P) tdr (tck, tdi, trstn, resetn, CurrentInst, ShiftDR, ClockDR, UpdateDR,
     DTMCSNext, dtmcs, DMINext, dmi, tdo_dr);
 
   // Choose output of tdo
@@ -148,7 +148,7 @@ module dtm import cvw::*; #(parameter cvw_t P) (
   assign ReqSend = UpdateDMI & ~Sticky & ((dmi[1:0] == RD) | (dmi[1:0] == WR));
 
   // DTMClear starts a CDC isolate/clear: Test-Logic-Reset without
-  // TRST, or dtmhardreset. TRST itself is reset_b of the TCK-side
+  // TRST, or dtmhardreset. TRST itself is aresetn of the TCK-side
   // ResetCtrl and must not also be a Start, or a second sequence
   // would begin when TRST is released.
   assign DTMHardReset = UpdateDTMCS & dtmcs[17];

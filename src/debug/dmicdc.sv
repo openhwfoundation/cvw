@@ -98,9 +98,9 @@ module dmicdc #(parameter ABITS = 7) (
     else if (DTMClear)          DTMClearHold <= 1'b1;
     else if (PhaseOut != 2'b00) DTMClearHold <= 1'b0;
 
-  // TCK side: TRST forces a sequence through reset_b; DTMClear starts one
+  // TCK side: TRST forces a sequence through aresetn; DTMClear starts one
   dmi_reset_ctrl_half tckrst (
-    .clock(tck), .reset_b(trstn),
+    .clock(tck), .aresetn(trstn), .reset(1'b0),
     .Start(DTMClearHold), .IsoAck(1'b1), .ClrAck(1'b1),
     .PhaseIn(DMPhase), .EchoIn(DMEcho),
     .Isolate, .Clear, .PhaseOut, .EchoOut
@@ -108,7 +108,7 @@ module dmicdc #(parameter ABITS = 7) (
 
   // Core side: only the system reset starts a sequence
   dmi_reset_ctrl_half dmrst (
-    .clock(clk), .reset_b(~reset),
+    .clock(clk), .aresetn(1'b1), .reset,
     .Start(1'b0), .IsoAck(1'b1), .ClrAck(1'b1),
     .PhaseIn(PhaseOut), .EchoIn(EchoOut),
     .Isolate(DMIsolate), .Clear(DMClear), .PhaseOut(DMPhase), .EchoOut(DMEcho)

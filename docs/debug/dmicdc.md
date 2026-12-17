@@ -16,9 +16,9 @@ Design notes for `src/debug/dmicdc.sv`. The source keeps short comments; this fi
 TRST and the core reset are independent, so either side can be reset while an access is in flight. Each domain has a `dmi_reset_ctrl_half`, which walks both sides through IDLE → ISOLATE → CLEAR → POST_CLEAR → IDLE.
 
 - **Two ways to start a sequence:**
-  - **`reset_b` (asynchronous)** forces ISOLATE. On TCK it's `trstn`; on the core it's the inverted system reset. Because it's asynchronous, the other side sees the request even if this side's clock is stopped.
+  - **A reset** forces ISOLATE. On TCK it's `trstn`, through the asynchronous `aresetn` (IEEE 1149.1), so the core side sees the request even if TCK is stopped. On the core it's the system `reset`, through the synchronous `reset` input, like the rest of Wally. That relies on clk running while `reset` is held, which Wally's reset already requires.
   - **`DTMClear` (synchronous, TCK side only)** is a one-cycle pulse from `dtmhardreset` or entry to Test-Logic-Reset. `DTMClearHold` keeps it until the FSM accepts it (`Start && Echo == IDLE`) and leaves IDLE.
-    - TRST clears `DTMClearHold`, because `reset_b` has already started the sequence. TRST isn't also a `Start`, or a second sequence would begin when it's released.
+    - TRST clears `DTMClearHold`, because `aresetn` has already started the sequence. TRST isn't also a `Start`, or a second sequence would begin when it's released.
     - The core side has no synchronous start (`Start` tied to 0).
 - **ISOLATE** stops new traffic on both sides before any handshake flop is cleared:
   - TCK blocks launches (`LaunchBlocked`) and responses (`RspValid`);
@@ -42,7 +42,7 @@ These are `dtmhardreset`, Test-Logic-Reset and TRST.
 - **A new access during them is held.** If the debugger starts one, it's accepted, held in `ReqHold` and launched once the sequence is over. Only that access is reported busy, under the normal rule.
 - **`TckReset` covers three spans:**
   - the pending start (`DTMClearHold`);
-  - the FSM's own phases (`PhaseOut != IDLE`), which TRST also forces through `reset_b`;
+  - the FSM's own phases (`PhaseOut != IDLE`), which TRST also forces through `aresetn`;
   - `TckResetTail`: the IDLE cycles afterwards in which `Isolate` is still high, until the core echoes IDLE.
 - **A `DTMClear` during a running TCK-side sequence** sets `DTMClearHold` for one cycle and is merged into that sequence: launches are blocked until it ends anyway, and `DTMClear` itself clears `ReplayPend`, `Sticky` and `DMINextReg`.
 - **`DTMClearHold` in `LaunchBlocked` and `RspValid`** covers the cycle before the FSM leaves IDLE, so a forgotten access's response can't get through before `Isolate` rises.
