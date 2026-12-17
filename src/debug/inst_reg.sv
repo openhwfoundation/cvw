@@ -30,7 +30,7 @@
 module inst_reg #(parameter ADRWIDTH=5) (
    input logic tck,
     input logic                 tdi,
-    input logic                 resetn, ShiftIR, CaptureIR, ClockIR, UpdateIR,
+    input logic                 trstn, resetn, ShiftIR, CaptureIR, ClockIR, UpdateIR,
     output logic                tdo,
     output logic [ADRWIDTH-1:0] instreg
 );
@@ -43,10 +43,11 @@ module inst_reg #(parameter ADRWIDTH=5) (
         shiftreg <= {tdi, shiftreg[ADRWIDTH-1:1]};
      end
 
-  // resetn falls asynchronously on TRST, and on the falling edge of TCK
-  // in Test-Logic-Reset, so IR selects IDCODE right away (IEEE 1149.1).
-  always @(posedge tck, negedge resetn)
-     if (~resetn) instreg <= {{(ADRWIDTH - 1){1'b0}},1'b1};
+  // TRST resets the IR to IDCODE asynchronously (IEEE 1149.1); Test-Logic-Reset
+  // (resetn) resets it synchronously, while the TAP is still in that state.
+  always_ff @(posedge tck, negedge trstn)
+     if (~trstn)       instreg <= {{(ADRWIDTH - 1){1'b0}},1'b1};
+     else if (~resetn) instreg <= {{(ADRWIDTH - 1){1'b0}},1'b1};
      else if (UpdateIR) instreg <= shiftreg;
 
    assign tdo = shiftreg[0];

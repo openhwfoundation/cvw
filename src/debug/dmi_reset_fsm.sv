@@ -34,7 +34,8 @@
 // Sequence FSM: Phase = state, sent to the other side
 // ---------------------------------------------------------------------
 module dmi_reset_fsm (
-  input  logic       clock, reset_b,
+  input  logic       clock, aresetn, // aresetn: async (TRST only)
+  input  logic       reset,          // synchronous
   input  logic       Start,
   input  logic [1:0] Echo,
   input  logic       IsoAck, ClrAck,
@@ -52,9 +53,10 @@ module dmi_reset_fsm (
   statetype state, nextState;
 
   // State Register (a reset starts a clear sequence)
-  always_ff @ (posedge clock, negedge reset_b) begin
-    if (~reset_b) state <= ISOLATE;
-    else          state <= nextState;
+  always_ff @ (posedge clock, negedge aresetn) begin
+    if (~aresetn)   state <= ISOLATE;
+    else if (reset) state <= ISOLATE;
+    else            state <= nextState;
   end
 
   // The state itself is sent to the other side

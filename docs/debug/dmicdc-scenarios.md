@@ -19,13 +19,13 @@ Notation:
 ## 0. Background: the reset handshake
 
 Each clock domain has a `dmi_reset_ctrl_half` instance:
-- `tckrst` on TCK, whose `reset_b` is `trstn`;
-- `dmrst` on clk, whose `reset_b` is `~reset`.
+- `tckrst` on TCK, whose asynchronous `aresetn` is `trstn` (its synchronous `reset` is 0);
+- `dmrst` on clk, whose synchronous `reset` is the system `reset` (its `aresetn` is 1).
 
 Each instance contains two parts:
 - **An FSM (`dmi_reset_fsm`)** that runs sequences this side starts: IDLE 00 → ISOLATE 01 → CLEAR 11 → POST_CLEAR 10 → IDLE. It advances only when the other side echoes the same phase.
   - It leaves IDLE on `Start && Echo == IDLE`.
-  - It is forced into ISOLATE asynchronously while its `reset_b` is low.
+  - It is forced into ISOLATE while its `aresetn` (asynchronous) or `reset` (synchronous) is asserted.
 - **An echo (`echo`)** that follows the other side's FSM phase (through `sync2`) and sends it back.
 
 The outputs combine both parts (`dmi_reset_ctrl_half.sv:27-28`):
@@ -135,10 +135,10 @@ A core-initiated sequence has no signal of its own. It is `Isolate` while `TckRe
 
 ## 3. Core-initiated resets: replay
 
-Core reset means the system `reset`, which drives `dmrst.reset_b`.
+Core reset means the system `reset`, which drives `dmrst.reset`.
 
 The sequence, in order:
-1. `reset` asserts, which forces the clk FSM into ISOLATE asynchronously. `DMIsolate` = 1, and `DMPhase` = ISOLATE.
+1. `reset` asserts, which puts the clk FSM into ISOLATE on the next clk edge. `DMIsolate` = 1, and `DMPhase` = ISOLATE.
 2. The TCK echo receives `DMPhase` through `sync2` (3–4 TCK), then raises `EchoIsolate`, so `Isolate` = 1 on TCK. It echoes ISOLATE back.
 3. The clk FSM stays in ISOLATE while `reset` is held. After `reset` releases, it sees the echo and goes to CLEAR.
    - `DMClear` resets the clk side.
@@ -296,7 +296,7 @@ Test: `dmicdc-tlr-hold`, caught by monitor check (b).
    - `ReplayPend` ← 0 (`dmicdc:154`);
    - `ResetnQ` ← 0 (`dtm:159`);
    - `DMINextReg` ← 0 (`dtm:194-195`);
-   - the `tckrst` FSM goes to ISOLATE, and its `sync2` and `echo` reset (`reset_b` = `trstn`).
+   - the `tckrst` FSM goes to ISOLATE, and its `sync2` and `echo` reset (`aresetn` = `trstn`).
 
    As a result, `PhaseOut` = ISOLATE, so `TckResetActive` = 1 and `TckReset` = 1, and `Isolate` = 1. `Busy` = `ReplayPend` = 0.
 2. **Not reset asynchronously:** `ReqToggle`, `AckToggleTck` and `AckToggleTckPrev` are reset only by `Clear`. That's safe, because `Isolate` is already high, and CLEAR resets them later in the sequence.

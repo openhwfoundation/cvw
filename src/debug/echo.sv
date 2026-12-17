@@ -31,7 +31,8 @@
 // Echo: follow the other side's phase, echo it once the local CDC is done
 // ---------------------------------------------------------------------
 module echo (
-  input  logic       clock, reset_b,
+  input  logic       clock, aresetn, // aresetn: async (TRST only)
+  input  logic       reset,          // synchronous
   input  logic [1:0] Phase,
   input  logic       IsoAck, ClrAck,
   output logic [1:0] EchoOut,
@@ -40,9 +41,10 @@ module echo (
   logic        Done;            // local CDC has finished this phase
 
   // Echo Register
-  always_ff @ (posedge clock, negedge reset_b) begin
-    if (~reset_b)  EchoOut <= 2'b00;
-    else if (Done) EchoOut <= Phase;
+  always_ff @ (posedge clock, negedge aresetn) begin
+    if (~aresetn)   EchoOut <= 2'b00;
+    else if (reset) EchoOut <= 2'b00;
+    else if (Done)  EchoOut <= Phase;
   end
 
   // Output Logic
