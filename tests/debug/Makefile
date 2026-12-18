@@ -31,6 +31,7 @@ AS = riscv64-unknown-elf-as
 LD = riscv64-unknown-elf-ld
 
 OBJDUMP = riscv64-unknown-elf-objdump
+NM = riscv64-unknown-elf-nm
 LDSCRIPT := ./link.ld
 
 # --------------------------------------------------------------------
@@ -110,6 +111,31 @@ dirs:
 	         $(BUILD32) $(LOGSDIR32) $(TVBUILDDIR32)
 
 # --------------------------------------------------------------------
+# Test vector generation: $(call GEN_TV,build dir,source dir,xlen,asflags,log dir)
+# --------------------------------------------------------------------
+# Runs the test on Spike under OpenOCD and turns the DMI log into a .tv.
+# A self-checking test (one that includes selfcheck.h) is built twice:
+# pass 1 runs with an all-zero expected table to get Spike's signature;
+# pass 2 rebuilds the ELF with that signature as its table and runs on
+# Spike again, which must now exit with a pass. No symbol may move between
+# the passes. The .tv comes from pass 2.
+define GEN_TV
+	@./debugtestgen.py -s $(1)/$*.elf -t $(TVDIR)/$*.tcl -i $(3)
+	@if grep -q 'include/selfcheck.h' $(2)/$*.S; then \
+	  ./selfcheck_gen.py $(1)/$*.signature.output > $(1)/$*.expected.S && \
+	  $(NM) -n $(1)/$*.elf > $(1)/$*.pass1.nm && \
+	  $(CC) $(4) -DSELFCHECK_EXPECTED='"$(CURDIR)/$(1)/$*.expected.S"' -o $(1)/$*.elf $(2)/$*.S && \
+	  $(NM) -n $(1)/$*.elf | cmp -s - $(1)/$*.pass1.nm && \
+	  $(OBJDUMP) -D $(1)/$*.elf > $(1)/$*.elf.objdump && \
+	  ./debugtestgen.py -s $(1)/$*.elf -t $(TVDIR)/$*.tcl -i $(3) --require-pass || \
+	  { printf '\033[31mFAIL\033[0m %s (self-check pass 2)\n' $@; rm -f $@; exit 1; }; \
+	fi
+	@./tv_from_log.py $(5)/$*.log $@ || rm -f $@
+	@if [ ! -s $@ ]; then printf '\033[31mFAIL\033[0m %s\n' $@; exit 1; \
+	else printf '\033[1;32mBUILT\033[0m %s\n' $@; fi
+endef
+
+# --------------------------------------------------------------------
 # 64 Bit build
 # --------------------------------------------------------------------
 $(BUILD)/%.elf.objdump: $(BUILD)/%.elf
@@ -119,10 +145,7 @@ $(BUILD)/%.elf: rv64/%.S
 	$(CC) $(ASFLAGS) -o $@ $<
 
 $(TVBUILDDIR)/%.tv: $(BUILD)/%.elf.objdump
-	@./debugtestgen.py -s $(BUILD)/$(basename $(notdir $@)).elf -t $(TVDIR)/$(basename $(notdir $@)).tcl -i 64
-	@./tv_from_log.py $(LOGSDIR)/$(basename $(notdir $@)).log $@ || rm -f $@
-	@if [ ! -s $@ ]; then printf '\033[31mFAIL\033[0m %s\n' $@; exit 1; \
-	else printf '\033[1;32mBUILT\033[0m %s\n' $@; fi
+	$(call GEN_TV,$(BUILD),rv64,64,$(ASFLAGS),$(LOGSDIR))
 
 # --------------------------------------------------------------------
 # 32 Bit build
@@ -134,10 +157,7 @@ $(BUILD32)/%.elf: rv32/%.S
 	$(CC) $(ASFLAGS32) -o $@ $<
 
 $(TVBUILDDIR32)/%.tv: $(BUILD32)/%.elf.objdump
-	@./debugtestgen.py -s $(BUILD32)/$(basename $(notdir $@)).elf -t $(TVDIR)/$(basename $(notdir $@)).tcl -i 32
-	@./tv_from_log.py $(LOGSDIR32)/$(basename $(notdir $@)).log $@ || rm -f $@
-	@if [ ! -s $@ ]; then printf '\033[31mFAIL\033[0m %s\n' $@; exit 1; \
-	else printf '\033[1;32mBUILT\033[0m %s\n' $@; fi
+	$(call GEN_TV,$(BUILD32),rv32,32,$(ASFLAGS32),$(LOGSDIR32))
 
 clean:
 	@rm -rf $(BUILD)

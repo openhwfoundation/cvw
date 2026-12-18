@@ -16,5 +16,7 @@ SECTIONS
   .bss : { *(.bss) }
   . = ALIGN(0x1000);
   .text : { *(.text.main) }
+  . = ALIGN(0x1000);
+  .selfcheck : { *(.selfcheck) }   /* self-checking tests' expected signature (include/selfcheck.h) */
   _end = .;
 }

@@ -251,6 +251,7 @@ module testbench;
 
   string  elffilename, memfilename, bootmemfilename, uartoutfilename;
   logic [P.XLEN-1:0] tohost_addr, begin_signature_addr; // for the test being run; 0 if it lacks the symbol
+  logic              SelfCheck;    // the test compares its own signature (tests/debug/include/selfcheck.h)
   integer uartoutfile;
 
   string  debugger_filename;
@@ -351,8 +352,9 @@ module testbench;
       if (TEST == "buildroot" | TEST == "fpga") begin
         tohost_addr = 0;
         begin_signature_addr = 0;
+        SelfCheck = 0;
       end else
-        findSymbols(ProgramAddrMapFile, ProgramLabelMapFile, tohost_addr, begin_signature_addr);
+        findSymbols(ProgramAddrMapFile, ProgramLabelMapFile, tohost_addr, begin_signature_addr, SelfCheck);
       // The debugger reads its .tv when reset falls at the start of the test
       debugger_filename = (TEST == "buildroot" | TEST == "fpga") ? "none" : debugTvFor(elffilename);
       DebugTestActive = debugger_filename != "none";
@@ -387,7 +389,18 @@ module testbench;
         `ifdef USE_TREK_DV
           $display("Breker test is done.");
         `else
-          if (DebugTestActive) begin
+          if (DebugTestActive & SelfCheck) begin
+            // A self-checking debug test compared its signature itself: it passes if it reports 1 to tohost
+            // and every DMI response matched the .tv
+            if (TohostValue == 1 & DebuggerErrors == 0) $display("%s succeeded.  Brilliant!!!", elffilename);
+            else begin
+              if (TohostValue == 0) $display("  Error on test %s: halted without reporting a result to tohost", elffilename);
+              else if (TohostValue != 1) $display("  Error on test %s: tohost = %0d (test exit code %0d)", elffilename, TohostValue, TohostValue >> 1);
+              if (DebuggerErrors != 0) $display("  Error on test %s: %0d DMI mismatches", elffilename, DebuggerErrors);
+              $display("%s failed. :(", elffilename);
+              totalerrors = totalerrors + 1;
+            end
+          end else if (DebugTestActive) begin
             // A debug test also passes only if its signature matches Spike's and every DMI response matched the .tv
             CheckDebugSignature(elffilename, begin_signature_addr, errors);
             if (errors != 0 | DebuggerErrors != 0) begin
@@ -1029,12 +1042,13 @@ module testbench;
 
   // Look up, in the label maps built from an ELF's symbol table, where the test reports its result
   // (tohost) and where its signature starts (begin_signature, used by embench); 0 if the ELF lacks one
-  task automatic findSymbols(input string addrFile, labFile, output logic [P.XLEN-1:0] tohost, beginSig);
+  task automatic findSymbols(input string addrFile, labFile, output logic [P.XLEN-1:0] tohost, beginSig, output logic selfCheck);
     integer addrFD, labFD;
     longint adr;
     string  label;
     tohost = 0;
     beginSig = 0;
+    selfCheck = 0;
     addrFD = $fopen(addrFile, "r");
     labFD = $fopen(labFile, "r");
     if (addrFD == 0 | labFD == 0)
@@ -1043,6 +1057,7 @@ module testbench;
       while ($fscanf(addrFD, "%h", adr) == 1 && $fscanf(labFD, "%s", label) == 1)
         if (label == "tohost") tohost = adr[P.XLEN-1:0];
         else if (label == "begin_signature") beginSig = adr[P.XLEN-1:0];
+        else if (label == "selfcheck_expected") selfCheck = 1;
     if (addrFD != 0) $fclose(addrFD);
     if (labFD != 0) $fclose(labFD);
   endtask
