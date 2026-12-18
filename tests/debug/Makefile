@@ -33,6 +33,8 @@ LD = riscv64-unknown-elf-ld
 OBJDUMP = riscv64-unknown-elf-objdump
 NM = riscv64-unknown-elf-nm
 LDSCRIPT := ./link.ld
+# A test is rebuilt when a shared header or the linker script changes
+TESTDEPS := $(wildcard include/*.h) $(LDSCRIPT)
 
 # --------------------------------------------------------------------
 # 64 bit stuff
@@ -114,14 +116,15 @@ dirs:
 # Test vector generation: $(call GEN_TV,build dir,source dir,xlen,asflags,log dir)
 # --------------------------------------------------------------------
 # Runs the test on Spike under OpenOCD and turns the DMI log into a .tv.
-# A self-checking test (one that includes selfcheck.h) is built twice:
+# A self-checking test (its ELF has selfcheck_expected: it includes
+# selfcheck.h directly or through sdext.h) is built twice:
 # pass 1 runs with an all-zero expected table to get Spike's signature;
 # pass 2 rebuilds the ELF with that signature as its table and runs on
 # Spike again, which must now exit with a pass. No symbol may move between
 # the passes. The .tv comes from pass 2.
 define GEN_TV
 	@./debugtestgen.py -s $(1)/$*.elf -t $(TVDIR)/$*.tcl -i $(3)
-	@if grep -q 'include/selfcheck.h' $(2)/$*.S; then \
+	@if $(NM) $(1)/$*.elf | grep -q ' selfcheck_expected$$'; then \
 	  ./selfcheck_gen.py $(1)/$*.signature.output > $(1)/$*.expected.S && \
 	  $(NM) -n $(1)/$*.elf > $(1)/$*.pass1.nm && \
 	  $(CC) $(4) -DSELFCHECK_EXPECTED='"$(CURDIR)/$(1)/$*.expected.S"' -o $(1)/$*.elf $(2)/$*.S && \
@@ -141,7 +144,7 @@ endef
 $(BUILD)/%.elf.objdump: $(BUILD)/%.elf
 	$(OBJDUMP) -D $< > $@
 
-$(BUILD)/%.elf: rv64/%.S
+$(BUILD)/%.elf: rv64/%.S $(TESTDEPS)
 	$(CC) $(ASFLAGS) -o $@ $<
 
 $(TVBUILDDIR)/%.tv: $(BUILD)/%.elf.objdump
@@ -153,7 +156,7 @@ $(TVBUILDDIR)/%.tv: $(BUILD)/%.elf.objdump
 $(BUILD32)/%.elf.objdump: $(BUILD32)/%.elf
 	$(OBJDUMP) -D $< > $@     # reuse the riscv64 objdump — it handles 32-bit ELFs fine
 
-$(BUILD32)/%.elf: rv32/%.S
+$(BUILD32)/%.elf: rv32/%.S $(TESTDEPS)
 	$(CC) $(ASFLAGS32) -o $@ $<
 
 $(TVBUILDDIR32)/%.tv: $(BUILD32)/%.elf.objdump

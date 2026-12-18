@@ -3,7 +3,8 @@
 //
 // Self-checking end of a debug test. Include it at the end of the
 // test, after end_signature; it provides tohost_exit, so the test
-// must not define its own.
+// must not define its own. The Sdext tests get it through SDEXT_END
+// (sdext.h).
 //
 // tohost_exit: if the test reports a failure itself (a0 != 0), that
 // code goes to tohost unchanged. Otherwise every word from

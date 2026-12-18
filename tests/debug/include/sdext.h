@@ -85,13 +85,7 @@ test_end:
    SREG s4, 2*REGBYTES(t6)
    SREG s5, 3*REGBYTES(t6)
    li   a0, 0
-.globl tohost_exit
-tohost_exit:
-   slli a0, a0, 1
-   ori  a0, a0, 1
-   la   t0, tohost
-   sw   a0, 0(t0)
-1: j 1b
+   j    tohost_exit           // compares the signature with Spike's (selfcheck.h)
 
 .data
 .balign 16
@@ -113,4 +107,7 @@ tohost: .dword 0
 .align 6
 .globl fromhost
 fromhost: .dword 0
+
+// Self-checking end of test: tohost_exit and the expected signature
+#include "selfcheck.h"
 .endm
