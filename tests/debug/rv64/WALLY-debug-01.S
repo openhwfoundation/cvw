@@ -20,6 +20,7 @@ test1:
 1: j 1b
 
 test_end:
+   li a0, 0
    j tohost_exit
 
 .globl tohost_exit
