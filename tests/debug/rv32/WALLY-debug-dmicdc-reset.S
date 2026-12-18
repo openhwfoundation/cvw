@@ -24,14 +24,6 @@ test_end:
    li   a0, 0
    j    tohost_exit
 
-.globl tohost_exit
-tohost_exit:
-   slli a0, a0, 1
-   ori  a0, a0, 1
-   la   t0, tohost
-   sw   a0, 0(t0)
-1: j 1b
-
 .data
 begin_signature:
    .fill 4, 4, 0xdeadbeef
@@ -45,3 +37,6 @@ tohost: .dword 0
 .align 6
 .globl fromhost
 fromhost: .dword 0
+
+// Compare the signature with Spike's and report to tohost
+#include "../include/selfcheck.h"
