@@ -57,6 +57,7 @@ u_code:
 
    # M-mode trap handler. No loads/stores here: on the buggy path
    # MPRV/MPP could make them misbehave.
+.balign 4                  // mtvec/stvec ignore the low two bits
 trap_handler:
    csrr t3, mcause
    li   t4, 3                    # breakpoint before the debugger set

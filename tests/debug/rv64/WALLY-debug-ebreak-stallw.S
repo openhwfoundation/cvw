@@ -69,6 +69,7 @@ test_end:
    li a0, 0
    j tohost_exit
 
+.balign 4                  // mtvec/stvec ignore the low two bits
 trap_handler:
    la t1, begin_signature
    li t0, 0x00fa11ed

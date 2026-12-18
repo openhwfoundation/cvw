@@ -39,6 +39,7 @@ test_end:
    li a0, 0
    j tohost_exit
 
+.balign 4                  // mtvec/stvec ignore the low two bits
 trap_handler:
    j .
 
