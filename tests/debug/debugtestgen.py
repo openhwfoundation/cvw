@@ -89,6 +89,8 @@ def parse_args():
     parser.add_argument(
         "--require-pass", action="store_true",
         help="Fail unless Spike exits with a pass (tohost = 1): pass 2 of a self-checking test")
+    parser.add_argument(
+        "--rc-file", help="Write Spike's exit code to this file (0 = the test passed)")
     return parser.parse_args()
 
 # --------------------------------------------------------------------
@@ -160,6 +162,9 @@ def main(args):
 
     print(os.path.splitext(args.test))
     # Spike exits with the test's exit code (tohost >> 1) once the test writes tohost
+    if args.rc_file:
+        with open(args.rc_file, "w") as f:
+            f.write(f"{spikeinst.returncode}\n")
     if args.require_pass and spikeinst.returncode != 0:
         raise SystemExit(f"{args.test}: Spike did not pass the self-check "
                          f"(exit code {spikeinst.returncode})")

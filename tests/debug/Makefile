@@ -121,10 +121,12 @@ dirs:
 # pass 1 runs with an all-zero expected table to get Spike's signature;
 # pass 2 rebuilds the ELF with that signature as its table and runs on
 # Spike again, which must now exit with a pass. No symbol may move between
-# the passes. The .tv comes from pass 2.
+# the passes. The .tv comes from pass 2. If Spike already passes in pass 1
+# (the ELF was built with the right table, as when only the .tv is
+# regenerated), pass 1's run is for this exact ELF and pass 2 is skipped.
 define GEN_TV
-	@./debugtestgen.py -s $(1)/$*.elf -t $(TVDIR)/$*.tcl -i $(3)
-	@if $(NM) $(1)/$*.elf | grep -q ' selfcheck_expected$$'; then \
+	@./debugtestgen.py -s $(1)/$*.elf -t $(TVDIR)/$*.tcl -i $(3) --rc-file $(1)/$*.spike-rc
+	@if $(NM) $(1)/$*.elf | grep -q ' selfcheck_expected$$' && ! grep -qx 0 $(1)/$*.spike-rc; then \
 	  ./selfcheck_gen.py $(1)/$*.signature.output > $(1)/$*.expected.S && \
 	  $(NM) -n $(1)/$*.elf > $(1)/$*.pass1.nm && \
 	  $(CC) $(4) -DSELFCHECK_EXPECTED='"$(CURDIR)/$(1)/$*.expected.S"' -o $(1)/$*.elf $(2)/$*.S && \
