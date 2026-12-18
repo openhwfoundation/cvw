@@ -4,7 +4,21 @@ Each test has two parts:
 - an assembly program (`rv64/<test>.S`, `rv32/<test>.S`) that the hart runs;
 - an OpenOCD Tcl script (`testvectors/<test>.tcl`) that plays the debugger.
 
-Spike provides the expected results. The script runs against Spike, and the JTAG/DMI traffic is recorded as a testvector file. The testbench's debugger (`testbench/common/debugger.sv`) then replays that file against Wally and compares the responses.
+Spike provides the expected results, in two ways:
+- The script runs against Spike, and the JTAG/DMI traffic is recorded as a testvector file. The testbench's debugger (`testbench/common/debugger.sv`) then replays that file against Wally and compares the responses.
+- The program is self-checking, like the ACT tests. It ends at `tohost_exit` (`include/selfcheck.h`), which compares its signature (`begin_signature` to `end_signature`) with Spike's signature for the same test, compiled into the ELF as `selfcheck_expected`. It writes `tohost` = 1 if every word matches; otherwise the exit code (`tohost >> 1`) is the number of the first mismatching word, counted from 1, or the test's own nonzero `a0`.
+
+A test passes on Wally if it writes `tohost` = 1 and every DMI response matches the testvector file.
+
+### Writing a test
+
+End the program by jumping to `tohost_exit` with `a0 = 0`, and include the self-check after the signature, at the end of the file:
+
+```asm
+#include "../include/selfcheck.h"
+```
+
+Don't define `tohost_exit` in the test. The Sdext tests (`WALLY-debug-Sdext_*`, `dcsr_*`, `dpc_*`) get the self-check through `SDEXT_END` in `include/sdext.h`.
 
 ## Generating testvectors on Spike
 
@@ -21,6 +35,12 @@ For each test, `debugtestgen.py`:
 2. runs OpenOCD with the test's Tcl script on Spike's remote-bitbang port.
 
 `tv_from_log.py` then turns OpenOCD's log (`build/log/<test>.log`) into `build/testvectors/<test>.tv`.
+
+Because the expected signature is part of the ELF, the Makefile builds each test in two passes (`GEN_TV` in the Makefile):
+1. The ELF is built with an all-zero `selfcheck_expected` table and run on Spike as above. Spike writes `build/<test>.signature.output`; the self-check fails on Spike, which is expected.
+2. `selfcheck_gen.py` turns the signature into `build/<test>.expected.S`, and the ELF is rebuilt with it (`-DSELFCHECK_EXPECTED`). Every symbol must keep its address (`nm` is compared), so the table sits in its own `.selfcheck` section at the end of memory (`link.ld`). The test runs on Spike again and must now pass. The testvector file comes from this run.
+
+If Spike already passes in the first run (the ELF already has the right table, as when only the `.tv` is regenerated), the second pass is skipped. An ELF is rebuilt when its `.S`, a header in `include/` or `link.ld` changes.
 
 To watch a single test on Spike (for example, while writing a script), run:
 
@@ -40,7 +60,7 @@ The tests run on the `debug64` and `debug32` configurations. On a fresh checkout
 tests/debug/run_rule_tests.sh [-s questa|verilator] [-x 64|32] 'WALLY-debug-*'
 ```
 
-For each test, this regenerates the vectors, builds the memfile, and runs `wsim`. It prints one line per test: PASS, FAIL, GENFAIL (vector generation failed), HANG or ERROR. Logs are written to `build*/rulelogs/`. A single test can also be run directly:
+For each test, this regenerates the vectors, builds the memfile, and runs `wsim`. It prints one line per test: PASS, FAIL, GENFAIL (vector generation failed, including a self-check that fails on Spike), HANG or ERROR. A self-check failure on Wally shows as `tohost = <n> (test exit code <k>)`: word `k` of the signature differs from Spike's. Logs are written to `build*/rulelogs/`. A single test can also be run directly:
 
 ```bash
 wsim debug64 tests/debug/build/<test>.elf --debug tests/debug/build/testvectors/<test>.tv
