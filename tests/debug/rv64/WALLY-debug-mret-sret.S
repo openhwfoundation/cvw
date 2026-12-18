@@ -77,6 +77,7 @@ test_end:
 ebreak_handler:
    j .
 
+.balign 4                  // the debugger writes this label to mtvec
 trap_handler:
    li t0, 0xbe57c0de
    sw t0, 8(t1)
