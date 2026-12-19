@@ -18,7 +18,7 @@ End the program by jumping to `tohost_exit` with `a0 = 0`, and include the self-
 #include "../include/selfcheck.h"
 ```
 
-Don't define `tohost_exit` in the test. The Sdext tests (`WALLY-debug-Sdext_*`, `dcsr_*`, `dpc_*`) get the self-check through `SDEXT_END` in `include/sdext.h`.
+Don't define `tohost_exit` in the test. The Sdext tests (`WALLY-debug-Sdext_*`, `dcsr_*`, `dpc_*`) get the self-check through `SDEXT_END` in `include/sdext.h`. The testbench fails any debug test whose ELF has no `selfcheck_expected`, so a test that leaves out the include can't pass unchecked.
 
 ## Generating testvectors on Spike
 

@@ -146,7 +146,7 @@ module testbench;
   // Debug tests: an ELF may come with a JTAG testvector file (.tv) that the debugger replays.
   // +DEBUGFILE=<tv> names it for a single-ELF run; +TVDIR=<dir> holds <test>.tv for each <test>.elf.
   string debugfile, tvdir;
-  logic  DebugTestActive;        // the test being run has a .tv: the debugger drives JTAG and the signature is checked
+  logic  DebugTestActive;        // the test being run has a .tv: the debugger drives JTAG and the test must self-check
 
   initial begin
     // look for arguments passed to simulation, or use defaults
@@ -389,28 +389,18 @@ module testbench;
         `ifdef USE_TREK_DV
           $display("Breker test is done.");
         `else
-          if (DebugTestActive & SelfCheck) begin
-            // A self-checking debug test compared its signature itself: it passes if it reports 1 to tohost
-            // and every DMI response matched the .tv
-            if (TohostValue == 1 & DebuggerErrors == 0) $display("%s succeeded.  Brilliant!!!", elffilename);
+          if (DebugTestActive) begin
+            // A debug test compares its own signature with Spike's (tests/debug/include/selfcheck.h): it passes
+            // if it reports 1 to tohost and every DMI response matched the .tv
+            if (SelfCheck & TohostValue == 1 & DebuggerErrors == 0) $display("%s succeeded.  Brilliant!!!", elffilename);
             else begin
-              if (TohostValue == 0) $display("  Error on test %s: halted without reporting a result to tohost", elffilename);
+              if (~SelfCheck) $display("  Error on test %s: debug test has no selfcheck_expected; include selfcheck.h", elffilename);
+              else if (TohostValue == 0) $display("  Error on test %s: halted without reporting a result to tohost", elffilename);
               else if (TohostValue != 1) $display("  Error on test %s: tohost = %0d (test exit code %0d)", elffilename, TohostValue, TohostValue >> 1);
               if (DebuggerErrors != 0) $display("  Error on test %s: %0d DMI mismatches", elffilename, DebuggerErrors);
               $display("%s failed. :(", elffilename);
               totalerrors = totalerrors + 1;
             end
-          end else if (DebugTestActive) begin
-            // A debug test also passes only if its signature matches Spike's and every DMI response matched the .tv
-            CheckDebugSignature(elffilename, begin_signature_addr, errors);
-            if (errors != 0 | DebuggerErrors != 0) begin
-              $display("  Error on test %s: %0d signature errors, %0d DMI mismatches", elffilename, errors, DebuggerErrors);
-              $display("%s failed. :(", elffilename);
-              totalerrors = totalerrors + 1;
-            end else if (TohostValue == 0) begin
-              $display("  Error on test %s: halted without reporting a result to tohost", elffilename);
-              totalerrors = totalerrors + 1;
-            end else $display("%s succeeded.  Brilliant!!!", elffilename);
           end else if (TohostValue == 1) $display("%s succeeded.  Brilliant!!!", elffilename);
           else begin
             if (TohostValue == 0) $display("  Error on test %s: halted without reporting a result to tohost", elffilename);
@@ -753,20 +743,6 @@ module testbench;
       else if (InstrMName == "SW") Signature[SigOffset/(P.XLEN/8)][32*SigOffset[2]*(P.XLEN/64) +: 32] <= dut.core.WriteDataM[31:0];
     end
 
-  // Every byte a debug test stores, by physical address, for CheckDebugSignature.  A store commits when it
-  // leaves M without a trap; ByteMaskM selects its bytes within the LLEN-aligned word at PAdrM.
-  logic [7:0] DebugSigBytes[longint];
-  if (P.DEBUG_SUPPORTED) begin : debugsig
-    localparam LLENBYTES = P.LLEN/8;
-    longint StoreWordAdr;
-    assign StoreWordAdr = longint'(dut.core.lsu.PAdrM) & ~longint'(LLENBYTES - 1);
-    always @(posedge clk)
-      if (SelectTest) DebugSigBytes.delete();
-      else if (DebugTestActive & dut.core.lsu.LSURWM[0] & dut.core.InstrValidM & ~dut.core.StallM & ~dut.core.FlushW)
-        for (int b = 0; b < LLENBYTES; b++)
-          if (dut.core.lsu.ByteMaskM[b]) DebugSigBytes[StoreWordAdr + b] = dut.core.lsu.LSUWriteDataM[8*b +: 8];
-  end
-
   // The privileged unit, and with it minstret, only exists when ZICSR is supported
   if (P.ZICSR_SUPPORTED) begin : instrlimit
     logic [P.XLEN-1:0] Minstret;
@@ -990,47 +966,6 @@ module testbench;
     $fclose(fd);
     return tv;
   endfunction
-
-  // Compare a debug test's signature with Spike's <test>.signature.output (one 32-bit word per line,
-  // from begin_signature).  Each byte is the last one the test stored there (DebugSigBytes) or, if the
-  // test never stored to it, the byte the ELF loaded, so the check does not depend on the data cache.
-  task automatic CheckDebugSignature(input string elf, input logic [P.XLEN-1:0] sigAddr, output integer errs);
-    string           signame;
-    integer          fd;
-    logic [31:0]     word, dutWord;
-    logic [31:0]     sig[$];
-    logic [P.XLEN-1:0] ramWord;
-    longint          adr;
-    errs = 0;
-    signame = {stripElfSuffix(elf), ".signature.output"};
-    fd = $fopen(signame, "r");
-    if (fd == 0) begin
-      $display("  Error: Could not open Spike signature %s", signame);
-      errs = 1;
-      return;
-    end
-    while ($fscanf(fd, "%h", word) == 1) sig.push_back(word);
-    $fclose(fd);
-    if (sig.size() == 0 | sigAddr == 0) begin
-      $display("  Error: empty signature %s or no begin_signature in %s", signame, elf);
-      errs = 1;
-      return;
-    end
-    foreach (sig[n]) begin
-      for (int b = 0; b < 4; b++) begin
-        adr = longint'(sigAddr) + 4*n + b;
-        if (DebugSigBytes.exists(adr)) dutWord[8*b +: 8] = DebugSigBytes[adr];
-        else begin
-          ramWord = dut.uncoregen.uncore.ram.ram.memory.ram.RAM[(adr - longint'(P.UNCORE_RAM_BASE)) / (P.XLEN/8)];
-          dutWord[8*b +: 8] = ramWord[8*(adr % (P.XLEN/8)) +: 8];
-        end
-      end
-      if (dutWord !== sig[n]) begin
-        errs = errs + 1;
-        $display("  Error on test %s signature word %0d: adr = %h sim %h Spike %h", elf, n, sigAddr + 4*n, dutWord, sig[n]);
-      end
-    end
-  endtask
 
   // Strip a trailing ".elf" from a file name, if present
   function automatic string stripElfSuffix(input string name);
