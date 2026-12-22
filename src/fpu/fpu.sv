@@ -344,8 +344,9 @@ module fpu import cvw::*; #(parameter cvw_t P) (
   // Need to stall during divsqrt iterations to avoid capturing bad flags from stale forwarded sources
   assign StallUnpackedM = StallM | (FDivBusyE & ~IFDivStartE | FDivDoneE);
 
-  flopenrc #(P.NF+1) EMFpReg2 (clk, reset, FlushM, ~StallM, XmE, XmM);
-  flopenrc #(P.NF+1) EMFpReg3 (clk, reset, FlushM, ~StallM, YmE, YmM);
+  // Xm and Ym stall with the NaN flags because they supply the payload of a NaN result when IEEE754 = 1
+  flopenr  #(P.NF+1) EMFpReg2 (clk, reset, ~StallUnpackedM, XmE, XmM);
+  flopenr  #(P.NF+1) EMFpReg3 (clk, reset, ~StallUnpackedM, YmE, YmM);
   flopenrc #(P.NF+1) EMFpReg4 (clk, reset, FlushM, ~StallM, ZmE, ZmM);
   flopenrc #(P.XLEN) EMFpReg6 (clk, reset, FlushM, ~StallM, FIntResE, FIntResM);
   flopenrc #(P.FLEN) EMFpReg7 (clk, reset, FlushM, ~StallM, PreFpResE, PreFpResM);

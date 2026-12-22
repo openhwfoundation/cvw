@@ -941,6 +941,10 @@ deriv fdqh_rv32gc rv32gc
 Q_SUPPORTED     1
 ZFH_SUPPORTED   1
 
+# NaN results keep the payload of a NaN operand, as IEEE 754 recommends, rather than becoming the RISC-V canonical NaN
+deriv ieee754_rv64gc rv64gc
+IEEE754         1
+
 deriv f_rv64gc rv64gc
 D_SUPPORTED     0
 ZCD_SUPPORTED   0
