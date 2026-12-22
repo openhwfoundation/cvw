@@ -26,10 +26,10 @@
 .macro DEFER k
     sfence.vma                          // cold DTLB: the cbo.zero walks, then faults
     fence.i                             // cold I$: the next fetches miss and drive a line fill
+    .balign 64                          // before norvc: GNU as pads with zeros (illegal instructions) if it cannot use c.nop
     .option push
     .option norvc
     .option norelax
-    .balign 64
     .rept \k
         nop
     .endr
