@@ -236,7 +236,7 @@ module spi_controller (
       TRANSMIT: begin // TRANSMIT case --------------------------------
         case (CSMode)
           AUTOMODE: begin
-            if (EndTransmission & ~HasSCKCS) NextState = INACTIVE;
+            if (EndTransmission & ~HasSCKCS) NextState = INTERCS;
             else if (EndOfFrame & HasSCKCS) NextState = SCKCS;
             else if (EndOfFrame & ~HasSCKCS) NextState = INTERCS;
             else NextState = TRANSMIT;
@@ -265,7 +265,7 @@ module spi_controller (
       end
       HOLD: begin // HOLD mode case -----------------------------------
         if (CSMode == AUTOMODE | ReleasePending) begin
-          NextState = INACTIVE;
+          NextState = INTERCS;
         end else if (TransmitRegLoaded) begin // If FIFO is written to, start again.
           NextState = TRANSMIT;
         end else NextState = HOLD;
