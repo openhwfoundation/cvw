@@ -548,8 +548,9 @@ module uartPC16550D #(parameter UART_PRESCALE) (
   // for, UART_BUG_THRE) or changing FCR[0] (8.11: the first transmitter interrupt is then immediate).
   assign setSquashTHRE_IP = ~MEMRb & (A == UART_IIR) & (intrID == 3'h1); // there's a 1-cycle delay on set squash so that THRE_IP doesn't change during the process of reading IIR (otherwise combinational loop)
   assign resetSquashTHRE_IP = thrwrite | (~MEMWb & (A == UART_DLM_IER) & ~DLAB & Din[1]) | fifomodechange;
-  assign squashTHRE_IP = prevSquashTHRE_IP & ~resetSquashTHRE_IP;
-  flopr #(1) squashTHRE_IPreg(PCLK, ~PRESETn, squashTHRE_IP | setSquashTHRE_IP, prevSquashTHRE_IP);
+  // The squash ends the cycle after a THR write, when THRE has dropped, so that the write itself does not pulse INTR
+  assign squashTHRE_IP = prevSquashTHRE_IP;
+  flopr #(1) squashTHRE_IPreg(PCLK, ~PRESETn, (prevSquashTHRE_IP & ~resetSquashTHRE_IP) | setSquashTHRE_IP, prevSquashTHRE_IP);
 
   ///////////////////////////////////////////
   // modem control logic
