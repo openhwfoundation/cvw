@@ -296,8 +296,8 @@ for {set i 1} {$i < 16} {incr i} {
 ExcludeTermRows /core/lsu c {SelDTIM_1}
 coverage exclude -scope /core/lsu/bus/dcache/UnCachedDataMux -linerange [TagLine ${SRC}/generic/mux.sv mux3] -item b 1
 
-# Every region that accepts a cache block operation (uncore RAM; external memory is not supported) is cacheable,
-# and without Svpbmt no page changes that.  The peripheral decoders need AccessRW, which a CMO does not set.  So a
+# Every region that accepts cbo.zero (uncore RAM; external memory is not supported) is cacheable,
+# and without Svpbmt no page changes that.  The peripheral decoders need AccessRWC, which cbo.zero does not set.  So a
 # cbo.zero with CacheableM = 0 takes an access fault and is squashed (SelfFaultM) before it reaches the bus; it is
 # never performed (MemAccessDoneM, HoldAccessM) and the bus never sees BusCMOZero.
 ExcludeRows /core/lsu e {HoldAccessM_1 +CacheableM_*}
@@ -384,9 +384,9 @@ ExcludeRows $IMMU e {PMALoadAccessFaultM_1 PMPLoadAccessFaultM_1 TLBMiss_*}
 ExcludeRows $IMMU e {PMAStoreAmoAccessFaultM_1 PMPStoreAmoAccessFaultM_1 TLBMiss_*}
 ExcludeRows $IMMU e {TLBPageFault_* +ReadNoAmoAccessM_*}
 ExcludeRows $IMMU e {TLBPageFault_* +WriteAccessM_*}
-ExcludeTermRows $IMMU/pmachecker e {ReadAccessM_1 WriteAccessM_1 ExecuteAccessF_0 |CMOpM_1 AccessRWXC_0 AtomicAccessM_1}
+ExcludeTermRows $IMMU/pmachecker e {ReadAccessM_1 WriteAccessM_1 ExecuteAccessF_0 |CMOpM_1 CBMAccessM_1 AccessRWXC_0 AtomicAccessM_1}
 ExcludeRows $IMMU/pmachecker e {ReadAccessM_0 WriteAccessM_0 |CMOpM_0}
-ExcludeRows $IMMU/pmachecker e {ReadAccessM_0} [TagLine ${SRC}/mmu/pmachecker.sv pma-access-rx]
+ExcludeRows $IMMU/pmachecker e {ReadAccessM_0 CBMAccessM_0} [TagLine ${SRC}/mmu/pmachecker.sv pma-access-rxc]
 ExcludeRows $IMMU/pmachecker e {AtomicAllowed_* +AtomicAccessM_*}
 ExcludeRows $IMMU/pmachecker e {WriteAccessM_0 PMADataAccessFault_* +ReadAccessM_*}
 ExcludeRows $IMMU/pmachecker e {PMADataAccessFault_* +|CMOpM_*}
@@ -436,8 +436,8 @@ ExcludeRows $IMMU/pmachecker e {ExecuteAccessF_1} [TagLine ${SRC}/mmu/pmachecker
 ExcludeRows $DMMU/pmachecker e {ExecuteAccessF_0 SelExtIO_0} [TagLine ${SRC}/mmu/pmachecker.sv pma-access-fault]
 
 # Region decoders: Sel = Match & Supported & AccessValid & SizeValid.  Supported is a configuration constant: 0 for
-# the DTIM, IROM, external memory and SD card controller, 1 for the rest.  Instruction side: AccessValid is AccessRW
-# (always 0 for a fetch) for the DTIM, SDC and peripherals, and AccessRX/AccessRWXC (always 1) for the IROM, boot
+# the DTIM, IROM, external memory and SD card controller, 1 for the rest.  Instruction side: AccessValid is AccessRWC
+# (always 0 for a fetch) for the DTIM, SDC and peripherals, and ExecuteAccessF/AccessRXC/AccessRWXC (always 1) for the IROM, boot
 # ROM, uncore RAM and external memory; a fetch is a word, which every region but the UART (byte only) accepts.  Data
 # side: the boot ROM, CLINT and RAM accept every access size.  The rows below need the other value of one of these.
 foreach dec {dtimdec sdcdec uartdec} {
@@ -452,9 +452,11 @@ foreach dec {clintdec gpiodec plicdec spidec pwmdec} {
 foreach dec {bootromdec uncoreramdec} {
   ExcludeRows $IMMU/pmachecker/adrdecs/$dec e {Supported_0 AccessValid_0 SizeValid_0}
 }
-foreach dec {dtimdec iromdec ddr4dec sdcdec} {
+foreach dec {dtimdec ddr4dec sdcdec} {
   ExcludeRows $DMMU/pmachecker/adrdecs/$dec e {Match_* Supported_1 AccessValid_* SizeValid_*}
 }
+# The IROM is execute-only, so in the DMMU its AccessValid is always 0.
+ExcludeRows $DMMU/pmachecker/adrdecs/iromdec e {Match_* Supported_* AccessValid_* SizeValid_*}
 foreach dec {bootromdec clintdec uncoreramdec} {
   ExcludeRows $DMMU/pmachecker/adrdecs/$dec e {Supported_0 SizeValid_0}
 }

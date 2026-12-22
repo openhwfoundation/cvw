@@ -275,15 +275,15 @@ coverage exclude -scope /core/lsu/bus/dcache/dcache/cachefsm -ftrans CurrState S
 # Supported_0/1, AccessValid_0/1, SizeValid_0/1).
 set line [GetLineNum ${SRC}/mmu/adrdec.sv "exclusion-tag: adrdecSel"]
 # The instruction side drives the MMU with ReadAccessM and WriteAccessM tied low and ExecuteAccessF tied high (see
-# the mmu instantiation in ifu.sv), so AccessRW is 0 and AccessRX/AccessRWXC are 1 there, and the fetch size is fixed.
-# Peripherals qualified by AccessRW never select: every row except AccessValid_0 needs AccessValid = 1.  AccessValid_0
+# the mmu instantiation in ifu.sv), so AccessRWC is 0 and ExecuteAccessF/AccessRXC/AccessRWXC are 1 there, and the fetch size is fixed.
+# Peripherals qualified by AccessRWC never select: every row except AccessValid_0 needs AccessValid = 1.  AccessValid_0
 # (row 5) is reachable by fetching from the peripheral's address range (tests/coverage64gc/fetchperiph.S), so it is
 # counted, except for the UART: it only accepts byte accesses, so SizeValid is 0 for the word-sized fetch.
 foreach dec {clintdec gpiodec plicdec spidec pwmdec} {
   coverage exclude -scope /core/ifu/immu/immu/pmachecker/adrdecs/$dec -fecexprrow $line 1-4 6-8
 }
 coverage exclude -scope /core/ifu/immu/immu/pmachecker/adrdecs/uartdec -fecexprrow $line 1-8
-# DTIM and SDC are not supported and qualified by AccessRW: no row can be reached.  IROM and external memory are not
+# DTIM and SDC are not supported and qualified by AccessRWC: no row can be reached.  IROM and external memory are not
 # supported: Supported_0 (row 3) is hit and every other row needs Supported = 1.
 coverage exclude -scope /core/ifu/immu/immu/pmachecker/adrdecs/dtimdec -fecexprrow $line 1-8
 coverage exclude -scope /core/ifu/immu/immu/pmachecker/adrdecs/sdcdec -fecexprrow $line 1-8
@@ -346,11 +346,12 @@ set line [GetLineNum ${SRC}/mmu/adrdec.sv "exclusion-tag: adrdecSel"]
 coverage exclude -scope /core/lsu/dmmu/dmmu/pmachecker/adrdecs/clintdec -fecexprrow $line 3 7
 coverage exclude -scope /core/lsu/dmmu/dmmu/pmachecker/adrdecs/uncoreramdec -fecexprrow $line 3 7
 
-# DTIM, IROM, external memory and SDC are not supported: Supported_0 (row 3) is hit and every other row needs
-# Supported = 1.
-foreach dec {dtimdec iromdec ddr4dec sdcdec} {
+# DTIM, external memory and SDC are not supported: Supported_0 (row 3) is hit and every other row needs
+# Supported = 1.  The IROM is not supported either, and it is execute-only, so AccessValid = 0 and no row can be reached.
+foreach dec {dtimdec ddr4dec sdcdec} {
   coverage exclude -scope /core/lsu/dmmu/dmmu/pmachecker/adrdecs/$dec -fecexprrow $line 1 2 4-8
 }
+coverage exclude -scope /core/lsu/dmmu/dmmu/pmachecker/adrdecs/iromdec -fecexprrow $line 1-8
 
 # rv64gc has no EXT_IO window (EXT_IO_SUPPORTED = 0), so SelExtIO is tied low.  In extiodec Supported_0 (row 3)
 # is hit (EXT_IO_BASE = 0; in the IMMU by the ACT fetch access-fault tests at address 0) and every other row needs
@@ -397,11 +398,11 @@ coverage exclude -scope /core/ifu/immu/immu/pmp/pmpchecker -fecexprrow $line 5
 
 ## The IFU has ReadAccess = WriteAccess = 0 and ExecuteAccess = 1 hardwired, so exclude alternatives
 set line [GetLineNum ${SRC}/mmu/pmachecker.sv "ReadAccessM \\| WriteAccessM"]
-coverage exclude -scope /core/ifu/immu/immu/pmachecker -fecexprrow $line 2 4
+coverage exclude -scope /core/ifu/immu/immu/pmachecker -fecexprrow $line 2 4 6
 set line [GetLineNum ${SRC}/mmu/pmachecker.sv "WriteAccessM \\| ExecuteAccessF"]
 coverage exclude -scope /core/ifu/immu/immu/pmachecker -fecexprrow $line 1-5 7 8
 set line [GetLineNum ${SRC}/mmu/pmachecker.sv "ReadAccessM \\| ExecuteAccessF"]
-coverage exclude -scope /core/ifu/immu/immu/pmachecker -fecexprrow $line 1-3
+coverage exclude -scope /core/ifu/immu/immu/pmachecker -fecexprrow $line 1-3 5 6
 set line [GetLineNum ${SRC}/mmu/pmachecker.sv "ExecuteAccessF & PMAAccessFault"]
 coverage exclude -scope /core/ifu/immu/immu/pmachecker -fecexprrow $line 1
 set line [GetLineNum ${SRC}/mmu/pmachecker.sv "ReadAccessM & ~WriteAccessM & PMADataAccessFault"]
