@@ -68,7 +68,7 @@ def parseArgs():
     parser.add_argument("--lockstepverbose", "-lv", help="Run ImperasDV lock, step, and compare with tracing enabled", action="store_true")
     parser.add_argument("--rvvi", "-r", help="Simulate rvvi hardware interface and ethernet.", action="store_true")
     parser.add_argument("--debug", help="JTAG testvector file (.tv) the debugger replays; for a single ELF", default="")
-    parser.add_argument("--tvdir", help="Directory of JTAG testvector files: each <test>.elf runs with <test>.tv from it, if present", default="")
+    parser.add_argument("--tvdir", help="Directory of JTAG testvector files: each <test>.elf runs with <test>.tv from it, which must exist", default="")
     parser.add_argument("--rvvidb", help="Create imperas debug logs.", action="store_true")
     return parser.parse_args()
 

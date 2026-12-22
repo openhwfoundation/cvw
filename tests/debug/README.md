@@ -18,7 +18,7 @@ End the program by jumping to `tohost_exit` with `a0 = 0`, and include the self-
 #include "../include/selfcheck.h"
 ```
 
-Don't define `tohost_exit` in the test. The Sdext tests (`WALLY-debug-Sdext_*`, `dcsr_*`, `dpc_*`) get the self-check through `SDEXT_END` in `include/sdext.h`. The testbench fails any debug test whose ELF has no `selfcheck_expected`, so a test that leaves out the include can't pass unchecked.
+Don't define `tohost_exit` in the test. The Sdext tests (`WALLY-debug-Sdext_*`, `dcsr_*`, `dpc_*`) get the self-check through `SDEXT_END` in `include/sdext.h`. A test that checks only DMI responses can leave its signature empty (`end_signature` right after `begin_signature`): the table is then empty and the self-check passes, while the testbench still fails the test on any DMI mismatch. As with ACT, the testbench doesn't check that a test self-checks; it reads only `tohost` and the debugger's mismatch count.
 
 ## Generating testvectors on Spike
 

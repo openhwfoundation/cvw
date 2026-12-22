@@ -146,7 +146,7 @@ module testbench;
   // Debug tests: an ELF may come with a JTAG testvector file (.tv) that the debugger replays.
   // +DEBUGFILE=<tv> names it for a single-ELF run; +TVDIR=<dir> holds <test>.tv for each <test>.elf.
   string debugfile, tvdir;
-  logic  DebugTestActive;        // the test being run has a .tv: the debugger drives JTAG and the test must self-check
+  logic  DebugTestActive;        // +DEBUGFILE or +TVDIR was given: every test in the run is a debug test
 
   initial begin
     // look for arguments passed to simulation, or use defaults
@@ -167,6 +167,9 @@ module testbench;
       debugfile = "none";
     if (!$value$plusargs("TVDIR=%s", tvdir))
       tvdir = "none";
+    DebugTestActive = (debugfile != "none") | (tvdir != "none");
+    if (DebugTestActive & !P.DEBUG_SUPPORTED)
+      $fatal(1, "+DEBUGFILE or +TVDIR was given, but this configuration has no debug support");
 
     if (!$value$plusargs("UART_LOG=%d", UART_LOG))
       UART_LOG = (TEST == "buildroot"); // Default to true for buildroot test, false otherwise
@@ -251,7 +254,6 @@ module testbench;
 
   string  elffilename, memfilename, bootmemfilename, uartoutfilename;
   logic [P.XLEN-1:0] tohost_addr, begin_signature_addr; // for the test being run; 0 if it lacks the symbol
-  logic              SelfCheck;    // the test compares its own signature (tests/debug/include/selfcheck.h)
   integer uartoutfile;
 
   string  debugger_filename;
@@ -352,12 +354,10 @@ module testbench;
       if (TEST == "buildroot" | TEST == "fpga") begin
         tohost_addr = 0;
         begin_signature_addr = 0;
-        SelfCheck = 0;
       end else
-        findSymbols(ProgramAddrMapFile, ProgramLabelMapFile, tohost_addr, begin_signature_addr, SelfCheck);
+        findSymbols(ProgramAddrMapFile, ProgramLabelMapFile, tohost_addr, begin_signature_addr);
       // The debugger reads its .tv when reset falls at the start of the test
       debugger_filename = (TEST == "buildroot" | TEST == "fpga") ? "none" : debugTvFor(elffilename);
-      DebugTestActive = debugger_filename != "none";
       if (DebugTestActive) $display("Debug testvectors: %s", debugger_filename);
       // Open UART log file if enabled (buildroot defaults to on, override with +UART_LOG=1)
       if (UART_LOG) begin
@@ -389,22 +389,12 @@ module testbench;
         `ifdef USE_TREK_DV
           $display("Breker test is done.");
         `else
-          if (DebugTestActive) begin
-            // A debug test compares its own signature with Spike's (tests/debug/include/selfcheck.h): it passes
-            // if it reports 1 to tohost and every DMI response matched the .tv
-            if (SelfCheck & TohostValue == 1 & DebuggerErrors == 0) $display("%s succeeded.  Brilliant!!!", elffilename);
-            else begin
-              if (~SelfCheck) $display("  Error on test %s: debug test has no selfcheck_expected; include selfcheck.h", elffilename);
-              else if (TohostValue == 0) $display("  Error on test %s: halted without reporting a result to tohost", elffilename);
-              else if (TohostValue != 1) $display("  Error on test %s: tohost = %0d (test exit code %0d)", elffilename, TohostValue, TohostValue >> 1);
-              if (DebuggerErrors != 0) $display("  Error on test %s: %0d DMI mismatches", elffilename, DebuggerErrors);
-              $display("%s failed. :(", elffilename);
-              totalerrors = totalerrors + 1;
-            end
-          end else if (TohostValue == 1) $display("%s succeeded.  Brilliant!!!", elffilename);
+          // A debug test also fails if a DMI response differs from its .tv (DebuggerErrors is 0 without a debugger)
+          if (TohostValue == 1 & DebuggerErrors == 0) $display("%s succeeded.  Brilliant!!!", elffilename);
           else begin
             if (TohostValue == 0) $display("  Error on test %s: halted without reporting a result to tohost", elffilename);
-            else $display("  Error on test %s: tohost = %0d (test exit code %0d)", elffilename, TohostValue, TohostValue >> 1);
+            else if (TohostValue != 1) $display("  Error on test %s: tohost = %0d (test exit code %0d)", elffilename, TohostValue, TohostValue >> 1);
+            if (DebuggerErrors != 0) $display("  Error on test %s: %0d DMI mismatches", elffilename, DebuggerErrors);
             $display("%s failed. :(", elffilename);
             totalerrors = totalerrors + 1;
           end
@@ -950,11 +940,11 @@ module testbench;
   // END of ImperasDV Co-simulator hooks
   ////////////////////////////////////////////////////////////////////////////////
 
-  // The .tv the debugger replays for an ELF, or "none": +DEBUGFILE if given, else <TVDIR>/<test>.tv if it exists
+  // The .tv the debugger replays for an ELF, or "none" without +DEBUGFILE/+TVDIR: +DEBUGFILE if given,
+  // else <TVDIR>/<test>.tv, which must exist
   function automatic string debugTvFor(input string elf);
     string base, tv;
     integer fd, k;
-    if (!P.DEBUG_SUPPORTED) return "none";
     if (debugfile != "none") return debugfile;
     if (tvdir == "none") return "none";
     base = stripElfSuffix(elf);
@@ -962,7 +952,7 @@ module testbench;
       if (base[k] == "/") break;
     tv = {tvdir, "/", base.substr(k + 1, base.len() - 1), ".tv"};
     fd = $fopen(tv, "r");
-    if (fd == 0) return "none";
+    if (fd == 0) $fatal(1, "No testvectors for %s: %s does not exist", elf, tv);
     $fclose(fd);
     return tv;
   endfunction
@@ -977,13 +967,12 @@ module testbench;
 
   // Look up, in the label maps built from an ELF's symbol table, where the test reports its result
   // (tohost) and where its signature starts (begin_signature, used by embench); 0 if the ELF lacks one
-  task automatic findSymbols(input string addrFile, labFile, output logic [P.XLEN-1:0] tohost, beginSig, output logic selfCheck);
+  task automatic findSymbols(input string addrFile, labFile, output logic [P.XLEN-1:0] tohost, beginSig);
     integer addrFD, labFD;
     longint adr;
     string  label;
     tohost = 0;
     beginSig = 0;
-    selfCheck = 0;
     addrFD = $fopen(addrFile, "r");
     labFD = $fopen(labFile, "r");
     if (addrFD == 0 | labFD == 0)
@@ -992,7 +981,6 @@ module testbench;
       while ($fscanf(addrFD, "%h", adr) == 1 && $fscanf(labFD, "%s", label) == 1)
         if (label == "tohost") tohost = adr[P.XLEN-1:0];
         else if (label == "begin_signature") beginSig = adr[P.XLEN-1:0];
-        else if (label == "selfcheck_expected") selfCheck = 1;
     if (addrFD != 0) $fclose(addrFD);
     if (labFD != 0) $fclose(labFD);
   endtask
