@@ -77,6 +77,10 @@ ExcludeRows /core/ebu/ebu/LSUInput e {Disable_1}
 ExcludeRows /core/priv/priv/trap e {CommittedF_1} [TagLine ${SRC}/privileged/trap.sv trap-committed]
 ExcludeRows /core/priv/priv/trap e {CommittedF_1} [TagLine ${SRC}/privileged/trap.sv trap-trapm]
 
+# A trap drops every stall but ExternalStall, and traps wait for that one to end, so an interrupt is never taken
+# while StallW is high.
+ExcludeRows $CNT e {StallW_1} [TagLine ${SRC}/privileged/csrc.sv csrc-interrupt-event]
+
 # The spill decision's IFUCacheBusStallF term is the IFU bus stall (there is no I$), always 0.  In the same
 # expression, ITLBMissOrUpdateRawF and InstrPageFaultF need virtual memory (VIRTMEM_SUPPORTED = 0).
 ExcludeRows /core/ifu/Spill/spill e {IFUCacheBusStallF_1 ITLBMissOrUpdateRawF_1 InstrPageFaultF_1}

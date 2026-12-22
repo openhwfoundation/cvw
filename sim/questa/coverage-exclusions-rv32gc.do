@@ -143,6 +143,10 @@ ExcludeGenRows $CNT {cntr[1]} e {CSRMWriteM_1 {(CSRAdrM == (2944 + 1))_1}}
 coverage exclude -scope "$CNT/cntr\[1\]" -linerange [TagLine ${SRC}/privileged/csrc.sv next-hpmcounter] -item b 1
 coverage exclude -scope "$CNT/cntr\[1\]" -linerange [TagLine ${SRC}/privileged/csrc.sv next-hpmcounterh] -item b 1
 
+# A trap drops every stall but ExternalStall, and traps wait for that one to end, so StallW and FlushW (TrapM) are
+# never high together: FlushW_1 needs StallW = 1.
+ExcludeRows /core/lsu c {FlushW_1} [TagLine ${SRC}/lsu/lsu.sv lsu-access-done]
+
 # CounterEvent[0] (mcycle) is tied to 1 and CounterEvent[1] (no counter 1) to 0, so CounterEvent[0]_0 and
 # CounterEvent[1]_1, and the MCOUNTINHIBIT[1] rows that need CounterEvent[1] = 1, cannot be reached.
 ExcludeGenRows $CNT {cntr[0]} e {{CounterEvent\[0\]_0}}

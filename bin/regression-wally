@@ -315,6 +315,10 @@ lockstepwaivers = [
     "wfitimeoutint.elf",
     "wfitimeoutnext.elf",
 
+    # When the second half of a misaligned store faults, Wally has already written the first half and
+    # ImperasDV has not; both are legal.  The test checks only the bytes that the store does not address.
+    "excextstall.elf",
+
     # ImperasDV treats the CLINT as volatile and does not model its contents, so its walker reads a
     # garbage PTE from the level-0 table this test places in the CLINT and page faults
     "hptwamoioptes.elf",

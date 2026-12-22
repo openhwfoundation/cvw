@@ -211,7 +211,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
     assign MemAccessPerformedM = (DCacheCommittedM | BusCommittedM) & ~DCacheBusStallM & ~SpillStallM & ~SelHPTW;
     assign MemAccessInFlightM  = (DCacheCommittedM | BusCommittedM) & ~MemAccessDoneM;
     always_ff @(posedge clk)
-      if (reset | FlushW | ~StallW) MemAccessDoneM <= 1'b0;
+      if (reset | FlushW | ~StallW) MemAccessDoneM <= 1'b0; // exclusion-tag: lsu-access-done
       else if (MemAccessPerformedM) MemAccessDoneM <= 1'b1;
     flopenr #(P.LLEN) ReadDataHoldReg(clk, reset, MemAccessPerformedM & ~MemAccessDoneM, ReadDataM, ReadDataHoldM);
   end else begin // No HPTW, so signals are not multiplexed

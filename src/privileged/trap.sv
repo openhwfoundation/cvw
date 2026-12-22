@@ -91,7 +91,8 @@ module trap import cvw::*; #(parameter cvw_t P) (
   // before the fetch commits and traps then.  The wait is safe: CommittedF implies IFUStallF, so the instruction stays in M;
   // its own access is squashed (lsu.sv SelfFaultM), a misaligned access does not start its spill (align.sv
   // DataFaultM), and the walker holds its fault (hptw.sv FAULT) until the trap is taken.
-  assign TrapM = (ExceptionM & ~CommittedF) | InterruptM; // exclusion-tag: trap-trapm
+  // It also waits out an ExternalStall: the LSU spill and page table walker FSMs would be flushed while M still holds the access.
+  assign TrapM = (ExceptionM & ~CommittedF & ~ExternalStall) | InterruptM; // exclusion-tag: trap-trapm
 
   ///////////////////////////////////////////
   // Cause priority defined in privileged spec

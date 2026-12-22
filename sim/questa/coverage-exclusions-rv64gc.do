@@ -494,6 +494,10 @@ coverage exclude -scope /core/lsu -feccondrow $line 4
 set line [GetLineNum ${SRC}/lsu/lsu.sv "assign CacheRWM"]
 coverage exclude -scope /core/lsu -feccondrow $line 2
 
+# A trap drops every stall but ExternalStall, and traps wait for that one to end, so StallW and FlushW (TrapM) are
+# never high together: FlushW_1 (row 6) needs StallW = 1.
+coverage exclude -scope /core/lsu -feccondrow [GetLineNum ${SRC}/lsu/lsu.sv "exclusion-tag: lsu-access-done"] 6
+
 set line [GetLineNum ${SRC}/ebu/buscachefsm.sv "exclusion-tag: buscachefsm AtomicWait"]
 coverage exclude -scope /core/lsu/bus/dcache/ahbcacheinterface/AHBBuscachefsm -linerange $line-$line -item bc 1
 
