@@ -18,12 +18,13 @@
 
 module regchangedetect #(parameter XLEN = 64) (
   input  logic            clk, reset,
+  input  logic            Reported,          // Value is in the trace packet sent this cycle
   input  logic [XLEN-1:0] Value,
-  output logic            Change);
+  output logic            Change);           // Value differs from the last one reported
 
   logic [XLEN-1:0] ValueD;
 
-  flopr #(XLEN) register(clk, reset, Value, ValueD);
+  flopenr #(XLEN) register(clk, reset, Reported, Value, ValueD);
   assign Change = |(Value ^ ValueD);
 
 endmodule

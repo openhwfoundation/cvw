@@ -48,6 +48,7 @@ module rvvisynth import cvw::*; #(parameter cvw_t P,
   // registers gpr and fpr
   logic [P.XLEN-1:0]                        XLENZeros;
   logic [TOTAL_CSRS-1:0]                    CSRArrayWen;
+  logic [TOTAL_CSRS-1:0]                    CSRSelected;
   logic [P.XLEN-1:0]                        CSRValue [MAX_CSRS-1:0];
   logic [TOTAL_CSRS-1:0]                    CSRWen [MAX_CSRS-1:0];
   logic [11:0]                              CSRAddr [MAX_CSRS-1:0];
@@ -64,13 +65,14 @@ module rvvisynth import cvw::*; #(parameter cvw_t P,
   // PC, inst, mcycle, minstret, trap, mode
 
   flopenrc #(1)      InstrValidMReg (clk, reset, FlushW, ~StallW, InstrValidM, InstrValidW);
-  flopenrc #(P.XLEN) PCWReg (clk, reset, FlushW, ~StallW, PCM, PCW);
+  // A trap flushes the trapping instruction from W, but its PC and instruction are reported with trap = 1
+  flopenrc #(P.XLEN) PCWReg (clk, reset, FlushW & ~TrapM, ~StallW, PCM, PCW);
   flopenrc #(32)     InstrRawEReg (clk, reset, FlushE, ~StallE, InstrRawD, InstrRawE);
   flopenrc #(32)     InstrRawMReg (clk, reset, FlushM, ~StallM, InstrRawE, InstrRawM);
-  flopenrc #(32)     InstrRawWReg (clk, reset, FlushW, ~StallW, InstrRawM, InstrRawW);
+  flopenrc #(32)     InstrRawWReg (clk, reset, FlushW & ~TrapM, ~StallW, InstrRawM, InstrRawW);
   flopenrc #(1)      TrapWReg (clk, reset, 1'b0, ~StallW, TrapM, TrapW);
 
-  assign valid = InstrValidW & ~StallW;
+  assign valid = (InstrValidW | TrapW) & ~StallW;
   assign Required = {4'b0, CSRCount, 3'b0, FPRWen, GPRWen, PrivilegeModeW, TrapW, Minstret, Mcycle, InstrRawW, PCW};
   assign Registers = {FPRWen, GPRWen} == 2'b11 ? {FPRValue, 3'b0, FPRAddr, GPRValue, 3'b0, GPRAddr} :
                      {FPRWen, GPRWen} == 2'b01 ? {XLENZeros, 8'b0, GPRValue, 3'b0, GPRAddr} :
@@ -82,13 +84,14 @@ module rvvisynth import cvw::*; #(parameter cvw_t P,
 
   // the CSRs are complex
   // 1. we need to get the CSR values
-  // 2. we check if the CSR value changes by registering the value then XORing with the old value.
+  // 2. we check if the CSR value differs from the last one reported by registering the value when a packet carries it,
+  //    then XORing with the old value.  A change waits for a packet with room for it.
   // 3. Then use priorityaomux to collect CSR values and addresses for compacting into the compressed rvvi format
 
   // step 2
   genvar                                   index;
   for (index = 0; index < TOTAL_CSRS; index = index + 1) begin
-    regchangedetect #(P.XLEN) changedetect(clk, reset, CSRArray[index], CSRArrayWen[index]);
+    regchangedetect #(P.XLEN) changedetect(clk, reset, valid & CSRSelected[index], CSRArray[index], CSRArrayWen[index]);
   end
 
   // step 3a
@@ -112,7 +115,9 @@ module rvvisynth import cvw::*; #(parameter cvw_t P,
   integer index2;
   always_comb begin
     CSRCountShort = '0;
+    CSRSelected   = '0;
     for (index2 = 0; index2 < MAX_CSRS; index2++) begin
+      CSRSelected |= CSRWenPriorityMatrix[index2];
       /* verilator lint_off WIDTHEXPAND */
       CSRCountShort += EnabledCSRs[index2];
       /* verilator lint_on WIDTHEXPAND */
