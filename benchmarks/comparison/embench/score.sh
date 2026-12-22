@@ -3,7 +3,7 @@
 # The score is Embench 1.0's, over its 19 benchmarks; the submodule keeps their 1.0 baselines.
 # "all" scores every benchmark in the checkout's speed.json, including the submodule's md5sum, primecount, and tarfind.
 P=$(cd "$(dirname "$0")" && pwd); E=${EMBENCH:-$WALLY/addins/embench-iot}
-for n in "$@"; do python3 - "$P/logs/$n" "$E/baseline-data/speed.json" "$n" <<'PY'
+for n in "$@"; do mise exec -- uv run python - "$P/logs/$n" "$E/baseline-data/speed.json" "$n" <<'PY'
 import sys, os, json, math, re
 d, base, n = sys.argv[1], json.load(open(sys.argv[2])), sys.argv[3]
 V10 = ('aha-mont64 crc32 cubic edn huffbench matmult-int minver nbody nettle-aes nettle-sha256 nsichneu '
