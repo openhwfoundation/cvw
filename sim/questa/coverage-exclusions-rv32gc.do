@@ -325,8 +325,8 @@ ExcludeRows $DC/cachefsm e {{CacheCMOpM\[1\]_*} {CacheCMOpM\[2\]_*}} [TagLine ${
 
 # D$ states leave for STATE_ACCESS early only on reset | FlushStage (LSUFlushW).  A trap's FlushW waits for the
 # committed access (interrupts are held while the cache is committed), an access that faults on its own is
-# squashed by SelfFaultM before it reaches the cache, and HPTWFlushW is asserted only before the walker has a bus
-# transaction (hptw.sv).  The testbench asserts reset only between programs.
+# squashed by SelfFaultM before it reaches the cache, IntSquashM is 0 once the access is committed, and HPTWFlushW is
+# asserted only before the walker has a bus transaction (hptw.sv).  The testbench asserts reset only between programs.
 coverage exclude -scope $DC/cachefsm -ftrans CurrState STATE_WRITEBACK->STATE_ACCESS STATE_FETCH->STATE_ACCESS STATE_FLUSH->STATE_ACCESS STATE_WRITE_LINE->STATE_ACCESS STATE_FLUSH_WRITEBACK->STATE_ACCESS
 
 # D$ bus FSM.  An AMO or LR/SC is allowed only in DTIM, external memory or uncore RAM; the first two are not
