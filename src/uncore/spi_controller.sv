@@ -236,8 +236,7 @@ module spi_controller (
       TRANSMIT: begin // TRANSMIT case --------------------------------
         case (CSMode)
           AUTOMODE: begin
-            if (EndTransmission & ~HasSCKCS) NextState = INTERCS;
-            else if (EndOfFrame & HasSCKCS) NextState = SCKCS;
+            if (EndOfFrame & HasSCKCS) NextState = SCKCS;
             else if (EndOfFrame & ~HasSCKCS) NextState = INTERCS;
             else NextState = TRANSMIT;
           end
