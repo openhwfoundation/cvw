@@ -38,6 +38,7 @@ module testbench_fp;
   logic [31:0] TestNum=0;                      // index for the test
   logic [31:0] errors=0;                       // how many errors
   logic [31:0] VectorNum=0;                    // index for test vector
+  logic [31:0] NumVectors=0;                   // vectors checked in all files
   // A vector holds up to four Q_LEN-bit fields (X, Y, Z, Ans) above an 8-bit field (two hex digits) of flags
   logic [P.Q_LEN*4+7:0]  TestVector;          // current test vector, streamed from the .tv file
   int          fd;                             // test vector file
@@ -61,7 +62,8 @@ module testbench_fp;
   logic                 FRoundNV, FRoundNX;    // fround flags
   logic [P.Q_LEN-1:0]   FpResExtended;         // FpRes extended to same length as Ans/Res
   logic [4:0] CmpFlg;                          // compare flags
-  logic            AnsNaN, ResNaN, NaNGood;
+  logic            NaNResult, NaNGood;         // NaN result with IEEE754 = 1; is it one 754 recommends?
+  logic [1:0]      ResFmt;                     // format of a floating-point result
   logic            Xs, Ys, Zs;                 // sign of the inputs
   logic [P.NE-1:0] Xe, Ye, Ze;                 // exponent of the inputs
   logic [P.NF:0]   Xm, Ym, Zm;                 // mantissas of the inputs
@@ -705,8 +707,12 @@ module testbench_fp;
         end else #1; // the other units are combinational: let the result settle
         checkResult();
       end
+      if (!$feof(fd)) $fatal(1, "Error: cannot read vector %0d of %s%s", VectorNum, VectorPath, Tests[TestNum]);
       $fclose(fd);
     end
+    // cover-float has no vectors for some operations, so a file may be empty, but not all of them
+    if (NumVectors == 0) $fatal(1, "Error: no vectors for TEST %s in %s", TestName, VectorPath);
+    $display("\nChecked %0d vectors", NumVectors);
     $display("\nAll Tests completed with %d errors\n", errors);
     $finish;
   end
@@ -787,53 +793,6 @@ module testbench_fp;
     clk = 1; #5; clk = 0; #5;
   end
 
-  // Check if the correct answer and result is a NaN
-  always_comb begin
-    if (UnitVal === `CVTINTUNIT | UnitVal === `CMPUNIT | UnitVal === `CLASSUNIT) begin
-      // an integer output can't be a NaN
-      AnsNaN = 1'b0;
-      ResNaN = 1'b0;
-    end else if (UnitVal === `CVTFPUNIT) begin
-      case (OpCtrlVal[1:0])
-        2'b11: begin // quad
-          AnsNaN = &Ans[P.Q_LEN-2:P.NF]&(|Ans[P.Q_NF-1:0]);
-          ResNaN = &Res[P.Q_LEN-2:P.NF]&(|Res[P.Q_NF-1:0]);
-        end
-        2'b01: begin // double
-          AnsNaN = &Ans[P.D_LEN-2:P.D_NF]&(|Ans[P.D_NF-1:0]);
-          ResNaN = &Res[P.D_LEN-2:P.D_NF]&(|Res[P.D_NF-1:0]);
-        end
-        2'b00: begin // single
-          AnsNaN = &Ans[P.S_LEN-2:P.S_NF]&(|Ans[P.S_NF-1:0]);
-          ResNaN = &Res[P.S_LEN-2:P.S_NF]&(|Res[P.S_NF-1:0]);
-        end
-        2'b10: begin // half
-          AnsNaN = &Ans[P.H_LEN-2:P.H_NF]&(|Ans[P.H_NF-1:0]);
-          ResNaN = &Res[P.H_LEN-2:P.H_NF]&(|Res[P.H_NF-1:0]);
-        end
-      endcase
-    end else begin
-      case (FmtVal)
-        2'b11: begin // quad
-          AnsNaN = &Ans[P.Q_LEN-2:P.Q_NF]&(|Ans[P.Q_NF-1:0]);
-          ResNaN = &Res[P.Q_LEN-2:P.Q_NF]&(|Res[P.Q_NF-1:0]);
-        end
-        2'b01: begin // double
-          AnsNaN = &Ans[P.D_LEN-2:P.D_NF]&(|Ans[P.D_NF-1:0]);
-          ResNaN = &Res[P.D_LEN-2:P.D_NF]&(|Res[P.D_NF-1:0]);
-        end
-        2'b00: begin // single
-          AnsNaN = &Ans[P.S_LEN-2:P.S_NF]&(|Ans[P.S_NF-1:0]);
-          ResNaN = &Res[P.S_LEN-2:P.S_NF]&(|Res[P.S_NF-1:0]);
-        end
-        2'b10: begin // half
-          AnsNaN = &Ans[P.H_LEN-2:P.H_NF]&(|Ans[P.H_NF-1:0]);
-          ResNaN = &Res[P.H_LEN-2:P.H_NF]&(|Res[P.H_NF-1:0]);
-        end
-      endcase
-    end
-  end
-
   always_comb begin
     Res = '0; ResFlg = '0;
     FpResExtended = {{(P.Q_LEN-P.FLEN){1'b1}}, FpRes};
@@ -864,71 +823,42 @@ module testbench_fp;
     endcase
   end
 
-  // check if the NaN value is good. IEEE754-2019 sections 6.3 and 6.2.3 specify:
-  //    - the sign of the NaN does not matter for the operations being tested
-  //    - when 2 or more NaNs are inputted the NaN that is propagated doesn't matter
-  always_comb begin
-    NaNGood = 1'b0;
-    // sign injection and classify must match exactly, NaN payloads and signs included
-    if (UnitVal !== `CVTFPUNIT & UnitVal !== `CVTINTUNIT & UnitVal !== `SGNJUNIT & UnitVal !== `CLASSUNIT)
-      case (FmtVal)
-        2'b11: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res === {1'b0, {P.Q_NE+1{1'b1}}, {P.Q_NF-1{1'b0}}})) |
-                          (AnsFlg[4]&(Res[P.Q_LEN-2:0] === {{P.Q_NE+1{1'b1}}, {P.Q_NF-1{1'b0}}})) |
-                          (XNaN&(Res[P.Q_LEN-2:0] === {X[P.Q_LEN-2:P.Q_NF],1'b1,X[P.Q_NF-2:0]})) |
-                          (YNaN&(Res[P.Q_LEN-2:0] === {Y[P.Q_LEN-2:P.Q_NF],1'b1,Y[P.Q_NF-2:0]})) |
-                          (ZNaN&(Res[P.Q_LEN-2:0] === {Z[P.Q_LEN-2:P.Q_NF],1'b1,Z[P.Q_NF-2:0]})));
-        2'b01: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res[P.D_LEN-1:0] === {1'b0, {P.D_NE+1{1'b1}}, {P.D_NF-1{1'b0}}})) |
-                          (AnsFlg[4]&(Res[P.D_LEN-2:0] === {{P.D_NE+1{1'b1}}, {P.D_NF-1{1'b0}}})) |
-                          (XNaN&(Res[P.D_LEN-2:0] === {X[P.D_LEN-2:P.D_NF],1'b1,X[P.D_NF-2:0]})) |
-                          (YNaN&(Res[P.D_LEN-2:0] === {Y[P.D_LEN-2:P.D_NF],1'b1,Y[P.D_NF-2:0]})) |
-                          (ZNaN&(Res[P.D_LEN-2:0] === {Z[P.D_LEN-2:P.D_NF],1'b1,Z[P.D_NF-2:0]})));
-        2'b00: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res[P.S_LEN-1:0] === {1'b0, {P.S_NE+1{1'b1}}, {P.S_NF-1{1'b0}}})) |
-                          (AnsFlg[4]&(Res[P.S_LEN-2:0] === {{P.S_NE+1{1'b1}}, {P.S_NF-1{1'b0}}})) |
-                          (XNaN&(Res[P.S_LEN-2:0] === {X[P.S_LEN-2:P.S_NF],1'b1,X[P.S_NF-2:0]})) |
-                          (YNaN&(Res[P.S_LEN-2:0] === {Y[P.S_LEN-2:P.S_NF],1'b1,Y[P.S_NF-2:0]})) |
-                          (ZNaN&(Res[P.S_LEN-2:0] === {Z[P.S_LEN-2:P.S_NF],1'b1,Z[P.S_NF-2:0]})));
-        2'b10: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res[P.H_LEN-1:0] === {1'b0, {P.H_NE+1{1'b1}}, {P.H_NF-1{1'b0}}})) |
-                          (AnsFlg[4]&(Res[P.H_LEN-2:0] === {{P.H_NE+1{1'b1}}, {P.H_NF-1{1'b0}}})) |
-                          (XNaN&(Res[P.H_LEN-2:0] === {X[P.H_LEN-2:P.H_NF],1'b1,X[P.H_NF-2:0]})) |
-                          (YNaN&(Res[P.H_LEN-2:0] === {Y[P.H_LEN-2:P.H_NF],1'b1,Y[P.H_NF-2:0]})) |
-                          (ZNaN&(Res[P.H_LEN-2:0] === {Z[P.H_LEN-2:P.H_NF],1'b1,Z[P.H_NF-2:0]})));
-      endcase
-    else if (UnitVal === `CVTFPUNIT) // if converting from FP to FP OpCtrl contains the final FP format
-      case (OpCtrlVal[1:0])
-        2'b11: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res === {1'b0, {P.Q_NE+1{1'b1}}, {P.Q_NF-1{1'b0}}})) |
-                          (AnsFlg[4]&(Res[P.Q_LEN-2:0] === {{P.Q_NE+1{1'b1}}, {P.Q_NF-1{1'b0}}})) |
-                          (AnsNaN&(Res[P.Q_LEN-2:0] === Ans[P.Q_LEN-2:0])) |
-                          (XNaN&(Res[P.Q_LEN-2:0] === {X[P.Q_LEN-2:P.Q_NF],1'b1,X[P.Q_NF-2:0]})) |
-                          (YNaN&(Res[P.Q_LEN-2:0] === {Y[P.Q_LEN-2:P.Q_NF],1'b1,Y[P.Q_NF-2:0]})));
-        2'b01: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res[P.D_LEN-1:0] === {1'b0, {P.D_NE+1{1'b1}}, {P.D_NF-1{1'b0}}})) |
-                          (AnsFlg[4]&(Res[P.D_LEN-2:0] === {{P.D_NE+1{1'b1}}, {P.D_NF-1{1'b0}}})) |
-                          (AnsNaN&(Res[P.D_LEN-2:0] === Ans[P.D_LEN-2:0])) |
-                          (XNaN&(Res[P.D_LEN-2:0] === {X[P.D_LEN-2:P.D_NF],1'b1,X[P.D_NF-2:0]})) |
-                          (YNaN&(Res[P.D_LEN-2:0] === {Y[P.D_LEN-2:P.D_NF],1'b1,Y[P.D_NF-2:0]})));
-        2'b00: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res[P.S_LEN-1:0] === {1'b0, {P.S_NE+1{1'b1}}, {P.S_NF-1{1'b0}}})) |
-                          (AnsFlg[4]&(Res[P.S_LEN-2:0] === {{P.S_NE+1{1'b1}}, {P.S_NF-1{1'b0}}})) |
-                          (AnsNaN&(Res[P.S_LEN-2:0] === Ans[P.S_LEN-2:0])) |
-                          (XNaN&(Res[P.S_LEN-2:0] === {X[P.S_LEN-2:P.S_NF],1'b1,X[P.S_NF-2:0]})) |
-                          (YNaN&(Res[P.S_LEN-2:0] === {Y[P.S_LEN-2:P.S_NF],1'b1,Y[P.S_NF-2:0]})));
-        2'b10: NaNGood = (((P.IEEE754==0)&AnsNaN&(Res[P.H_LEN-1:0] === {1'b0, {P.H_NE+1{1'b1}}, {P.H_NF-1{1'b0}}})) |
-                          (AnsFlg[4]&(Res[P.H_LEN-2:0] === {{P.H_NE+1{1'b1}}, {P.H_NF-1{1'b0}}})) |
-                          (AnsNaN&(Res[P.H_LEN-2:0] === Ans[P.H_LEN-2:0])) |
-                          (XNaN&(Res[P.H_LEN-2:0] === {X[P.H_LEN-2:P.H_NF],1'b1,X[P.H_NF-2:0]})) |
-                          (YNaN&(Res[P.H_LEN-2:0] === {Y[P.H_LEN-2:P.H_NF],1'b1,Y[P.H_NF-2:0]})));
-      endcase
-    else NaNGood = 1'b0; // integers can't be NaNs
-  end
+  // NaN-boxed quiet NaN of format F with sign S and the top bits of the fraction M of an unpacked NaN as its payload
+  function automatic logic [P.Q_LEN-1:0] QuietNaN(input logic [1:0] F, input logic S, input logic [P.NF:0] M);
+    logic [P.Q_NF-1:0] Frac;
+    Frac = P.Q_NF'(M[P.NF-1:0]) << (P.Q_NF-P.NF);
+    case (F)
+      2'b11:   return {S, {P.Q_NE+1{1'b1}}, Frac[P.Q_NF-2:0]};
+      2'b01:   return {{P.Q_LEN-P.D_LEN{1'b1}}, S, {P.D_NE+1{1'b1}}, Frac[P.Q_NF-2:P.Q_NF-P.D_NF]};
+      2'b00:   return {{P.Q_LEN-P.S_LEN{1'b1}}, S, {P.S_NE+1{1'b1}}, Frac[P.Q_NF-2:P.Q_NF-P.S_NF]};
+      default: return {{P.Q_LEN-P.H_LEN{1'b1}}, S, {P.H_NE+1{1'b1}}, Frac[P.Q_NF-2:P.Q_NF-P.H_NF]};
+    endcase
+  endfunction
+
+  // is Res a quiet NaN with the payload of M?  IEEE 754 does not specify its sign.
+  function automatic logic NaNMatch(input logic [P.NF:0] M);
+    return (Res === QuietNaN(ResFmt, 1'b0, M)) | (Res === QuietNaN(ResFmt, 1'b1, M));
+  endfunction
+
+  // The vectors give RISC-V results, so with IEEE754 = 0 even a NaN must match exactly.  With IEEE754 = 1, where
+  // the vectors have a canonical NaN, the result must instead carry the payload of any NaN input (IEEE 754-2019 6.2.3),
+  // or be canonical if there is none.  Sign injection and classify are exact in both modes.
+  assign ResFmt    = (UnitVal == `CVTFPUNIT) ? OpCtrlVal[1:0] : FmtVal; // for these conversions OpCtrl holds the result format
+  assign NaNResult = P.IEEE754 & ~IntResult & (UnitVal != `SGNJUNIT) & (Ans === QuietNaN(ResFmt, 1'b0, '0));
+  always_comb
+    if (XNaN | YNaN | ZNaN) NaNGood = (XNaN & NaNMatch(Xm)) | (YNaN & NaNMatch(Ym)) | (ZNaN & NaNMatch(Zm));
+    else                    NaNGood = NaNMatch('0);
 
   // An integer result (compare, classify, or conversion to an integer) fills an XLEN-bit register, so only
   // XLEN bits are compared; a 32-bit result is sign-extended to XLEN bits both by Wally and in Ans.
   assign IntResult = (UnitVal == `CMPUNIT) | (UnitVal == `CLASSUNIT) | ((UnitVal == `CVTINTUNIT) & WriteIntVal);
-  assign ResMatch  = (IntResult ? (Res[P.XLEN-1:0] === Ans[P.XLEN-1:0]) : (Res[P.FLEN-1:0] === Ans[P.FLEN-1:0])) |
-                     NaNGood | (NaNGood === 1'bx);
-  assign FlagMatch = ((ResFlg === AnsFlg) | (AnsFlg === 5'bx));
+  assign ResMatch  = NaNResult ? NaNGood : IntResult ? (Res[P.XLEN-1:0] === Ans[P.XLEN-1:0]) : (Res[P.FLEN-1:0] === Ans[P.FLEN-1:0]);
+  assign FlagMatch = (ResFlg === AnsFlg);
 
   // compare the result and flags with the TestFloat answer; stop at the first error
   task automatic checkResult();
-    if (~(ResMatch & FlagMatch) & (Ans[0] !== 1'bx)) begin
+    NumVectors += 1;
+    if ((ResMatch & FlagMatch) !== 1'b1) begin
       errors += 1;
       $display("\nError in %s", Tests[TestNum]);
       $display("TestNum %d VectorNum %d OpCtrl %d", TestNum, VectorNum, OpCtrlVal);
