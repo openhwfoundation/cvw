@@ -122,7 +122,7 @@ module hptw import cvw::*; #(parameter cvw_t P) (
   assign HPTWFaultM              = LSUAccessFaultM | WalkPageFaultM;
   assign HPTWLoadAccessFault     = LSUAccessFaultM & DTLBWalk & MemRWM[1] & ~MemRWM[0];
   assign HPTWStoreAmoAccessFault = LSUAccessFaultM & DTLBWalk & (MemRWM[0] | (|CMOpM));
-  assign HPTWInstrAccessFault    = LSUAccessFaultM & ~DTLBWalk;
+  assign HPTWInstrAccessFault    = LSUAccessFaultM & ~DTLBWalk & (WalkerState != IDLE);
   assign HPTWLoadPageFault       = WalkPageFaultM & DTLBWalk & MemRWM[1] & ~MemRWM[0];
   assign HPTWStoreAmoPageFault   = WalkPageFaultM & DTLBWalk & (MemRWM[0] | (|CMOpM));
   assign HPTWInstrPageFault      = WalkPageFaultM & ~DTLBWalk;
