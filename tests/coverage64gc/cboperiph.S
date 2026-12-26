@@ -5,7 +5,7 @@
 //
 // Purpose: cbo.clean, cbo.flush, and cbo.inval to the peripherals.  They are permitted wherever loads or stores are,
 //          whatever access size the peripheral takes, and change nothing there.  M mode; PMP allows everything.
-//          The UART fills only 8 bytes of its cache block, so there the ISA leaves the behavior UNSPECIFIED.
+//          cbouart.S does the same for the UART.
 //
 // A component of the CORE-V-WALLY configurable RISC-V project.
 // https://github.com/openhwfoundation/cvw
@@ -45,7 +45,6 @@ main:
     lw t3, 0(s2)
     SC_CHECK_EQ t3, s3, 9                   // the register is unchanged
     CBOS 0x0C000000, 10                     // PLIC (word only)
-    CBOS 0x10000000, 20                     // UART (byte only)
     CBOS 0x10020000, 30                     // PWM (word only)
     CBOS 0x10040000, 40                     // SPI (word only)
     CBOS 0x10060000, 50                     // GPIO (word only)

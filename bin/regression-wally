@@ -321,7 +321,7 @@ lockstepwaivers = [
 
     # The UART decodes 8 bytes, so its cache block has mixed PMAs and a CBO to it is UNSPECIFIED (norm:cbo_rsv).
     # Wally permits cbo.clean/flush/inval there, and ImperasDV raises an access fault.
-    "cboperiph.elf",
+    "cbouart.elf",
 
     # A misaligned load to the CLINT or GPIO may raise address-misaligned or access fault.  rv64gc splits it
     # and the I/O region faults the pieces (cause 5).  ImperasDV raises address-misaligned (4) when imperas.ic
