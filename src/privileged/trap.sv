@@ -31,6 +31,7 @@ module trap import cvw::*; #(parameter cvw_t P) (
   input  logic                 CommittedM, CommittedF,                          // LSU/IFU has committed to a bus operation that can't be interrupted
   input  logic                 ExternalStall,                                   // external stall: hold off interrupts until it ends
   output logic                 TrapM,                                           // Trap is occurring
+  output logic                 IntSquashM,                                      // an enabled interrupt will be taken on the instruction in M: do not start its memory access
   output logic                 InterruptM,                                      // Interrupt is occurring
   output logic                 ExceptionM,                                      // exception is occurring
   output logic                 IntPendingM,                                     // Interrupt is pending, might occur if enabled
@@ -63,6 +64,10 @@ module trap import cvw::*; #(parameter cvw_t P) (
   // interrupt that rose and fell during one would flush state in F and D without the trap being taken.
   assign ValidIntsM    = (Committed | WaitedM | ExternalStall) ? '0 : EnabledIntsM;
   assign InterruptM    = (|ValidIntsM) & InstrValidM;
+  // While an ExternalStall or an IFU fetch holds off an enabled interrupt, the instruction in M must not start its memory
+  // access: CommittedM would then hold off the interrupt until that instruction retired, but an interrupt that a CSR
+  // write or xRET enables must be taken before the next instruction (3.1.9, issue #2218).
+  assign IntSquashM    = (|EnabledIntsM) & InstrValidM & ~CommittedM & ~WaitedM;
   assign DelegateM     = P.S_SUPPORTED & (InterruptM ? MIDELEG_REGW[CauseM[3:0]] : MEDELEG_REGW[CauseM[3:0]]) &
                          (PrivilegeModeW == P.U_MODE | PrivilegeModeW == P.S_MODE);
 
