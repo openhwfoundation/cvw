@@ -133,8 +133,12 @@ module csrc import cvw::*; #(parameter cvw_t P) (
       else       HPMCOUNTER_REGW[i][P.XLEN-1:0] <= NextHPMCOUNTERM[i];
 
     if (P.XLEN == 32) begin // write high and low separately
-      assign HPMCOUNTERPlusM[i] = {HPMCOUNTERH_REGW[i], HPMCOUNTER_REGW[i]} + {63'b0, CounterInc[i]};
+      // An explicit write to either half replaces the writing instruction's own increment of the 64-bit counter,
+      // so the other half must neither count that instruction nor take its carry (Zicsr, CSR Access Ordering).
+      // MCYCLE counts clock cycles, which are not caused by the instruction, so it keeps counting.
       assign WriteHPMCOUNTERHM[i] = CSRMWriteM & (CSRAdrM == MHPMCOUNTERHBASE + i);
+      assign HPMCOUNTERPlusM[i] = {HPMCOUNTERH_REGW[i], HPMCOUNTER_REGW[i]} +
+        {63'b0, CounterInc[i] & ~((i != 0) & (WriteHPMCOUNTERM[i] | WriteHPMCOUNTERHM[i]))};
       assign NextHPMCOUNTERHM[i] = WriteHPMCOUNTERHM[i] ? CSRWriteValM : HPMCOUNTERPlusM[i][63:32]; // exclusion-tag: next-hpmcounterh
       always_ff @(posedge clk)
         if (reset) HPMCOUNTERH_REGW[i][P.XLEN-1:0] <= '0;
