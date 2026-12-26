@@ -59,11 +59,12 @@ Scripts apply them to copies in the output directory, not to the sail-riscv chec
 
 | Where | Change | Why |
 |---|---|---|
-| `rv32e/sail/wrap.py` | Replaces the generated arithmetic right shift, used by `sra` and `srai` | Sail 0.20.3 generates one that always shifts in ones when the operand width is not resolved. The line is still in Sail main at a4e8431 (`src/lib/smt_gen.ml:626`). |
-| `rv32e/sail/wrap.py` | `enum [n:0]` becomes `enum logic [n:0]` | The SystemVerilog standard requires it. Sail main still generates the first form. |
+| `rv32e/sail/wrap.py` | Replaces the generated arithmetic right shift, used by `sra` and `srai` | Sail 0.20.3 generates one that always shifts in ones when the operand width is not resolved. Reported as [sail#1898](https://github.com/rems-project/sail/issues/1898). |
+| `rv32e/sail/wrap.py` | `enum [n:0]` becomes `enum logic [n:0]` | The SystemVerilog standard requires it. Reported as [sail#1899](https://github.com/rems-project/sail/issues/1899). |
 | `rv32e/sail/wrap.py` | Removes `$finish` and turns the `$fatal` checks into assertions | The proof then also shows that no Sail assertion fails. |
 | `rv32e/sail/extract.py` | Binds subtraction to the compiler's `sub_bits` | sail-riscv's prelude binds it to `sub_vec`, which the SystemVerilog backend does not have. sail-riscv master still does this. |
 | `rv32e/sail/extract.py` | Leaves out assembly, CSR and unused clauses, and builds ten instruction classes separately | Export time grows exponentially with the number of decode clauses. |
 | `rv32e/sail/begin.sail`, `step.sail` | Small hand-written stand-ins for Sail's memory path and step function | rv32e has no virtual memory, PMP, traps or interrupts. |
 
-The shift, `enum` and `sub_vec` problems have not been reported to Sail or sail-riscv yet.
+The shift and `enum` patches can go once a Sail release fixes those issues.
+The `sub_vec` problem has not been reported to sail-riscv yet.
