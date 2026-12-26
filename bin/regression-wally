@@ -65,6 +65,8 @@ periph_tests = {
 # Coverage-targeted tests (tests/coverage64gc) that need a derivative configuration, run as one group per
 # configuration in the nightly regression.  Every ELF in tests/coverage64gc also runs on rv64gc.
 deriv_coverage_tests = {
+    # NaN payload propagation
+    "ieee754_rv64gc": ["nanpayload"],
     # A/D updates on single-precision FP loads and stores with FLEN < XLEN
     "f_rv64gc":  ["fpADUpdate32"],
     "fh_rv64gc": ["fpADUpdate32"],

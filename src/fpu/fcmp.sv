@@ -41,6 +41,8 @@ module fcmp import cvw::*; #(parameter cvw_t P) (
 
   logic LTabs, LT, EQ;          // is |X| < |Y|, X < Y, X = Y
   logic [P.FLEN-1:0] NaNRes;    // NaN result
+  logic NaNs;                   // sign of NaN result
+  logic [P.NF-2:0] NaNm;        // payload of NaN result
   logic BothZero;               // are both inputs zero
   logic EitherNaN, EitherSNaN;  // are either input a (signaling) NaN
 
@@ -71,48 +73,34 @@ module fcmp import cvw::*; #(parameter cvw_t P) (
   end
 
   // fmin/fmax of two NaNs returns a quiet NaN of the appropriate size
-  // for IEEE, return the payload of X
+  // for IEEE, propagate the payload of X if it is a NaN, or else of Y
   // for RISC-V, return the canonical NaN
+  if (P.IEEE754) assign {NaNs, NaNm} = XNaN ? {Xs, Xm[P.NF-2:0]} : {Ys, Ym[P.NF-2:0]};
+  else           assign {NaNs, NaNm} = '0;
 
   // select the NaN result
   if (P.FPSIZES == 1)
-    if (P.IEEE754) assign NaNRes = {Xs, {P.NE{1'b1}}, 1'b1, Xm[P.NF-2:0]};
-    else           assign NaNRes = {1'b0, {P.NE{1'b1}}, 1'b1, {P.NF-1{1'b0}}};
+    assign NaNRes = {NaNs, {P.NE{1'b1}}, 1'b1, NaNm};
 
   else if (P.FPSIZES == 2)
-    if (P.IEEE754) assign NaNRes = Fmt ? {Xs, {P.NE{1'b1}}, 1'b1, Xm[P.NF-2:0]} : {{P.FLEN-P.LEN1{1'b1}}, Xs, {P.NE1{1'b1}}, 1'b1, Xm[P.NF-2:P.NF-P.NF1]};
-    else           assign NaNRes = Fmt ? {1'b0, {P.NE{1'b1}}, 1'b1, {P.NF-1{1'b0}}} : {{P.FLEN-P.LEN1{1'b1}}, 1'b0, {P.NE1{1'b1}}, 1'b1, (P.NF1-1)'(0)};
+    assign NaNRes = Fmt ? {NaNs, {P.NE{1'b1}}, 1'b1, NaNm} : {{P.FLEN-P.LEN1{1'b1}}, NaNs, {P.NE1{1'b1}}, 1'b1, NaNm[P.NF-2:P.NF-P.NF1]};
 
   else if (P.FPSIZES == 3)
     always_comb
       case (Fmt)
-        P.FMT:
-          if (P.IEEE754) NaNRes = {Xs, {P.NE{1'b1}}, 1'b1, Xm[P.NF-2:0]};
-          else           NaNRes = {1'b0, {P.NE{1'b1}}, 1'b1, {P.NF-1{1'b0}}};
-        P.FMT1:
-          if (P.IEEE754) NaNRes = {{P.FLEN-P.LEN1{1'b1}}, Xs, {P.NE1{1'b1}}, 1'b1, Xm[P.NF-2:P.NF-P.NF1]};
-          else           NaNRes = {{P.FLEN-P.LEN1{1'b1}}, 1'b0, {P.NE1{1'b1}}, 1'b1, (P.NF1-1)'(0)};
-        P.FMT2:
-          if (P.IEEE754) NaNRes = {{P.FLEN-P.LEN2{1'b1}}, Xs, {P.NE2{1'b1}}, 1'b1, Xm[P.NF-2:P.NF-P.NF2]};
-          else           NaNRes = {{P.FLEN-P.LEN2{1'b1}}, 1'b0, {P.NE2{1'b1}}, 1'b1, (P.NF2-1)'(0)};
-        default:       NaNRes = {P.FLEN{1'bx}};
+        P.FMT:   NaNRes = {NaNs, {P.NE{1'b1}}, 1'b1, NaNm};
+        P.FMT1:  NaNRes = {{P.FLEN-P.LEN1{1'b1}}, NaNs, {P.NE1{1'b1}}, 1'b1, NaNm[P.NF-2:P.NF-P.NF1]};
+        P.FMT2:  NaNRes = {{P.FLEN-P.LEN2{1'b1}}, NaNs, {P.NE2{1'b1}}, 1'b1, NaNm[P.NF-2:P.NF-P.NF2]};
+        default: NaNRes = {P.FLEN{1'bx}};
       endcase
 
   else if (P.FPSIZES == 4)
     always_comb
       case (Fmt)
-        P.Q_FMT:
-          if (P.IEEE754) NaNRes = {Xs, {P.NE{1'b1}}, 1'b1, Xm[P.NF-2:0]};
-          else           NaNRes = {1'b0, {P.NE{1'b1}}, 1'b1, {P.NF-1{1'b0}}};
-        P.D_FMT:
-          if (P.IEEE754) NaNRes = {{P.FLEN-P.D_LEN{1'b1}}, Xs, {P.D_NE{1'b1}}, 1'b1, Xm[P.NF-2:P.NF-P.D_NF]};
-          else           NaNRes = {{P.FLEN-P.D_LEN{1'b1}}, 1'b0, {P.D_NE{1'b1}}, 1'b1, (P.D_NF-1)'(0)};
-        P.S_FMT:
-          if (P.IEEE754) NaNRes = {{P.FLEN-P.S_LEN{1'b1}}, Xs, {P.S_NE{1'b1}}, 1'b1, Xm[P.NF-2:P.NF-P.S_NF]};
-          else           NaNRes = {{P.FLEN-P.S_LEN{1'b1}}, 1'b0, {P.S_NE{1'b1}}, 1'b1, (P.S_NF-1)'(0)};
-        P.H_FMT:
-          if (P.IEEE754) NaNRes = {{P.FLEN-P.H_LEN{1'b1}}, Xs, {P.H_NE{1'b1}}, 1'b1, Xm[P.NF-2:P.NF-P.H_NF]};
-          else           NaNRes = {{P.FLEN-P.H_LEN{1'b1}}, 1'b0, {P.H_NE{1'b1}}, 1'b1, (P.H_NF-1)'(0)};
+        P.Q_FMT: NaNRes = {NaNs, {P.NE{1'b1}}, 1'b1, NaNm};
+        P.D_FMT: NaNRes = {{P.FLEN-P.D_LEN{1'b1}}, NaNs, {P.D_NE{1'b1}}, 1'b1, NaNm[P.NF-2:P.NF-P.D_NF]};
+        P.S_FMT: NaNRes = {{P.FLEN-P.S_LEN{1'b1}}, NaNs, {P.S_NE{1'b1}}, 1'b1, NaNm[P.NF-2:P.NF-P.S_NF]};
+        P.H_FMT: NaNRes = {{P.FLEN-P.H_LEN{1'b1}}, NaNs, {P.H_NE{1'b1}}, 1'b1, NaNm[P.NF-2:P.NF-P.H_NF]};
       endcase
 
   // Min/Max
