@@ -112,7 +112,7 @@ module uartPC16550D #(parameter UART_PRESCALE) (
 
   // interrupts
   logic                         RXerrIP;
-  logic                         THRE, THRE_IP, squashTHRE_IP, prevSquashTHRE_IP, setSquashTHRE_IP, resetSquashTHRE_IP;
+  logic                         THRE, THRE_IP, squashTHRE_IP, setSquashTHRE_IP, resetSquashTHRE_IP;
   logic                         rxdataavailintr, modemstatusintr, intrpending;
   logic [2:0]                   intrID;
 
@@ -549,8 +549,7 @@ module uartPC16550D #(parameter UART_PRESCALE) (
   assign setSquashTHRE_IP = ~MEMRb & (A == UART_IIR) & (intrID == 3'h1); // there's a 1-cycle delay on set squash so that THRE_IP doesn't change during the process of reading IIR (otherwise combinational loop)
   assign resetSquashTHRE_IP = thrwrite | (~MEMWb & (A == UART_DLM_IER) & ~DLAB & Din[1]) | fifomodechange;
   // The squash ends the cycle after a THR write, when THRE has dropped, so that the write itself does not pulse INTR
-  assign squashTHRE_IP = prevSquashTHRE_IP;
-  flopr #(1) squashTHRE_IPreg(PCLK, ~PRESETn, (prevSquashTHRE_IP & ~resetSquashTHRE_IP) | setSquashTHRE_IP, prevSquashTHRE_IP);
+  flopr #(1) squashTHRE_IPreg(PCLK, ~PRESETn, (squashTHRE_IP & ~resetSquashTHRE_IP) | setSquashTHRE_IP, squashTHRE_IP);
 
   ///////////////////////////////////////////
   // modem control logic
