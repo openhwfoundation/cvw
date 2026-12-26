@@ -1,0 +1,233 @@
+#!/usr/bin/env -S uv run --script
+##################################
+#
+# formal-wally
+# David_Harris@hmc.edu 25 December 2026
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+#
+# Run the formal proofs in formal/<config>/check.sh and write a Markdown report.
+# Install the tools first with formal/install-tools.sh.  formal/README.md describes the proofs and the check.sh contract.
+# It checks the source tree that this script is in, whatever $WALLY says.
+#
+##################################
+
+
+import argparse
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+# ANSI color codes
+RED = "\033[0;31m"
+GREEN = "\033[0;32m"
+NC = "\033[0m"  # No Color
+
+ROOT = Path(__file__).resolve().parents[1]
+
+# Each tool that install-tools.sh puts in <prefix>/bin, and the arguments that print its version
+TOOLS = {
+    "yosys": ["--version"],
+    "yosys-smtbmc": None,  # part of yosys
+    "bitwuzla": ["--version"],
+    "sail": ["--version"],
+    "z3": ["--version"],
+    "cadical": ["--version"],
+    "cake_lpr": None,  # has no version option
+}
+
+
+def git(directory: Path, *args: str) -> str | None:
+    """Return the output of a git command, or None if it fails."""
+    result = subprocess.run(["git", "-C", str(directory), *args], capture_output=True, text=True)
+    return result.stdout.rstrip() if result.returncode == 0 else None
+
+
+def missing_tools(prefix: Path) -> list[str]:
+    """Return what the prefix lacks, even if another copy is on PATH."""
+    missing = [f"bin/{tool}" for tool in TOOLS if not os.access(prefix / "bin" / tool, os.X_OK)]
+    if not (prefix / "sail-riscv/model").is_dir():
+        missing.append("sail-riscv")
+    return missing
+
+
+def tool_versions(prefix: Path, env: dict[str, str]) -> list[str]:
+    """Return a Markdown list of the tools in the prefix."""
+    lines = []
+    for tool, args in TOOLS.items():
+        path = prefix / "bin" / tool
+        if not os.access(path, os.X_OK):
+            lines.append(f"- {tool}: MISSING")
+        elif args is not None:
+            result = subprocess.run([path, *args], capture_output=True, text=True, env=env)
+            version = result.stdout.strip().split("\n")[0] if result.returncode == 0 else ""
+            lines.append(f"- {tool}: {version or 'UNKNOWN'}")
+        else:
+            lines.append(f"- {tool}: `{path.resolve()}`")
+    lines.append(f"- sail-riscv: {git(prefix / 'sail-riscv', 'describe', '--tags', '--always', '--dirty') or 'UNKNOWN'}")
+    return lines
+
+
+def source_state() -> list[str]:
+    """Return a Markdown list with the RTL commit and any difference from it."""
+    lines = [f"- RTL commit: {git(ROOT, 'rev-parse', 'HEAD') or 'UNKNOWN'}"]
+    for name, paths in {"src and config": ["src", "config"], "formal": ["formal"]}.items():
+        changes = git(ROOT, "status", "--porcelain", "--", *paths)
+        if changes is None:
+            lines.append(f"- {name}: UNKNOWN whether they differ from this commit")
+        elif changes:
+            lines.append(f"- {name}: DIFFERENT from this commit:")
+            lines.extend(f"  - `{change}`" for change in changes.split("\n"))
+        else:
+            lines.append(f"- {name}: same as this commit")
+    return lines
+
+
+class Check:
+    """The results of one configuration."""
+
+    def __init__(self, config: str):
+        self.config = config
+        self.script = ROOT / "formal" / config / "check.sh"
+        self.out = self.script.parent / "work"
+        self.results: dict[str, tuple[str, str]] = {}  # step: (PASS, CHECKED or FAIL, reason)
+        self.assumptions: list[str] = []
+        self.seconds = 0.0
+        listing = subprocess.run([self.script, "--steps"], capture_output=True, text=True)
+        self.steps = listing.stdout.splitlines()
+        if listing.returncode != 0 or not self.steps:
+            self.record("FAIL", "list of steps", "check.sh --steps failed")
+
+    def record(self, result: str, step: str, reason: str = "") -> None:
+        """Store and print the result of a step.  A step that is not in the list or reports twice fails."""
+        if result != "FAIL" and step not in self.steps:
+            result, reason = "FAIL", "not in the list of steps"
+        elif step in self.results:
+            result, reason = "FAIL", f"reported twice {reason}".rstrip()
+        self.results[step] = (result, reason)
+        if result == "FAIL":
+            print(f"{RED}FAIL {self.config} {step}: {reason}{NC}", flush=True)
+        else:
+            print(f"{GREEN}PASS {self.config} {step}{NC}", flush=True)
+
+    def run(self, prefix: Path, env: dict[str, str], jobs: int) -> None:
+        """Run check.sh and record the result of every step."""
+        start = time.monotonic()
+        self.out.mkdir(parents=True, exist_ok=True)
+        command = [self.script, prefix / "sail-riscv", self.out, str(jobs)]
+        with (
+            open(self.out / "check.log", "w") as log,
+            subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", env=env) as process,
+        ):
+            for line in process.stdout:
+                log.write(line)
+                log.flush()
+                if match := re.fullmatch(r"(PASS|CHECKED|FAIL) ([^:]+?)(?:: (.*))?", line.rstrip()):
+                    self.record(match[1], match[2], match[3] or "")
+                elif line.startswith("ASSUME "):
+                    self.assumptions.append(line.removeprefix("ASSUME ").rstrip())
+        self.seconds = time.monotonic() - start
+        self.finish(f"no result, see {self.out / 'check.log'}")
+        if process.returncode != 0 and not self.failures():
+            self.record("FAIL", "check.sh", f"exit code {process.returncode}")
+
+    def finish(self, reason: str) -> None:
+        """Fail every step that has no result."""
+        for step in self.steps:
+            if step not in self.results:
+                self.record("FAIL", step, reason)
+
+    def failures(self) -> int:
+        return sum(result == "FAIL" for result, _ in self.results.values())
+
+    def report(self) -> list[str]:
+        """Return the Markdown section for this configuration."""
+        passed = len(self.results) - self.failures()
+        lines = [
+            f"## {self.config}: {'FAIL' if self.failures() else 'PASS'}",
+            "",
+            f"{passed} of {len(self.results)} steps passed in {self.seconds:.0f} seconds.",
+            f"`formal/{self.config}/README.md` says what is proved, what must be trusted and what is not covered.",
+            "",
+            "| Step | Result |",
+            "|---|---|",
+        ]
+        for step, (result, reason) in self.results.items():
+            text = {"PASS": "PASS", "CHECKED": "PASS, proof checked by cake_lpr"}.get(result, f"**FAIL**: {reason}")
+            lines.append(f"| {step} | {text} |".replace("\n", " "))
+        lines += ["", "Assumptions in the proof files:", ""]
+        lines += [f"- `{assumption}`" for assumption in self.assumptions] or ["- none reported"]
+        return [*lines, ""]
+
+
+def main():
+    available = sorted(path.parent.name for path in (ROOT / "formal").glob("*/check.sh"))
+    parser = argparse.ArgumentParser(description="Run the formal proofs and write a report")
+    parser.add_argument("configs", nargs="*", metavar="config", help=f"Configurations to check (default: all of {' '.join(available)})")
+    parser.add_argument("--tools", type=Path, default=os.getenv("FORMAL_TOOLS"), help="Prefix given to formal/install-tools.sh (default: $FORMAL_TOOLS)")
+    parser.add_argument("-j", "--jobs", type=int, default=min(10, os.cpu_count() or 1), help="Number of parallel jobs (default: %(default)s)")
+    parser.add_argument("--report", type=Path, default=ROOT / "formal/work/report.md", help="Report file (default: %(default)s)")
+    args = parser.parse_args()
+
+    configs = list(dict.fromkeys(args.configs)) or available
+    if unknown := [config for config in configs if config not in available]:
+        sys.exit(f"{RED}Error: no formal/<config>/check.sh for {' '.join(unknown)}{NC}")
+    if not configs:
+        sys.exit(f"{RED}Error: there is no formal/<config>/check.sh{NC}")
+    if args.tools is None:
+        sys.exit(f"{RED}Error: give the tools prefix with --tools or FORMAL_TOOLS. formal/install-tools.sh installs the tools.{NC}")
+    if args.jobs < 1:
+        sys.exit(f"{RED}Error: --jobs must be at least 1{NC}")
+
+    prefix = args.tools.resolve()
+    env = os.environ | {"PATH": f"{prefix / 'bin'}:{os.environ['PATH']}"}
+    args.report.parent.mkdir(parents=True, exist_ok=True)
+    args.report.unlink(missing_ok=True)  # an old report must not survive a run that is stopped
+
+    start = time.monotonic()
+    date = time.strftime("%Y-%m-%d %H:%M:%S %Z")
+    source = source_state()
+    missing = missing_tools(prefix)
+    if missing:
+        print(f"{RED}Error: {prefix} lacks {', '.join(missing)}. Run formal/install-tools.sh {prefix}{NC}", flush=True)
+
+    checks = []
+    try:
+        for config in configs:
+            check = Check(config)
+            checks.append(check)
+            if missing:
+                check.finish(f"not run, because the tools prefix lacks {', '.join(missing)}")
+            else:
+                check.run(prefix, env, args.jobs)
+    except KeyboardInterrupt:
+        sys.exit(1)
+
+    failures = sum(check.failures() for check in checks)
+    total = sum(len(check.results) for check in checks)
+    seconds = time.monotonic() - start
+    lines = [
+        f"# Formal check: {'FAIL' if failures else 'PASS'}",
+        "",
+        f"- Date: {date}",
+        f"- Run time: {seconds:.0f} seconds with {args.jobs} jobs",
+        *source,
+        "",
+        *(line for check in checks for line in check.report()),
+        "## Tools",
+        "",
+        *tool_versions(prefix, env),
+    ]
+    args.report.write_text("\n".join(lines) + "\n")
+
+    print(f"Report: {args.report}")
+    if failures > 0:
+        print(f"{RED}{failures} of {total} steps failed after {seconds:.0f} seconds{NC}")
+        sys.exit(1)
+    print(f"{GREEN}All {total} steps passed in {seconds:.0f} seconds{NC}")
+
+
+if __name__ == "__main__":
+    main()
