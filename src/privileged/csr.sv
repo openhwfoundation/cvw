@@ -483,7 +483,7 @@ module csr import cvw::*; #(parameter cvw_t P) (
     .MCOUNTINHIBIT_REGW, .MCOUNTEREN_REGW, .SCOUNTEREN_REGW, .HCOUNTEREN_REGW,
     .TimeM, .CSRCReadValM, .IllegalCSRCAccessM, .VirtualCSRCAccessM);
 
-  csrenv #(P) csrenv(.InstrM, .PrivilegeModeW, .VirtModeW, .MENVCFG_REGW, .HENVCFG_REGW,
+  csrenv #(P) csrenv(.InstrM, .PrivilegeModeW, .VirtModeW, .DataVirtModeW, .MENVCFG_REGW, .HENVCFG_REGW,
     .SENVCFG_REGW, .ENVCFG_CBE, .ENVCFG_PBMTE, .ENVCFG_ADUE, .VirtualCMOInstrM);
 
   // merge CSR Reads

@@ -50,9 +50,9 @@
 
 .equ MIE_BASE,       0x0000000000000080
 .equ HSTATUS_BASE,   0x0000000200000000
-.equ HSTATUS_EXPECT, 0x00000002007003E0
+.equ HSTATUS_EXPECT, 0x00000002007003C0  # VSBE = 0: little-endian only
 .equ HSTATUS_VGEIN1, 0x0000000200001000
-.equ HEDELEG_MASK,   0x000000000000B1FE
+.equ HEDELEG_MASK,   0x00000000000CB1FE
 .equ MIDELEG_RO1,    0x0000000000001444
 .equ HIDELEG_MASK,   0x0000000000000444
 .equ HGEIE_MASK,     0x0000000000000002
@@ -69,7 +69,7 @@
 .equ HTINST_VAL,     0x5555666677778888
 .equ HGATP_WRITE,    0x8000000000000123
 .equ HGATP_EXPECT,   0x8000000000000120
-.equ VSSTATUS_EXPECT,0x80000002000C6162
+.equ VSSTATUS_EXPECT,0x80000002000C6122  # UBE = 0: little-endian only
 .equ VSTVEC_WRITE,   0x0000000080000123
 .equ VSTVEC_EXPECT,  0x0000000080000101
 .equ VSSCRATCH_VAL,  0x89ABCDEF01234567
@@ -115,6 +115,10 @@
 .endm
 
 main:
+    csrr t0, misa
+    andi t0, t0, 1 << 7     # H
+    beqz t0, done           # no hypervisor extension: nothing to test
+
     # Hypervisor-extension CSRs are writable from M-mode; use that path to
     # exercise implemented H/VS register state without needing a full guest setup.
     CHECK_CSR_RW CSR_MTINST, MTINST_VAL, MTINST_VAL
@@ -208,6 +212,9 @@ hs_mode_entry:
     li t0, HGEIP0_ADDR
     li t1, HGEIE_MASK
     sd t1, 0(t0)
+    li t1, 100              # the interrupt takes a few cycles to arrive
+1:  addi t1, t1, -1
+    bnez t1, 1b
     j fail
 
 sgei_handler:

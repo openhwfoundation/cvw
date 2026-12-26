@@ -30,6 +30,7 @@ module csrenv import cvw::*;  #(parameter cvw_t P) (
   input  logic [31:0]       InstrM,
   input  logic [1:0]        PrivilegeModeW,
   input  logic              VirtModeW,
+  input  logic              DataVirtModeW,      // loads/stores translate as V=1: V=1, or MPRV=1 with MPV=1
   input  logic [63:0]       MENVCFG_REGW, HENVCFG_REGW,
   input  logic [P.XLEN-1:0] SENVCFG_REGW,
   output logic [3:0]        ENVCFG_CBE,
@@ -44,8 +45,9 @@ module csrenv import cvw::*;  #(parameter cvw_t P) (
 
   // Effective envcfg controls broadcast to IEU/MMU.  henvcfg's STCE/PBMTE/ADUE already read as zero
   // when menvcfg clears them (csrh), so they need no second AND with menvcfg here.
-  assign ENVCFG_PBMTE = UseHENVCFG ? HENVCFG_REGW[62] : MENVCFG_REGW[62];
-  assign ENVCFG_ADUE  = UseHENVCFG ? HENVCFG_REGW[61] : MENVCFG_REGW[61];
+  // PBMTE and ADUE follow the translation regime.  M-mode fetches are not translated, so MPRV affects only loads and stores.
+  assign ENVCFG_PBMTE = (P.H_SUPPORTED & DataVirtModeW) ? HENVCFG_REGW[62] : MENVCFG_REGW[62];
+  assign ENVCFG_ADUE  = (P.H_SUPPORTED & DataVirtModeW) ? HENVCFG_REGW[61] : MENVCFG_REGW[61];
   assign ENVCFG_CBE   = (PrivilegeModeW == P.M_MODE) ? 4'b1111 :
                         MENVCFG_REGW[7:4] & (UseHENVCFG ? HENVCFG_REGW[7:4] : 4'b1111) &
                                             (UseSENVCFG ? SENVCFG_REGW[7:4] : 4'b1111);

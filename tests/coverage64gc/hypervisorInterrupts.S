@@ -97,6 +97,10 @@
 .endm
 
 main:
+    csrr t0, misa
+    andi t0, t0, 1 << 7     # H
+    beqz t0, done           # no hypervisor extension: nothing to test
+
     # GEILEN=1 should make VGEIN=1 legal, expose hgeie[1], and make the
     # supervisor guest external interrupt cause read-only delegated past M.
     CHECK_CSR_RW CSR_HSTATUS, 0x1000, HSTATUS_VGEIN1

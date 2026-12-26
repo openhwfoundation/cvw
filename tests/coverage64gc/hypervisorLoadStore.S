@@ -86,6 +86,10 @@
 .endm
 
 main:
+    csrr t0, misa
+    andi t0, t0, 1 << 7     # H
+    beqz t0, done           # no hypervisor extension: nothing to test
+
     # The first RTL path intentionally covers the architecturally legal
     # Bare/Bare case. Full two-stage translation coverage belongs with the
     # later G-stage/VS-stage walker work.
