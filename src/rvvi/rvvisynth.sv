@@ -85,7 +85,8 @@ module rvvisynth import cvw::*; #(parameter cvw_t P,
   // the CSRs are complex
   // 1. we need to get the CSR values
   // 2. we check if the CSR value differs from the last one reported by registering the value when a packet carries it,
-  //    then XORing with the old value.  A change waits for a packet with room for it.
+  //    then XORing with the old value.  A change waits for a packet with room for it; if the CSR changes again first,
+  //    only the later value is reported.
   // 3. Then use priorityaomux to collect CSR values and addresses for compacting into the compressed rvvi format
 
   // step 2
