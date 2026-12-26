@@ -80,8 +80,8 @@ module csrsr import cvw::*; #(parameter cvw_t P) (
   // hardwired STATUS bits
   assign STATUS_TSR  = P.S_SUPPORTED & STATUS_TSR_INT; // override register with 0 if supervisor mode not supported
   assign STATUS_TW   = P.U_SUPPORTED & STATUS_TW_INT; // override register with 0 if only machine mode supported
-  assign STATUS_TVM  = P.S_SUPPORTED & STATUS_TVM_INT; // override register with 0 if supervisor mode not supported
-  assign STATUS_MXR  = P.S_SUPPORTED & STATUS_MXR_INT; // override register with 0 if supervisor mode not supported
+  assign STATUS_TVM  = P.S_SUPPORTED & P.VIRTMEM_SUPPORTED & STATUS_TVM_INT; // read-only 0 without supervisor mode or virtual memory
+  assign STATUS_MXR  = P.S_SUPPORTED & P.VIRTMEM_SUPPORTED & STATUS_MXR_INT; // read-only 0 without supervisor mode or virtual memory
   // SXL and UXL bits only matter for RV64.  Set to 10 for RV64 if mode is supported, or 0 if not
   assign STATUS_SXL  = P.S_SUPPORTED ? 2'b10 : 2'b00; // 10 if supervisor mode supported
   assign STATUS_UXL  = P.U_SUPPORTED ? 2'b10 : 2'b00; // 10 if user mode supported

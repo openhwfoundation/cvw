@@ -72,6 +72,8 @@ deriv_coverage_tests = {
     "fdq_rv64gc": ["misalignedQuadSpill", "uncachedQuad"],
     # EXT_IO window: uncached, non-idempotent, no AMOs or LR/SC, not executable
     "extio_rv64gc": ["extIOWindow"],
+    # supervisor mode without virtual memory: read-only 0 bits of mstatus and medeleg
+    "nocache_rv64gc": ["novmcsr"],
     # uncached AMO racing an I$ fill with wait states on the RAM
     **{f"ram_{r}_rv64gc": ["amoifill"] for r in ["1_0", "1_1", "2_0", "2_1"]},
 }
