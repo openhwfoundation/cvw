@@ -80,7 +80,8 @@ module sail_equiv #(parameter string CLASS = "jump") (
       eq_pc:    assert (SailNextPC == NextPC);
       eq_mem:   assert (SailLoad == Load & SailStore == Store);
       if (Load | Store) begin
-        eq_adr: assert (SailAdr == MemAdr);
+        eq_adr:   assert (SailAdr == MemAdr);
+        eq_bytes: assert (SailBytes == (3'd1 << MemSize));
       end
       if (Store) begin
         eq_strb:  assert (SailStrb == StoreStrb);
