@@ -4,12 +4,8 @@
 
 Usage: wrap.py <generated wallyspec.sv> <directory>
 
-Writes spec.sv, the generated file with the changes below, and wrap.sv, whose module sail_state gives sail_toplevel
-the same ports for every instruction class.  The changes:
-  - "enum [n:0]" becomes "enum logic [n:0]", as the SystemVerilog standard requires
-  - the final $finish goes
-  - "if (c); else $fatal" becomes "assert (c)", so that the proof also shows that no Sail assertion fails
-  - arithmetic right shift copies the sign bit.  Sail 0.20.3 generates one that always shifts in ones.
+Writes spec.sv, the generated file with the repairs that ../../common/sail_sv.py explains, and wrap.sv, whose module
+sail_state gives sail_toplevel the same ports for every instruction class.
 
 Sail declares only the registers that the class touches.  A register it does not read is an arbitrary value here, and
 one it does not write keeps its value.  The instance name is the scope that Sail uses for its global constants.  The
@@ -17,28 +13,13 @@ in_* signals of sail_toplevel have no driver, so they are arbitrary too.
 """
 
 import pathlib
-import re
 import sys
 
-# A sail_bits is a bitvector with its width.  Sail 0.20.3 generates an arithmetic right shift that always shifts in ones.
-HELPERS = """
-function automatic sail_bits arith_shiftright(sail_bits a, logic [127:0] n);
-   logic [127:0] mask, extended;
-   mask = ~({128{1'b1}} << a.sb_size);
-   extended = a.sb_bits[a.sb_size - 9'd1] ? a.sb_bits | ~mask : a.sb_bits;
-   return '{a.sb_size, (n >= 128 ? {128{extended[127]}} : (extended >> n) | ({128{extended[127]}} & ~({128{1'b1}} >> n))) & mask};
-endfunction
-"""
+sys.path.append(str(pathlib.Path(__file__).resolve().parents[2] / "common"))
+from sail_sv import repair
 
-text = pathlib.Path(sys.argv[1]).read_text()
 out = pathlib.Path(sys.argv[2])
-text = text.replace("typedef enum [", "typedef enum logic [")
-text = text.replace("        $finish;\n", "")
-text = re.sub(r"sail_return_1 = '\{value_0\.sb_size, .* >>> signed'\((\w+)\)\)\};", r"sail_return_1 = arith_shiftright(value_0, \1);", text)
-if ">>>" in text:
-    sys.exit("wrap.py: unexpected arithmetic shift in the generated file")
-text = re.sub(r"if \((.*)\); else \$fatal\(SAIL_UNIT\);", r"assert (\1);", text)
-text = text.replace('`include "sail_modules.sv"\n', '`include "sail_modules.sv"\n' + HELPERS, 1)
+text = repair(pathlib.Path(sys.argv[1]).read_text())
 (out / "spec.sv").write_text(text)
 start = text.index("\nmodule sail_toplevel(")
 top = text[start : text.index("endmodule", start)]

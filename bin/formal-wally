@@ -32,6 +32,8 @@ TOOLS = {
     "yosys": ["--version"],
     "yosys-smtbmc": None,  # part of yosys
     "bitwuzla": ["--version"],
+    "yices-smt2": ["--version"],
+    "cvc5": ["--version"],
     "sail": ["--version"],
     "z3": ["--version"],
     "cadical": ["--version"],

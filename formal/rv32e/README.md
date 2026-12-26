@@ -39,7 +39,7 @@ It succeeds only if every step passes, and its report lists every `assume` in th
 
 1. **Translation.** yosys-slang and Yosys read the SystemVerilog correctly, and `../common/induct.py` writes the right CNF.
 2. **Checking.** `cake_lpr`, and the machine it runs on. The two solvers do not have to be trusted for the certified steps.
-3. **The Sail export.** Sail 0.20.3's SystemVerilog backend, with one operation corrected in `sail/wrap.py`: its arithmetic right shift (used by `sra` and `srai`) is wrong. `sail/extract.py` also binds subtraction to the compiler's `sub_bits`, because sail-riscv's binding does not exist in this backend.
+3. **The Sail export.** Sail 0.20.3's SystemVerilog backend, with the repairs in `../common/sail_sv.py`: its arithmetic right shift (used by `sra` and `srai`) is wrong, it does not truncate a sum whose width it computes, and a Boolean without a driver has to be arbitrary instead of 0. `sail/extract.py` also binds subtraction to the compiler's `sub_bits`, because sail-riscv's binding does not exist in this backend.
 4. **The Sail stand-ins.** `sail/begin.sail` replaces Sail's memory path with one aligned access, because rv32e has no virtual memory, PMP or triggers. `sail/step.sail` is a short version of Sail's step function without traps or interrupts. The decode and execute text of each instruction is copied unchanged.
 5. **The memory model.** `rv32e_refine.sv` models AHB memory that returns the last value written.
 6. **Two arguments made on paper.** The proof tracks one memory word at an arbitrary address, so it holds for each word and therefore for all of them. Replacing the register file by its proved model is sound.

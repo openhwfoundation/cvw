@@ -1,0 +1,333 @@
+specification against rv32e_spec proof
+specification against rv32e_spec cover
+certificate spec.base
+certificate spec.step
+regfile LATCH_BASED=1 base
+regfile LATCH_BASED=1 induction
+regfile LATCH_BASED=0 base
+regfile LATCH_BASED=0 induction
+certificate regfile1.base
+certificate regfile1.step
+certificate regfile0.base
+certificate regfile0.step
+memories base (bitwuzla)
+memories induction (bitwuzla)
+memories cover (bitwuzla)
+memories base (yices)
+memories induction (yices)
+memories base (z3)
+memories induction (z3)
+divider control base
+divider control induction
+divider control cover
+certificate div.base
+certificate div.step
+core build
+core assumes only reset in the first cycle
+core first cycle
+core induction
+certificate core.base
+certificate core.step
+covers alu
+covers branch
+covers muldiv
+covers bus
+covers tim
+covers trap
+covers int
+covers csr
+covers user
+covers fetch
+covers wfi
+covers misc
+covers div
+known problem STRICT_MINSTRET
+known problem STRICT_INT
+ring ring_expand (yices)
+ring ring_expand (z3)
+unique unique_result (cvc5int)
+unique covers
+unique on integers (z3)
+unique on integers (cvc5)
+width width_ (cvc5int)
+sdiv step1_quot (bitwuzla)
+sdiv step2_rem (bitwuzla)
+sdiv step3_ (uf_bitwuzla)
+sdiv step3_ (uf_yices)
+sdiv step4_thm (uf_bitwuzla)
+sdiv step4_thm (uf_yices)
+sdiv covers
+low low_same (bitwuzla)
+low low_same (yices)
+low low_same (z3)
+bound bound_quot (bitwuzla)
+bound bound_quot (yices)
+bound bound_quot (z3)
+mul step1_load (cvc5)
+mul step1_load (uf_bitwuzla)
+mul step1_load (uf_yices)
+mul step2_stall (cvc5)
+mul step2_stall (uf_bitwuzla)
+mul step2_stall (uf_yices)
+mul step3_terms (bitwuzla)
+mul step3_terms (cvc5)
+mul step4_thm (bitwuzla)
+mul step4_thm (z3)
+mul step5_hold (bitwuzla)
+mul step5_hold (yices)
+mul covers
+certificate mul step3_terms
+certificate mul step4_thm
+mul_case2 step1_split (yices)
+mul_case1 step1_split (yices)
+mul_case0 step1_split (yices)
+mul_case1 step1_split (cvc5)
+mul_case2 step1_split (cvc5)
+mul_case0 step1_split (cvc5)
+mul_case2 step2_sum (bitwuzla)
+mul_case0 step2_sum (bitwuzla)
+mul_case1 step2_sum (bitwuzla)
+mul_case2 step2_sum (yices)
+mul_case0 step2_sum (yices)
+mul_case1 step2_sum (yices)
+mul_case0 step3_thm (bitwuzla)
+mul_case2 step3_thm (bitwuzla)
+mul_case1 step3_thm (bitwuzla)
+mul_case0 step3_thm (yices)
+mul_case2 step3_thm (yices)
+mul_case1 step3_thm (yices)
+mul_case2 covers
+mul_case0 covers
+mul_case1 covers
+mul_case3 step1_split (yices)
+mul_case5 step1_split (yices)
+mul_case4 step1_split (yices)
+mul_case3 step1_split (cvc5)
+mul_case5 step1_split (cvc5)
+mul_case4 step1_split (cvc5)
+mul_case3 step2_sum (bitwuzla)
+mul_case4 step2_sum (bitwuzla)
+mul_case3 step2_sum (yices)
+mul_case4 step2_sum (yices)
+mul_case3 step3_thm (bitwuzla)
+mul_case3 step3_thm (yices)
+mul_case4 step3_thm (bitwuzla)
+mul_case3 covers
+mul_case4 step3_thm (yices)
+mul_case5 step2_sum (bitwuzla)
+mul_case4 covers
+mul_case5 step2_sum (yices)
+mul_case6 step1_split (yices)
+mul_case7 step1_split (yices)
+mul_case6 step1_split (cvc5)
+mul_case5 step3_thm (bitwuzla)
+mul_case7 step1_split (cvc5)
+mul_case6 step2_sum (bitwuzla)
+mul_case5 step3_thm (yices)
+mul_case7 step2_sum (bitwuzla)
+mul_case5 covers
+mul_case6 step2_sum (yices)
+mul_case7 step2_sum (yices)
+mul_case6 step3_thm (bitwuzla)
+mul_case7 step3_thm (bitwuzla)
+mul_case8 step1_split (yices)
+mul_case6 step3_thm (yices)
+mul_case6 covers
+mul_case7 step3_thm (yices)
+mul_case8 step1_split (cvc5)
+mul_case7 covers
+mul_case8 step2_sum (bitwuzla)
+mul_case8 step2_sum (yices)
+mul_case9 step1_split (yices)
+mul_case10 step1_split (yices)
+mul_case8 step3_thm (bitwuzla)
+mul_case9 step1_split (cvc5)
+mul_case10 step1_split (cvc5)
+mul_case8 step3_thm (yices)
+mul_case8 covers
+mul_case10 step2_sum (bitwuzla)
+mul_case9 step2_sum (bitwuzla)
+mul_case11 step1_split (yices)
+mul_case10 step2_sum (yices)
+mul_case9 step2_sum (yices)
+mul_case11 step1_split (cvc5)
+mul_case10 step3_thm (bitwuzla)
+mul_case11 step2_sum (bitwuzla)
+mul_case10 step3_thm (yices)
+mul_case10 covers
+mul_case11 step2_sum (yices)
+mul_case9 step3_thm (bitwuzla)
+mul_case11 step3_thm (bitwuzla)
+mul_case9 step3_thm (yices)
+mul_case9 covers
+mul_case12 step1_split (yices)
+mul_case11 step3_thm (yices)
+mul_case11 covers
+mul_case12 step1_split (cvc5)
+mul_case13 step1_split (yices)
+mul_case14 step1_split (yices)
+mul_case13 step1_split (cvc5)
+mul_case14 step1_split (cvc5)
+mul_case12 step2_sum (bitwuzla)
+mul_case12 step2_sum (yices)
+mul_case12 step3_thm (bitwuzla)
+mul_case12 step3_thm (yices)
+mul_case12 covers
+mul_case14 step2_sum (bitwuzla)
+mul_case15 step1_split (yices)
+mul_case14 step2_sum (yices)
+mul_case15 step1_split (cvc5)
+mul_case14 step3_thm (bitwuzla)
+mul_case15 step2_sum (bitwuzla)
+mul_case14 step3_thm (yices)
+mul_case15 step2_sum (yices)
+mul_case14 covers
+mul_case13 step2_sum (bitwuzla)
+mul_case15 step3_thm (bitwuzla)
+mul_case15 step3_thm (yices)
+mul_case15 covers
+mul_case13 step2_sum (yices)
+mul_case13 step3_thm (bitwuzla)
+mul_case13 step3_thm (yices)
+mul_case13 covers
+ghost step1_unit (bitwuzla)
+ghost step1_unit (cvc5)
+ghost step2_ (bitwuzla)
+ghost step2_ (uf_yices)
+ghost step3_bit (cvc5)
+ghost step3_bit (z3)
+ghost step4_start (cvc5)
+ghost step4_start (z3)
+ghost step5_go (cvc5)
+ghost step5_go (z3)
+ghost step6_go (uf_bitwuzla)
+ghost step6_go (uf_yices)
+ghost step7_hold (cvc5)
+ghost step7_hold (z3)
+ghost step8_product (uf_bitwuzla)
+ghost step8_product (uf_yices)
+ghost step9_thm (bitwuzla)
+ghost step9_thm (cvc5)
+ghost step10_quotient (bitwuzla)
+ghost step10_quotient (cvc5)
+ghost covers
+certificate ghost step1_unit
+certificate ghost step2_
+div inv_ (bitwuzla)
+div sign_ (bitwuzla)
+div sign_ (yices)
+div thm_busy (bitwuzla)
+div thm_ends (bitwuzla)
+div thm_result (uf_bitwuzla)
+div thm_result (uf_yices)
+div covers
+certificate div inv_
+certificate div sign_
+certificate div thm_busy
+certificate div thm_ends
+sail_li all (bitwuzla)
+sail_addi4spn all (bitwuzla)
+sail_addi all (bitwuzla)
+sail_li all (yices)
+sail_addi4spn all (yices)
+sail_addi all (yices)
+certificate sail_li all
+sail_li covers
+certificate sail_addi4spn all
+sail_addi4spn covers
+certificate sail_addi all
+sail_addi covers
+sail_lui all (bitwuzla)
+sail_shiftr all (bitwuzla)
+sail_lui all (yices)
+certificate sail_lui all
+sail_lui covers
+sail_shiftr all (yices)
+sail_shiftl all (bitwuzla)
+certificate sail_shiftr all
+sail_shiftr covers
+sail_subxor all (bitwuzla)
+sail_orand all (bitwuzla)
+sail_orand all (yices)
+certificate sail_orand all
+sail_orand covers
+sail_shiftl all (yices)
+sail_subxor all (yices)
+certificate sail_shiftl all
+sail_shiftl covers
+certificate sail_subxor all
+sail_subxor covers
+sail_ebreak all (bitwuzla)
+sail_ebreak all (yices)
+certificate sail_ebreak all
+sail_ebreak covers
+sail_jal all (bitwuzla)
+sail_move all (bitwuzla)
+sail_jal all (yices)
+certificate sail_jal all
+sail_jal covers
+sail_jalr all (bitwuzla)
+certificate sail_move all
+sail_move covers
+sail_jalr all (yices)
+certificate sail_jalr all
+sail_jalr covers
+sail_branch all (bitwuzla)
+sail_branch all (yices)
+certificate sail_branch all
+sail_branch covers
+sail_load all (bitwuzla)
+sail_store all (bitwuzla)
+sail_store all (yices)
+certificate sail_store all
+sail_store covers
+sail_mem64 all (bitwuzla)
+sail_mem64 all (yices)
+certificate sail_mem64 all
+sail_mem64 covers
+sail_load all (yices)
+sail_addiw all (bitwuzla)
+sail_addiw all (yices)
+certificate sail_addiw all
+sail_addiw covers
+certificate sail_load all
+sail_load covers
+sail_rtypew all (bitwuzla)
+sail_rtypew all (yices)
+certificate sail_rtypew all
+sail_rtypew covers
+sail_mul all (uf_bitwuzla)
+sail_mul all (uf_yices)
+sail_mul covers
+sail_div all (uf_bitwuzla)
+sail_div all (uf_z3)
+sail_div covers
+sail decode
+sail decode covers
+certificate sail decode
+sail enabled
+sail enabled covers
+certificate sail enabled
+sail jump
+sail jump covers
+certificate sail jump
+sail arith
+sail arith covers
+certificate sail arith
+sail muldiv
+sail muldiv covers
+certificate sail muldiv
+sail reset
+sail step
+sail step covers
+certificate sail step
+sail access
+sail access covers
+certificate sail access
+sail fetch
+sail fetch covers
+certificate sail fetch
+sail chain
+sail chain covers
+certificate sail chain
+inputs did not change during the run

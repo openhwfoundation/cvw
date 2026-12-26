@@ -1,0 +1,80 @@
+#!/bin/bash
+# Show that the core proof can fail.  Each mutant is one change to a scratch copy of the RTL.
+# Usage: mutants.sh <workdir> [name...]      BMCTIME=<s> bounds each search for a failing program from reset
+# Results, strongest first:
+#   RESET      a program from reset breaks a theorem, so the change is certainly caught
+#   INDUCTION  only the induction fails.  That may start from a state that no program reaches; "helper" means that no theorem failed
+#   MISSED     everything passes.  Exit code 1, except for the change that only ../units can see
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+set -uo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../../.." && pwd)
+work=$(mkdir -p "$1" && cd "$1" && pwd); shift
+only=" $* "
+fail=0 reset=0 induction=0 missed=0
+smt() { timeout "$1" yosys-smtbmc -s bitwuzla --presat "${@:2}"; }
+broken() { grep -o 'Assert failed in rv32imc_refine: .*' "$1" | sed 's/.*: //' | sort -u; }
+while IFS='|' read -r name file guide expr; do
+  [ "$only" != "  " ] && [[ "$only" != *" $name "* ]] && continue
+  d=$work/$name
+  rm -rf "$d"; mkdir -p "$d"; cp -r "$root/src" "$d/src"
+  sed -i -E "$expr" "$d/src/$file"
+  if cmp -s "$d/src/$file" "$root/src/$file"; then echo "ERROR $name: the change does not apply"; fail=1; continue; fi
+  if ! "$here/build.sh" "$d/out" "$d/src" > "$d/build.txt" 2>&1; then echo "ERROR $name: does not build"; fail=1; continue; fi
+  # the search from reset; a guide narrows it to programs of one kind, which are still real programs
+  search=$d/out steps=11
+  if [[ "$guide" =~ ^[0-9]+$ ]]; then
+    search=$d/guided steps=34
+    if ! DEFS=-DGUIDE=$guide "$here/build.sh" "$search" "$d/src" >> "$d/build.txt" 2>&1; then echo "ERROR $name: guided build"; fail=1; continue; fi
+  fi
+  rm -rf "$d/src"
+  smt "${BMCTIME:-1200}" -t $steps "$search/theorem.smt2" > "$d/bmc.log" 2>&1
+  claim=$(broken "$d/bmc.log" | head -1)
+  step=$(grep -o 'Checking assertions in step [0-9]*' "$d/bmc.log" | tail -1 | grep -o '[0-9]*$')
+  if [ -n "$claim" ]; then echo "RESET $name: a program breaks $claim in step $step"; reset=$((reset + 1)); continue; fi
+  smt 1800 -i -t 1 "$d/out/refine.smt2" > "$d/ind.log" 2>&1
+  claims=$(broken "$d/ind.log" | tr '\n' ' ')
+  if [ -n "$claims" ]; then
+    kind=helper; [[ "$claims" == *thm_* ]] && kind=theorem
+    echo "INDUCTION $name: $kind, $claims; nothing found from reset up to step ${step:-0}"; induction=$((induction + 1))
+  elif ! grep -q 'Status: PASSED' "$d/ind.log"; then echo "ERROR $name: the induction gave no answer"; fail=1
+  elif [ "$guide" = UNITS ]; then echo "MISSED $name: as expected; ../units catches it"
+  else echo "MISSED $name"; missed=$((missed + 1)); fail=1; fi
+done <<'LIST'
+fwd_w|ieu/controller.sv||s/ForwardAE = 2'b01/ForwardAE = 2'b00/
+load_stall|ieu/controller.sv||s/assign LoadStallD = .*/assign LoadStallD = 1'b0;/
+mdu_stall|ieu/controller.sv||s/assign MDUStallD = .*/assign MDUStallD = 1'b0;/
+csr_stall|ieu/controller.sv||s/assign CSRRdStallD = .*/assign CSRRdStallD = 1'b0;/
+store_stall|ieu/controller.sv||s/assign StoreStallD = .*/assign StoreStallD = 1'b0;/
+irom_row|ifu/irom.sv||s/assign RowP1 = Row \+ 1'b1/assign RowP1 = Row/
+jal_target|ifu/bpred/staticbp.sv||s/InstrD\[20\], InstrD\[30:21\]/InstrD[30], InstrD[20], InstrD[29:21]/
+lb_sign|lsu/subwordread.sv||s/\{\(P.LLEN-8\)\{ByteM\[7\]/{(P.LLEN-8){ByteM[6]/
+spill|ifu/spill.sv|5|s/SelIROMF \? &PCF/SelIROMF ? 1'b0 \& \&PCF/
+mtval_illegal|ifu/ifu.sv||s/CompressedM, InstrOrigM\)/1'b1, InstrOrigM)/
+mtval_ebreak|privileged/csr.sv||s/^( *3: *NextFaultXtvalM = )PCM/\1'0/
+trap_effect|privileged/csr.sv||s/InstrValidM & ~StallW & ~FlushW/InstrValidM \& ~StallW/
+mret_mpie|privileged/csrsr.sv||s/STATUS_MPIE( *)<= 1'b1/STATUS_MPIE\1<= 1'b0/
+mret_user|privileged/privdec.sv|3|s/(assign mretM.*rs1zeroM) & \(PrivilegeModeW == P.M_MODE\)/\1/
+priority|privileged/trap.sv||s/StoreAmoMisalignedFaultM & ~P.ZICCLSM_SUPPORTED/1'b0/
+user_counter|privileged/csrc.sv|4|s/^( *)MCOUNTEREN_REGW\[CounterNumM\]/\11'b1/
+uart_size|mmu/adrdecs.sv||s/(P.UART_BASE.*)SIZE_B,/\1SIZE_BHW,/
+vector|privileged/csr.sv|6|s/TVecAlignedM\[P.XLEN-1:6\], CauseM\[3:0\]/TVecAlignedM[P.XLEN-1:6], 1'b0, CauseM[2:0]/
+int_committed|privileged/trap.sv|7|s/\(Committed \| WaitedM\) \?/(WaitedM) ?/
+int_waited|privileged/trap.sv|8|s/\(Committed \| WaitedM\) \?/(Committed) ?/
+int_order|privileged/trap.sv|6|s/if \(ValidIntsM\[3\]\)  /if (ValidIntsM[3] \& ~ValidIntsM[7])/
+wfi_timeout|privileged/privdec.sv||s/STATUS_TW & PrivilegeModeW != P.M_MODE/STATUS_TW/
+mul_flush|mdu/mdu.sv||s/\.FlushM, \.ForwardedSrcAE/.FlushM(1'b1), .ForwardedSrcAE/
+wfi_stuck|wally/wallypipelinedcore.sv|9|s/\.FPUStallD, \.ExternalStall,/.FPUStallD, .ExternalStall(ExternalStall | (InstrValidE \& ~InstrValidM \& ifu.InstrE == 32'h10500073 \& ~priv.priv.ppr.InstrAccessFaultE)),/
+htrans_seq|ebu/ebu.sv||s/LSUSelect \? LSUHTRANSOut/LSUSelect ? {2{LSUHTRANSOut[1]}}/
+hburst|ebu/ebu.sv||s/LSUSelect \? LSUHBURSTOut/LSUSelect ? 3'b011/
+hmastlock|ebu/ebu.sv||s/assign HMASTLOCK = 1'b0/assign HMASTLOCK = 1'b1/
+minstreth_clears|privileged/csrc.sv||s/(assign NextHPMCOUNTERM\[i\].* \? CSRWriteValM : )/\1(i == 2 \& CSRMWriteM \& CSRAdrM == 12'hB82 \& ~MCOUNTINHIBIT_REGW[2]) ? '0 : /
+mip_read_all|privileged/csrm.sv||s/, MIP_REGW\};/, MIP_REGW | {12{MIP_REGW[11]}}};/
+mip_seip|privileged/csri.sv||s/\(SExtInt \& P.S_SUPPORTED\)/SExtInt/
+tw_never|privileged/privdec.sv||s/^( *)WaitCount\[P.WFI_TIMEOUT_BIT\];/\11'b0;/
+tw_soon|privileged/privdec.sv|11|s/^( *)WaitCount\[P.WFI_TIMEOUT_BIT\];/\1WaitCount[0];/
+hpm_write_addr|privileged/csrc.sv||s/CSRAdrM == MHPMCOUNTERBASE \+ i\)/CSRAdrM == MHPMCOUNTERBASE + (i == 4 ? 3 : i))/
+decomp_shared|ifu/decompress.sv|UNITS|s/rs2p, rds1p, 3'b100, rds1p/rs2p, rds1p, 3'b110, rds1p/
+LIST
+echo "$reset caught from reset, $induction by the induction only, $missed missed"
+exit $fail
