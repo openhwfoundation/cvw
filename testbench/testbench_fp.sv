@@ -23,6 +23,7 @@ module testbench_fp;
   parameter string TEST_SIZE="all"; // all, QP, DP, SP, or HP
   string TestName, TestSize;
   string VectorPath;                           // directory (and file-name prefix) of the test vectors
+  logic  EmptyFiles;                           // the vector set may have empty files
 
   `include "parameter-defs.vh"
 
@@ -164,7 +165,9 @@ module testbench_fp;
     if (!$value$plusargs("TEST_SIZE=%s", TestSize)) TestSize = TEST_SIZE;
     // +VECTORS=<dir>/<prefix> reads the vectors from other files named like TestFloat's, such as the
     // cover-float vectors that make coverfloat converts into tests/fp/coverfloat/vectors
-    if (!$value$plusargs("VECTORS=%s", VectorPath)) VectorPath = `PATH;
+    // cover-float has no vectors for some operations, so its files may be empty; TestFloat's may not
+    EmptyFiles = $value$plusargs("VECTORS=%s", VectorPath) != 0;
+    if (!EmptyFiles) VectorPath = `PATH;
 
     if (P.Q_SUPPORTED & (TestSize == "QP" | TestSize == "all")) begin // if Quad precision is supported
       if (TestName == "cvtint" | TestName == "all") begin  // if testing integer conversion
@@ -708,9 +711,9 @@ module testbench_fp;
         checkResult();
       end
       if (!$feof(fd)) $fatal(1, "Error: cannot read vector %0d of %s%s", VectorNum, VectorPath, Tests[TestNum]);
+      if (VectorNum == 0 & !EmptyFiles) $fatal(1, "Error: no vectors in %s%s", VectorPath, Tests[TestNum]);
       $fclose(fd);
     end
-    // cover-float has no vectors for some operations, so a file may be empty, but not all of them
     if (NumVectors == 0) $fatal(1, "Error: no vectors for TEST %s in %s", TestName, VectorPath);
     $display("\nChecked %0d vectors", NumVectors);
     $display("\nAll Tests completed with %d errors\n", errors);
