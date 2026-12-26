@@ -20,7 +20,6 @@
 module fmalza #(WIDTH, NF) (
   input  logic [WIDTH-1:0]           A,   // addend
   input  logic [2*NF+1:0]            Pm,  // product
-  input  logic                       Cin, // carry in
   input  logic                       sub, // subtraction
   output logic [$clog2(WIDTH+1)-1:0] SCnt // normalization shift count for the positive result
 );
@@ -37,8 +36,8 @@ module fmalza #(WIDTH, NF) (
   assign K = ~A & ~B;
 
   assign Pp1 = {sub, P[WIDTH-1:1]};                   // shift P right by 1 (for P_i+1), use subtract flag in most significant bit
-  assign Gm1 = {G[WIDTH-2:0], Cin};                   // shift G left by 1 (for G_i-1) and bring in Cin
-  assign Km1 = {K[WIDTH-2:0], ~Cin};                  // shift K left by 1 (for K_i-1) and bring in ~Cin
+  assign Gm1 = {G[WIDTH-2:0], 1'b0};                  // shift G left by 1 (for G_i-1); no carry in is needed for subtraction
+  assign Km1 = {K[WIDTH-2:0], 1'b1};                  // shift K left by 1 (for K_i-1)
 
   // Apply function to determine Leading pattern
   //      - note: Schmookler01 uses the numbering system where 0 is the most significant bit

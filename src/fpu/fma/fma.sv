@@ -78,7 +78,7 @@ module fma import cvw::*; #(parameter cvw_t P) (
 
   fmaadd #(P) add(.Am, .Pm, .Ze, .Pe, .Ps, .KillProd, .ASticky, .AmInv, .PmKilled, .InvA, .Sm, .Se, .Ss);
 
-  // Unlike the adder's carry-in, Cin needs no ASticky term: it changes SCnt only for NaNs, whose result ignores SCnt
-  fmalza #(P.FMALEN, P.NF) lza(.A(AmInv), .Pm(PmKilled), .Cin(InvA), .sub(InvA), .SCnt);
+  // The LZA needs no carry-in: the adder's +1 changes SCnt only for NaNs, whose result ignores SCnt
+  fmalza #(P.FMALEN, P.NF) lza(.A(AmInv), .Pm(PmKilled), .sub(InvA), .SCnt);
 
 endmodule
