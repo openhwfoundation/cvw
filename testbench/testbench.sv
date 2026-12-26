@@ -324,7 +324,7 @@ module testbench;
         ProgramLabelMapFile = {elffilename, ".objdump.lab"};
         // build the memory image and the label maps from the ELF if they are missing or out of date
         if ($system({"make -s -f ", WALLY_DIR, "/testbench/Makefile WALLY=", WALLY_DIR, " ", memfilename, " ", ProgramAddrMapFile}) != 0)
-          $display("Error: Could not build %s and the label maps of %s", memfilename, elffilename);
+          $fatal(1, "Error: Could not build %s and the label maps of %s", memfilename, elffilename); // files from an older build may exist
       end
       if (TEST == "buildroot" | TEST == "fpga") begin
         tohost_addr = 0;
