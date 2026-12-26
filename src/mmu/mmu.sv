@@ -146,7 +146,7 @@ module mmu import cvw::*; #(parameter cvw_t P,
   // When ZICCLSM_SUPPORTED, misaligned uncachable accesses are lower priority than page and access faults, so must wait for TLB to resolve
   // When ZICCLSM_SUPPORTED, misaligned atomics take an access fault instead (below), whatever the region
   // When ZICCLSM is not supported, misaligned accesses always fault, with higher priority than access or page fault
-  assign MisalignedFaultAllowedM  = ~P.ZICCLSM_SUPPORTED | (~Cacheable & ~TLBMiss & Idempotent & ~AtomicAccessM); // should a misaligned access fault?
+  assign MisalignedFaultAllowedM  = ~P.ZICCLSM_SUPPORTED | (~Cacheable & ~TLBMiss & Idempotent & ~AtomicAccessM & ~UpdateDA); // should a misaligned access fault?
   assign LoadMisalignedFaultM     = DataMisalignedM & ReadNoAmoAccessM & MisalignedFaultAllowedM;
   assign StoreAmoMisalignedFaultM = DataMisalignedM & WriteAccessM & MisalignedFaultAllowedM; // Store and AMO both assert WriteAccess
 
@@ -160,7 +160,7 @@ module mmu import cvw::*; #(parameter cvw_t P,
   // If TLB miss and translating we want to not have faults from the PMA and PMP checkers.
   assign InstrAccessFaultF    = (PMAInstrAccessFaultF    | PMPInstrAccessFaultF)    & ~TLBMiss; // exclusion-tag: mmu-instr-fault
   assign LoadAccessFaultM     = (PMALoadAccessFaultM     | PMPLoadAccessFaultM     | MisalignedCausesAccessFaultM & ReadNoAmoAccessM)     & ~TLBMiss; // exclusion-tag: mmu-load-fault
-  assign StoreAmoAccessFaultM = (PMAStoreAmoAccessFaultM | PMPStoreAmoAccessFaultM | MisalignedCausesAccessFaultM & WriteAccessM) & ~TLBMiss; // exclusion-tag: mmu-store-fault
+  assign StoreAmoAccessFaultM = (PMAStoreAmoAccessFaultM | PMPStoreAmoAccessFaultM | MisalignedCausesAccessFaultM & WriteAccessM) & ~TLBMiss & ~UpdateDA; // exclusion-tag: mmu-store-fault
 
   // Specify which type of page fault is occurring
   assign InstrPageFaultF    = TLBPageFault & ExecuteAccessF;
