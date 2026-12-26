@@ -20,6 +20,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   input  logic                     clk, reset,
   input  logic                     StallM, FlushM, StallW, FlushW,
   input  logic                     CommittedF,                           // IFU fetch in flight: the walker holds a fault until the trap
+  input  logic                     IntSquashM,                           // interrupt pending: squash the access before it starts
   output logic                     LSUStallM,                            // LSU stalls pipeline during a multicycle operation
   // connected to cpu (controls)
   input  logic [1:0]               MemRWE,                               // Read/Write control
@@ -210,7 +211,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
     assign MemAccessPerformedM = (DCacheCommittedM | BusCommittedM) & ~DCacheBusStallM & ~SpillStallM & ~SelHPTW;
     assign MemAccessInFlightM  = (DCacheCommittedM | BusCommittedM) & ~MemAccessDoneM;
     always_ff @(posedge clk)
-      if (reset | FlushW | ~StallW) MemAccessDoneM <= 1'b0;
+      if (reset | FlushW | ~StallW) MemAccessDoneM <= 1'b0; // exclusion-tag: lsu-access-done
       else if (MemAccessPerformedM) MemAccessDoneM <= 1'b1;
     flopenr #(P.LLEN) ReadDataHoldReg(clk, reset, MemAccessPerformedM & ~MemAccessDoneM, ReadDataM, ReadDataHoldM);
   end else begin // No HPTW, so signals are not multiplexed
@@ -272,7 +273,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
       .WriteAccessM, .ReadAccessM(PreLSURWM[1]),
       .PMPCFG_ARRAY_REGW, .PMPADDR_ARRAY_REGW);
 
-    assign DTLBMissOrUpdateDAM = DTLBMissM | (P.SVADU_SUPPORTED & DataUpdateDAM);
+    assign DTLBMissOrUpdateDAM = (DTLBMissM | (P.SVADU_SUPPORTED & DataUpdateDAM)) & ~IntSquashM;
   end else begin  // No MMU, so no PMA/page faults and no address translation
     assign DTLBMissOrUpdateDAM = '0;
     assign {DTLBMissM, LSULoadAccessFaultM, LSUStoreAmoAccessFaultM, LoadMisalignedFaultM, StoreAmoMisalignedFaultM} = '0;
@@ -296,7 +297,8 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   // IFU fetch (~CommittedF, #412), so FlushW alone would let the faulting access proceed.  The walker's accesses are exempt.
   assign SelfFaultM = ~SelHPTW & (LSULoadPageFaultM | LSUStoreAmoPageFaultM | LSULoadAccessFaultM |
                                  LSUStoreAmoAccessFaultM | LoadMisalignedFaultM | StoreAmoMisalignedFaultM);
-  assign LSUFlushW = HPTWFlushW | FlushW | SelfFaultM;
+  // IntSquashM is 0 once the access or a walk has started (CommittedM), so it never abandons one.
+  assign LSUFlushW = HPTWFlushW | FlushW | SelfFaultM | IntSquashM;
 
   if (P.DTIM_SUPPORTED) begin : dtim
     logic [P.PA_BITS-1:0] DTIMAdr;

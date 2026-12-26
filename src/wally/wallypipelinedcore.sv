@@ -122,6 +122,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
   logic [P.XLEN-1:0]             IEUAdrxTvalM;
   logic [P.LLEN-1:0]             ReadDataW;
   logic                          CommittedM;
+  logic                          IntSquashM;
 
   // AHB ifu interface
   logic [P.PA_BITS-1:0]          IFUHADDR;
@@ -211,7 +212,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
     .CSRReadM, .CSRWriteM, .PrivilegedM, .CSRWriteFenceM, .InvalidateICacheM);
 
   lsu #(P) lsu(
-    .clk, .reset, .StallM, .FlushM, .StallW, .FlushW, .CommittedF,
+    .clk, .reset, .StallM, .FlushM, .StallW, .FlushW, .CommittedF, .IntSquashM,
     // CPU interface
     .MemRWE, .MemRWM, .Funct3M, .Funct7M(InstrM[31:25]), .AtomicM,
     .CommittedM, .DCacheMiss, .DCacheAccess, .SquashSCW,
@@ -283,7 +284,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
       .CSRReadM, .CSRWriteM, .SrcAM, .PCM, .PCSpillM,
       .InstrM, .InstrOrigM, .CSRReadValW, .EPCM, .TrapVectorM,
       .RetM, .TrapM, .sfencevmaM, .sfencevmaAllM, .InvalidateICacheM, .DCacheStallM, .ICacheStallF,
-      .InstrValidM, .CommittedM, .CommittedF,
+      .InstrValidM, .CommittedM, .CommittedF, .ExternalStall, .IntSquashM,
       .FRegWriteM, .LoadStallD, .StoreStallD,
       .BPDirWrongM, .BTAWrongM, .BPWrongM,
       .RASPredPCWrongM, .IClassWrongM, .DivBusyE, .FDivBusyE,
@@ -304,7 +305,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
             // PMPCFG_ARRAY_REGW, PMPADDR_ARRAY_REGW,
             ENVCFG_CBE, ENVCFG_PBMTE, ENVCFG_ADUE,
             EPCM, TrapVectorM, RetM, TrapM,
-            sfencevmaM, sfencevmaAllM, BigEndianM, WaitM} = '0;
+            sfencevmaM, sfencevmaAllM, BigEndianM, WaitM, IntSquashM} = '0;
   end
 
   // multiply/divide unit

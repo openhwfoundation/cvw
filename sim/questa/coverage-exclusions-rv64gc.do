@@ -262,9 +262,10 @@ coverage exclude -scope /core/lsu/bus/dcache/dcache/cachefsm -ftrans CurrState S
 # D$ FETCH->ACCESS: the case statement leaves STATE_FETCH only for STATE_WRITE_LINE; the transition Questa
 # infers comes from the synchronous reset term (reset | FlushStage).  FlushStage (LSUFlushW) cannot fire
 # mid-fetch: a trap's FlushW waits for the committed access (interrupts are masked while the cache is
-# committed), an access that faults on its own is squashed by SelfFaultM before it reaches the cache, and
-# HPTWFlushW is only asserted before the walker has a bus transaction (hptw.sv).  The transition is seen only
-# when the testbench resets between back-to-back ELFs in one session.
+# committed), an access that faults on its own is squashed by SelfFaultM before it reaches the cache,
+# IntSquashM is 0 once the access is committed, and HPTWFlushW is only asserted before the walker has a bus
+# transaction (hptw.sv).  The transition is seen only when the testbench resets between back-to-back ELFs in one
+# session.
 coverage exclude -scope /core/lsu/bus/dcache/dcache/cachefsm -ftrans CurrState STATE_FETCH->STATE_ACCESS
 
 ####################
@@ -492,6 +493,10 @@ set line [GetLineNum ${SRC}/lsu/lsu.sv "assign BusRW"]
 coverage exclude -scope /core/lsu -feccondrow $line 4
 set line [GetLineNum ${SRC}/lsu/lsu.sv "assign CacheRWM"]
 coverage exclude -scope /core/lsu -feccondrow $line 2
+
+# A trap drops every stall but ExternalStall, and traps wait for that one to end, so StallW and FlushW (TrapM) are
+# never high together: FlushW_1 (row 6) needs StallW = 1.
+coverage exclude -scope /core/lsu -feccondrow [GetLineNum ${SRC}/lsu/lsu.sv "exclusion-tag: lsu-access-done"] 6
 
 set line [GetLineNum ${SRC}/ebu/buscachefsm.sv "exclusion-tag: buscachefsm AtomicWait"]
 coverage exclude -scope /core/lsu/bus/dcache/ahbcacheinterface/AHBBuscachefsm -linerange $line-$line -item bc 1
