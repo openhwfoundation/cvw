@@ -115,6 +115,10 @@
 .endm
 
 main:
+    csrr t0, misa
+    andi t0, t0, 1 << 7     # H
+    beqz t0, done           # no hypervisor extension: nothing to test
+
     # Hypervisor-extension CSRs are writable from M-mode; use that path to
     # exercise implemented H/VS register state without needing a full guest setup.
     CHECK_CSR_RW CSR_MTINST, MTINST_VAL, MTINST_VAL

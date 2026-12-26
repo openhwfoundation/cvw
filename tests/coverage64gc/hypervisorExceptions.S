@@ -68,6 +68,10 @@
 .endm
 
 main:
+    csrr t0, misa
+    andi t0, t0, 1 << 7     # H
+    beqz t0, done           # no hypervisor extension: nothing to test
+
     csrr s1, CSR_MTVEC
 
     # Keep guest-stage and VS-stage translation disabled. These tests only
