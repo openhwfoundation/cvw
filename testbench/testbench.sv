@@ -122,6 +122,7 @@ module testbench;
   logic Validate;
   logic SelectTest;
   logic TestComplete;
+  logic InstrRetiresM;           // the instruction in M advances to W without a trap
   logic TohostWrite;             // the test is storing its result to tohost
   logic TohostStore, TohostHiStore; // a store to tohost / to its upper word (tohost+4)
   logic HtifPutchar;             // the store to tohost is an HTIF console putchar
@@ -649,15 +650,17 @@ module testbench;
   // tohost follows HTIF: a store whose bits 63:48 are device 1, command 1 is a console putchar
   // of bits 7:0, which configurations without a UART use for console output.  Any other store to
   // tohost reports the test result.  RV32 stores the upper word to tohost+4 before the lower word.
-  assign TohostStore   = (dut.core.lsu.IEUAdrM == tohost_addr & tohost_addr != 0) & (InstrMName == "SW" | InstrMName == "SD");
-  assign TohostHiStore = (dut.core.lsu.IEUAdrM == tohost_addr + 4 & tohost_addr != 0) & (InstrMName == "SW");
+  // Only a store that retires counts; one that faults has not written tohost.
+  assign InstrRetiresM = dut.core.InstrValidM & ~dut.core.StallW & ~dut.core.FlushW;
+  assign TohostStore   = InstrRetiresM & (dut.core.lsu.IEUAdrM == tohost_addr & tohost_addr != 0) & (InstrMName == "SW" | InstrMName == "SD");
+  assign TohostHiStore = InstrRetiresM & (dut.core.lsu.IEUAdrM == tohost_addr + 4 & tohost_addr != 0) & (InstrMName == "SW");
   assign TohostWord    = (InstrMName == "SD") ? 64'(dut.core.WriteDataM) : {TohostHi, dut.core.WriteDataM[31:0]};
   assign HtifPutchar   = TohostStore & (TohostWord[63:48] == 16'h0101);
   assign TohostWrite   = TohostStore & ~HtifPutchar;
   always @(posedge clk) begin
     if (SelectTest) TohostHi <= '0;
-    else if (TohostHiStore & dut.core.InstrValidM & ~dut.core.StallM) TohostHi <= dut.core.WriteDataM[31:0];
-    if (HtifPutchar & dut.core.InstrValidM & ~dut.core.StallM) begin
+    else if (TohostHiStore) TohostHi <= dut.core.WriteDataM[31:0];
+    if (HtifPutchar) begin
       $write("%c", TohostWord[7:0]);
       if (uartoutfile) begin
         $fwrite(uartoutfile, "%c", TohostWord[7:0]);
@@ -666,7 +669,8 @@ module testbench;
     end
   end
   always @(posedge clk) begin
-    TestComplete <= ((InstrM == 32'h6f) & dut.core.InstrValidM ) | TohostWrite; // |
+    // The jump to self must retire: a fetch that faults can carry leftover bits that look like one
+    TestComplete <= ((InstrM == 32'h6f) & InstrRetiresM) | TohostWrite; // |
     // Capture the result as it is stored, so the check does not depend on the store reaching memory
     if (SelectTest) TohostValue <= 0;
     else if (TohostWrite) TohostValue <= dut.core.WriteDataM[31:0];
