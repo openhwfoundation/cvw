@@ -21,7 +21,7 @@ formal-wally --tools ~/formal-tools             # every configuration
 ```
 
 `--jobs` sets the number of parallel jobs, and `FORMAL_TOOLS` can take the place of `--tools`.
-With 10 jobs, `rv32e` takes 5 to 10 minutes and `rv32imc` @TIME@, depending on what else the machine is doing.
+With 10 jobs, `rv32e` takes 5 to 10 minutes and `rv32imc` about 45 minutes, depending on what else the machine is doing.
 The tools take 2.6 GB.
 `formal-wally` prints PASS or FAIL for each step and exits with an error if any step fails.
 A missing tool, or a step that gives no result, is a failure.
