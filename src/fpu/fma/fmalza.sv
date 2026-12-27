@@ -24,10 +24,10 @@ module fmalza #(WIDTH, NF) (
   output logic [$clog2(WIDTH+1)-1:0] SCnt // normalization shift count for the positive result
 );
 
-  logic [WIDTH:0]                     F;              // most significant bit of F indicates leading digit
+  logic [WIDTH:1]                     F;              // most significant bit of F indicates leading digit; column 0 is never needed
   logic [WIDTH-1:0]                   B;              // zero-extended product with same size as aligned A
   logic [WIDTH-1:0]                   P, G, K;        // propagate, generate, kill for each column
-  logic [WIDTH-1:0]                   Pp1, Gm1, Km1;  // propagate shifted right by 1, generate/kill shifted left 1
+  logic [WIDTH-1:1]                   Pp1, Gm1, Km1;  // propagate from the column above, generate/kill from the column below
 
   assign B = {{(NF+2){1'b0}}, Pm, 2'b0};              // Zero extend product
 
@@ -35,14 +35,14 @@ module fmalza #(WIDTH, NF) (
   assign G = A & B;
   assign K = ~A & ~B;
 
-  assign Pp1 = {sub, P[WIDTH-1:1]};                   // shift P right by 1 (for P_i+1), use subtract flag in most significant bit
-  assign Gm1 = {G[WIDTH-2:0], 1'b0};                  // shift G left by 1 (for G_i-1); no carry in is needed for subtraction
-  assign Km1 = {K[WIDTH-2:0], 1'b1};                  // shift K left by 1 (for K_i-1)
+  assign Pp1 = {sub, P[WIDTH-1:2]};                   // P_i+1, with the subtract flag above the most significant bit
+  assign Gm1 = G[WIDTH-2:0];                          // G_i-1
+  assign Km1 = K[WIDTH-2:0];                          // K_i-1
 
   // Apply function to determine Leading pattern
   //      - note: Schmookler01 uses the numbering system where 0 is the most significant bit
   assign F[WIDTH]     = ~sub & P[WIDTH-1];
-  assign F[WIDTH-1:0] = (Pp1 & (G & ~Km1 | K & ~Gm1)) | (~Pp1 & (K & ~Km1 | G & ~Gm1));
+  assign F[WIDTH-1:1] = (Pp1 & (G[WIDTH-1:1] & ~Km1 | K[WIDTH-1:1] & ~Gm1)) | (~Pp1 & (K[WIDTH-1:1] & ~Km1 | G[WIDTH-1:1] & ~Gm1));
 
-  lzc #(WIDTH+1) lzc (.num(F), .ZeroCnt(SCnt));
+  lzc #(WIDTH) lzc (.num(F), .ZeroCnt(SCnt));
 endmodule

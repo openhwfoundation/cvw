@@ -78,7 +78,7 @@ module fma import cvw::*; #(parameter cvw_t P) (
 
   fmaadd #(P) add(.Am, .Pm, .Ze, .Pe, .Ps, .KillProd, .ASticky, .AmInv, .PmKilled, .InvA, .Sm, .Se, .Ss);
 
-  // The LZA needs no carry-in: the adder's +1 changes SCnt only for NaNs, whose result ignores SCnt
+  // The LZA omits the adder's +1 and column 0, which affect SCnt only for NaNs and zero sums, where SCnt is not used
   fmalza #(P.FMALEN, P.NF) lza(.A(AmInv), .Pm(PmKilled), .sub(InvA), .SCnt);
 
 endmodule
