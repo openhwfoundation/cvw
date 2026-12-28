@@ -96,9 +96,10 @@ build: debug dirs $(TARGETDUMPS)
 
 #generate: $(TESTVECTORS)
 
+# The testbench builds each ELF's .memfile and label maps when it runs the ELF (testbench/Makefile);
+# this target builds them ahead of time
 memfile:
-	$(MAKE) -f ../riscof/makefile-memfile WORKDIR=$(WALLY)/tests/debug/$(BUILD)
-	$(MAKE) -f ../riscof/makefile-memfile WORKDIR=$(WALLY)/tests/debug/$(BUILD32)
+	$(MAKE) -f $(WALLY)/testbench/Makefile WALLY=$(WALLY) $(foreach e,$(wildcard $(BUILD)/*.elf $(BUILD32)/*.elf),$(e).memfile $(e).objdump.addr)
 
 debug:
 	@echo $(TARGET)

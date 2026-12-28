@@ -1,35 +1,22 @@
 ///////////////////////////////////////////
 // csr.sv
 //
-// Written: David_Harris@hmc.edu 9 January 2021
-// Modified:
-//          dottolia@hmc.edu 7 April 2021
+// Written:  David Harris David_Harris@hmc.edu 9 January 2021
+// Modified: Rose Thompson, Ben Bracker, Domenico Ottolia dottolia@hmc.edu, Udeema Shakya, Katherine Parry, Jordan Carlin
 //
-// Purpose: Counter Control and Status Registers
-//          See RISC-V Privileged Mode Specification 20190608
+// Purpose: Control and status registers.
 //
 // Documentation: RISC-V System on Chip Design
 //
 // A component of the CORE-V-WALLY configurable RISC-V project.
 // https://github.com/openhwfoundation/cvw
 //
-// Copyright (C) 2021-23 Harvey Mudd College & Oklahoma State University
+// Copyright (C) 2021-26 Harvey Mudd College & Oklahoma State University
 //
 // SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
-//
-// Licensed under the Solderpad Hardware License v 2.1 (the “License”); you may not use this file
-// except in compliance with the License, or, at your option, the Apache License version 2.0. You
-// may obtain a copy of the License at
-//
-// https://solderpad.org/licenses/SHL-2.1/
-//
-// Unless required by applicable law or agreed to in writing, any work distributed under the
-// License is distributed on an “AS IS” BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
-// either express or implied. See the License for the specific language governing permissions
-// and limitations under the License.
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-module csr import cvw::*;  #(parameter cvw_t P) (
+module csr import cvw::*; #(parameter cvw_t P) (
   input  logic                     clk, reset,
   input  logic                     FlushM, FlushW,
   input  logic                     StallE, StallM, StallW,
@@ -45,7 +32,6 @@ module csr import cvw::*;  #(parameter cvw_t P) (
   input  logic                     TrapM,                     // trap is occurring
   input  logic                     mretM, sretM,              // return instruction
   input  logic                     InterruptM,                // interrupt is occurring
-  input  logic                     ExceptionM,                // interrupt is occurring
   input  logic                     MTimerInt,                 // timer interrupt
   input  logic                     MExtInt, SExtInt,          // external interrupt (from PLIC)
   input  logic                     MSwInt,                    // software interrupt
@@ -149,7 +135,7 @@ module csr import cvw::*;  #(parameter cvw_t P) (
   logic                    IllegalCSRMWriteReadonlyM;
   logic [P.XLEN-1:0]       CSRReadVal2M;
   logic [11:0]             MIP_REGW_writeable;
-  logic [P.XLEN-1:0]       TVecM,NextFaultXtvalM;
+  logic [P.XLEN-1:0]       TVecM, NextFaultXtvalM;
   logic                    MTrapM, STrapM;
   logic                    SelMtvecM;
   logic [P.XLEN-1:0]       TVecAlignedM;
@@ -183,10 +169,10 @@ module csr import cvw::*;  #(parameter cvw_t P) (
   always_comb
     if (InterruptM)           NextFaultXtvalM = '0;
     else case (CauseM)
-      12, 1:                  NextFaultXtvalM = PCSpillM;  // Instruction page/access faults report the faulting half of a spilled fetch
+      12, 1:                  NextFaultXtvalM = PCSpillM;  // Instruction page/access faults report the faulting half of a spilled fetch // exclusion-tag: xtval-instr-fault
       3:                      NextFaultXtvalM = PCM;       // Breakpoint reports the address of the ebreak itself, not the second half of a spilled fetch
       2:                      NextFaultXtvalM = {{(P.XLEN-32){1'b0}}, InstrOrigM}; // Illegal instruction fault
-      0, 4, 6, 13, 15, 5, 7:  NextFaultXtvalM = IEUAdrxTvalM; // Instruction misaligned, Load/Store Misaligned/page/access faults
+      0, 4, 6, 13, 15, 5, 7:  NextFaultXtvalM = IEUAdrxTvalM; // Instruction misaligned, Load/Store Misaligned/page/access faults // exclusion-tag: xtval-data-fault
       default:                NextFaultXtvalM = '0; // Ecall, interrupts
     endcase
 
@@ -219,7 +205,7 @@ module csr import cvw::*;  #(parameter cvw_t P) (
   ///////////////////////////////////////////
 
   always_comb begin
-    // Choose either rs1 or uimm[4:0] as source
+    // Choose either rs1 or uimm[4:0] as source; funct3[2] = InstrM[14] is 1 for csrrwi/csrrsi/csrrci
     CSRSrcM = InstrM[14] ? {{(P.XLEN-5){1'b0}}, InstrM[19:15]} : SrcAM;
     CSRDebugRWM = DebugRegWrite ? DebugRegWDATA : CSRSrcM;
 
@@ -231,10 +217,10 @@ module csr import cvw::*;  #(parameter cvw_t P) (
     CSRDebugOpM = DebugRegWrite ? 2'b01 : InstrM[13:12];
 
     // Compute AND/OR modification
-    CSRRWM =   CSRDebugRWM;
-    CSRRSM =   CSRReadVal2M | CSRSrcM;
-    CSRRCM =   CSRReadVal2M & ~CSRSrcM;
-    case (CSRDebugOpM)
+    CSRRWM = CSRDebugRWM;
+    CSRRSM = CSRReadVal2M | CSRSrcM;
+    CSRRCM = CSRReadVal2M & ~CSRSrcM;
+    case (CSRDebugOpM) // funct3[1:0]: 01 = csrrw(i), 10 = csrrs(i), 11 = csrrc(i); 01 for Debugger writes
       2'b01:   CSRWriteValM = CSRRWM;
       2'b10:   CSRWriteValM = CSRRSM;
       2'b11:   CSRWriteValM = CSRRCM;
@@ -250,16 +236,17 @@ module csr import cvw::*;  #(parameter cvw_t P) (
   // assign CSRAdrM = InstrM[31:20];
   assign UnalignedNextEPCM = TrapM ? PCM : CSRWriteValM;
   assign NextEPCM = P.ZCA_SUPPORTED ? {UnalignedNextEPCM[P.XLEN-1:1], 1'b0} : {UnalignedNextEPCM[P.XLEN-1:2], 2'b00}; // 3.1.15 alignment
-  assign NextCauseM = TrapM ? {InterruptM, CauseM}: {CSRWriteValM[P.XLEN-1], CSRWriteValM[4:0]};
+  assign NextCauseM = TrapM ? {InterruptM, CauseM} : {CSRWriteValM[P.XLEN-1], CSRWriteValM[4:0]};
   assign NextXtvalM = TrapM ? NextFaultXtvalM : CSRWriteValM;
   assign UngatedCSRMWriteM = CSRWriteM & (PrivilegeModeW == P.M_MODE);
   assign CSRMWriteM = DebugMode ? DebugRegWrite & DebugCSREnable : UngatedCSRMWriteM & InstrValidNotFlushedM;
   assign CSRSWriteM = DebugMode ? DebugRegWrite & DebugCSREnable : CSRWriteM & (|PrivilegeModeW) & InstrValidNotFlushedM;
-  assign CSRUWriteM = DebugMode ? DebugRegWrite & DebugCSREnable : CSRWriteM  & InstrValidNotFlushedM;
+  assign CSRUWriteM = DebugMode ? DebugRegWrite & DebugCSREnable : CSRWriteM & InstrValidNotFlushedM;
   assign CSRDWriteM = DebugMode ? DebugRegWrite & DebugCSREnable : CSRWriteM & InstrValidNotFlushedM;
   assign CSRTrigWriteM = DebugMode ? DebugRegWrite : CSRWriteM & InstrValidNotFlushedM;
-  assign MTrapM = TrapM & (NextPrivilegeModeM == P.M_MODE);
-  assign STrapM = TrapM & (NextPrivilegeModeM == P.S_MODE) & P.S_SUPPORTED;
+  // Record the trap only when it is taken, like mstatus and the privilege mode
+  assign MTrapM = TrapM & ~StallW & (NextPrivilegeModeM == P.M_MODE);
+  assign STrapM = TrapM & ~StallW & (NextPrivilegeModeM == P.S_MODE) & P.S_SUPPORTED;
 
   ///////////////////////////////////////////
   // CSRs
@@ -285,11 +272,10 @@ module csr import cvw::*;  #(parameter cvw_t P) (
     .NextEPCM, .NextCauseM, .NextXtvalM, .MSTATUS_REGW, .MSTATUSH_REGW,
     .CSRWriteValM, .CSRMReadValM, .MTVEC_REGW,
     .MEPC_REGW, .MCOUNTEREN_REGW, .MCOUNTINHIBIT_REGW,
-    .MEDELEG_REGW, .MIDELEG_REGW,.PMPCFG_ARRAY_REGW, .PMPADDR_ARRAY_REGW,
+    .MEDELEG_REGW, .MIDELEG_REGW, .PMPCFG_ARRAY_REGW, .PMPADDR_ARRAY_REGW,
     .MIP_REGW, .MIE_REGW, .WriteMSTATUSM, .WriteMSTATUSHM,
     .IllegalCSRMAccessM, .IllegalCSRMWriteReadonlyM,
     .MENVCFG_REGW);
-
 
   if (P.S_SUPPORTED) begin : csrs
     logic STCE;
@@ -330,11 +316,11 @@ module csr import cvw::*;  #(parameter cvw_t P) (
   end
 
   // counters are always instantiated but may read as zero if not supported
-  csrc #(P) counters(.clk, .reset, .StallE, .StallM, .FlushM,
+  csrc #(P) counters(.clk, .reset, .StallE, .StallM, .StallW, .FlushM,
     .InstrValidNotFlushedM, .LoadStallD, .StoreStallD, .CSRWriteM, .CSRMWriteM,
     .BPDirWrongM, .BTAWrongM, .RASPredPCWrongM, .IClassWrongM, .BPWrongM,
     .IClassM, .DCacheMiss, .DCacheAccess, .ICacheMiss, .ICacheAccess, .sfencevmaM,
-    .InterruptM, .ExceptionM, .InvalidateICacheM, .ICacheStallF, .DCacheStallM, .DivBusyE, .FDivBusyE,
+    .InterruptM, .TrapM, .InvalidateICacheM, .ICacheStallF, .DCacheStallM, .DivBusyE, .FDivBusyE,
     .CSRAdrM, .PrivilegeModeW(CSRPrivilegeMode), .CSRWriteValM,
     .MCOUNTINHIBIT_REGW, .MCOUNTEREN_REGW, .SCOUNTEREN_REGW,
     .MTIME_CLINT, .DebugStopCounters, .DebugEBreak, .CSRCReadValM, .IllegalCSRCAccessM);
@@ -379,24 +365,24 @@ module csr import cvw::*;  #(parameter cvw_t P) (
     assign TriggerHalt = 1'b0;
   end
 
-   // Broadcast appropriate environment configuration based on privilege mode
-  assign ENVCFG_STCE =  MENVCFG_REGW[63]; // supervisor timer counter enable
+  // Broadcast appropriate environment configuration based on privilege mode
+  assign ENVCFG_STCE  = MENVCFG_REGW[63]; // supervisor timer counter enable
   assign ENVCFG_PBMTE = MENVCFG_REGW[62]; // page-based memory types enable
   assign ENVCFG_ADUE  = MENVCFG_REGW[61]; // Hardware A/D Update enable
-  assign ENVCFG_CBE =   (PrivilegeModeW == P.M_MODE) ? 4'b1111 :
+  assign ENVCFG_CBE   = (PrivilegeModeW == P.M_MODE) ? 4'b1111 :
                         (PrivilegeModeW == P.S_MODE | !P.S_SUPPORTED) ? MENVCFG_REGW[7:4] :
-                                                                       (MENVCFG_REGW[7:4] & SENVCFG_REGW[7:4]);
+                                                                        (MENVCFG_REGW[7:4] & SENVCFG_REGW[7:4]);
   // FIOM presently doesn't do anything because Wally fences don't do anything
-  assign ENVCFG_FIOM =  (PrivilegeModeW == P.M_MODE) ? 1'b1 :
+  assign ENVCFG_FIOM  = (PrivilegeModeW == P.M_MODE) ? 1'b1 :
                         (PrivilegeModeW == P.S_MODE | !P.S_SUPPORTED) ? MENVCFG_REGW[0] :
-                                                                       (MENVCFG_REGW[0] & SENVCFG_REGW[0]);
+                                                                        (MENVCFG_REGW[0] & SENVCFG_REGW[0]);
 
   // merge CSR Reads
   assign CSRReadValM = CSRUReadValM | CSRSReadValM | CSRMReadValM | CSRCReadValM | CSRDReadValM | CSRTrigReadValM;
   flopenrc #(P.XLEN) CSRValWReg(clk, reset, FlushW, ~StallW, CSRReadValM, CSRReadValW);
 
   // merge illegal accesses: illegal if none of the CSR addresses is legal or privilege is insufficient
-
+  // CSRAdrM[9:8] is the lowest privilege mode allowed to access the CSR (00: U, 01: S, 11: M)
   // Debug Mode must be allowed access as though we were in M mode. Otherwise, Abstract Register Command reads
   // cause Illlegal Instruction exceptions.
   assign InsufficientCSRPrivilegeM = ~DebugMode & ((CSRAdrM[9:8] == 2'b11 & PrivilegeModeW != P.M_MODE) |

@@ -13,22 +13,9 @@
 // Copyright (C) 2021 Harvey Mudd College & Oklahoma State University
 //
 // SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
-//
-// Licensed under the Solderpad Hardware License v 2.1 (the “License”); you may not use this file
-// except in compliance with the License, or, at your option, the Apache License version 2.0. You
-// may obtain a copy of the License at
-//
-// https://solderpad.org/licenses/SHL-2.1/
-//
-// Unless required by applicable law or agreed to in writing, any work distributed under the
-// License is distributed on an “AS IS” BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
-// either express or implied. See the License for the specific language governing permissions
-// and limitations under the License.
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 `include "config.vh"
-`include "tests.vh"
-`include "BranchPredictorType.vh"
 
 `ifdef USE_IMPERAS_DV
     `include "idv/idv.svh"
@@ -86,7 +73,7 @@ module testbench;
   logic        ResetMem;
 
   // Variables that can be overwritten with $value$plusargs at start of simulation
-  string       TEST, ElfFile, sim_log_prefix;
+  string       TEST, ElfFile, ElfList, sim_log_prefix;
   integer      INSTR_LIMIT;
   string       UART_LOG_FILE;
   integer      UART_LOG;
@@ -125,8 +112,7 @@ module testbench;
   logic        HSELEXT;
 
 
-  string  ProgramAddrMapFile, ProgramLabelMapFile;
-  integer ProgramAddrLabelArray [string];
+  string  ProgramAddrMapFile, ProgramLabelMapFile; // label maps used by functionName for debug tracing
 
   int test, i, errors, totalerrors;
   int unsigned DebuggerErrors;
@@ -134,23 +120,33 @@ module testbench;
   string outputfile;
   integer outputFilePointer;
 
-  string tests[];
-  logic DCacheFlushDone, DCacheFlushStart;
-  logic riscofTest;
-  logic debugTest;
+  string  elfPaths[$];   // ELF files run back-to-back in this simulation
+  string  elfPathLine;
+  integer elfListFD;
+  int     NumTests;
+  logic EndTest;                 // pulses for one cycle when a test finishes
   logic Validate;
   logic SelectTest;
   logic TestComplete;
+  logic TohostWrite;             // the test is storing its result to tohost
+  logic TohostStore, TohostHiStore; // a store to tohost / to its upper word (tohost+4)
+  logic HtifPutchar;             // the store to tohost is an HTIF console putchar
+  logic [31:0] TohostHi;         // upper word of tohost, stored separately on RV32
+  logic [63:0] TohostWord;       // the 64-bit tohost value being stored
+  logic [31:0] TohostValue;      // value stored to tohost: 1 = pass, (code << 1) | 1 = fail, 0 = never written
+  localparam SIG_WORDS = 5;      // words captured from begin_signature (embench's timing and result)
+  logic [P.XLEN-1:0] Signature[SIG_WORDS-1:0];
   logic PrevPCZero;
-  logic RVVIStall;
+  logic ExternalStall;
 
   integer elfFD;
   byte header[0:4];
   byte readBytes;
 
-  // Debugger tests
-  string debugger_tests[];
-  string debugfile;
+  // Debug tests: an ELF may come with a JTAG testvector file (.tv) that the debugger replays.
+  // +DEBUGFILE=<tv> names it for a single-ELF run; +TVDIR=<dir> holds <test>.tv for each <test>.elf.
+  string debugfile, tvdir;
+  logic  DebugTestActive;        // the test being run has a .tv: the debugger drives JTAG and the signature is checked
 
   initial begin
     // look for arguments passed to simulation, or use defaults
@@ -166,12 +162,11 @@ module testbench;
     end
 
 
-    // For single elf testing with Debug testvector files
-    if (!$value$plusargs("DEBUGFILE=%s", debugfile)) begin
+    // JTAG testvectors for debug tests
+    if (!$value$plusargs("DEBUGFILE=%s", debugfile))
       debugfile = "none";
-    end else begin
-      $display("Debug file: %s", debugfile);
-    end
+    if (!$value$plusargs("TVDIR=%s", tvdir))
+      tvdir = "none";
 
     if (!$value$plusargs("UART_LOG=%d", UART_LOG))
       UART_LOG = (TEST == "buildroot"); // Default to true for buildroot test, false otherwise
@@ -179,148 +174,51 @@ module testbench;
       UART_LOG_FILE = {"logs/", TEST, "_uart.out"};
     //$display("TEST = %s ElfFile = %s", TEST, ElfFile);
 
-    if (ElfFile != "none") begin // If Elf File passed in, check its bit width
-      elfFD = $fopen(ElfFile, "rb");
-      readBytes = $fread(header, elfFD);
-      $fclose(elfFD);
+    if (!$value$plusargs("ElfList=%s", ElfList))
+      ElfList = "none";
 
-      // If DUT and elf bit width misaligned, exit and return error message
-      if (header[4] == 1 & integer'(P.XLEN) == 64) begin
-        $display("Error: You can not run a 32 bit elf on a 64 bit DUT");
-        $finish;
-      end else if (header[4] == 2 & integer'(P.XLEN) == 32) begin
-        $display("Error: You can not run a 64 bit elf on a 32 bit DUT");
+    // Build the list of ELF files to run back-to-back in this simulation.  wsim writes the path of
+    // each ELF on its own line of the ElfList file; a single ELF may also be named with +ElfFile.
+    // buildroot and fpga instead load prebuilt memory images, so they have no ELF list.
+    if (TEST == "buildroot" | TEST == "fpga") begin
+      NumTests = 1;
+    end else begin
+      if (ElfList != "none") begin
+        elfListFD = $fopen(ElfList, "r");
+        if (elfListFD == 0) begin
+          $display("Error: Could not open ELF list file %s", ElfList);
+          $finish;
+        end
+        while ($fscanf(elfListFD, "%s", elfPathLine) == 1)
+          elfPaths.push_back(elfPathLine);
+        $fclose(elfListFD);
+      end else if (ElfFile != "none")
+        elfPaths.push_back(ElfFile);
+      NumTests = elfPaths.size();
+      if (NumTests == 0) begin
+        $display("Error: No ELF files to run.  Pass +ElfList=<listfile> or +ElfFile=<elf>.");
         $finish;
       end
-    end
+      ElfFile = elfPaths[0];  // lockstep reference models load the ELF at time 0; only one is allowed
+      $display("Running %0d test%s", NumTests, NumTests == 1 ? "" : "s");
 
-    // pick tests based on modes supported
-    //tests = '{};
-    if (P.XLEN == 64) begin // RV64
-      case (TEST)
-        "arch64i":                                tests = arch64i;
-        "arch64priv":                             tests = arch64priv;
-        "arch64c":      if (P.ZCA_SUPPORTED)
-                          if (P.ZICSR_SUPPORTED)
-                            if (P.ZCD_SUPPORTED)  tests = {arch64c, arch64cpriv, arch64zcd};
-                            else                  tests = {arch64c, arch64cpriv};
-                          else                    tests = {arch64c};
-        "arch64m":      if (P.M_SUPPORTED)        tests = arch64m;
-        "arch64a_amo":      if (P.ZAAMO_SUPPORTED)        tests = arch64a_amo;
-        "arch64f":      if (P.F_SUPPORTED)        tests = arch64f;
-        "arch64d":      if (P.D_SUPPORTED)        tests = arch64d;
-        "arch64f_fma":  if (P.F_SUPPORTED)        tests = arch64f_fma;
-        "arch64d_fma":  if (P.D_SUPPORTED)        tests = arch64d_fma;
-        "arch64f_divsqrt":  if (P.F_SUPPORTED)        tests = arch64f_divsqrt;
-        "arch64d_divsqrt":  if (P.D_SUPPORTED)        tests = arch64d_divsqrt;
-        "arch64zifencei":  if (P.ZIFENCEI_SUPPORTED) tests = arch64zifencei;
-        "arch64zicond":  if (P.ZICOND_SUPPORTED)  tests = arch64zicond;
-        "wally64q":     if (P.Q_SUPPORTED)        tests = wally64q;
-        "wally64a_lrsc":     if (P.ZALRSC_SUPPORTED)        tests = wally64a_lrsc;
-        "custom":                                 tests = custom;
-        "wally64priv":                            tests = wally64priv;
-        "wally64periph":                          tests = wally64periph;
-        "coremark":                               tests = coremark;
-        "fpga":                                   tests = fpga;
-        "ahb64" :                                 tests = ahb64;
-        "coverage64gc" :                          tests = coverage64gc;
-        "arch64zba":     if (P.ZBA_SUPPORTED)     tests = arch64zba;
-        "arch64zbb":     if (P.ZBB_SUPPORTED)     tests = arch64zbb;
-        "arch64zbc":     if (P.ZBC_SUPPORTED)     tests = arch64zbc;
-        "arch64zbs":     if (P.ZBS_SUPPORTED)     tests = arch64zbs;
-        "arch64zicboz":  if (P.ZICBOZ_SUPPORTED)  tests = arch64zicboz;
-        "arch64zcb":     if (P.ZCB_SUPPORTED)     tests = arch64zcb;
-        "arch64zfh":     if (P.ZFH_SUPPORTED)
-                           if (P.D_SUPPORTED)     tests = {arch64zfh, arch64zfh_d};
-                           else                   tests = arch64zfh;
-        "arch64zfh_fma": if (P.ZFH_SUPPORTED)     tests = arch64zfh_fma;
-        "arch64zfh_divsqrt":     if (P.ZFH_SUPPORTED)     tests = arch64zfh_divsqrt;
-        "arch64zfaf":    if (P.ZFA_SUPPORTED)     tests = arch64zfaf;
-        "arch64zfad":    if (P.ZFA_SUPPORTED & P.D_SUPPORTED)  tests = arch64zfad;
-        "buildroot":                              tests = buildroot;
-        "arch64zbkb":    if (P.ZBKB_SUPPORTED)    tests = arch64zbkb;
-        "arch64zbkc":    if (P.ZBKC_SUPPORTED)    tests = arch64zbkc;
-        "arch64zbkx":    if (P.ZBKX_SUPPORTED)    tests = arch64zbkx;
-        "arch64zknd":    if (P.ZKND_SUPPORTED)    tests = arch64zknd;
-        "arch64zkne":    if (P.ZKNE_SUPPORTED)    tests = arch64zkne;
-        "arch64zknh":    if (P.ZKNH_SUPPORTED)    tests = arch64zknh;
-        "arch64pmp":     if (P.PMP_ENTRIES > 0)   tests = arch64pmp;
-        "wally64debug": begin
-          if (P.DEBUG_SUPPORTED) begin
-            tests = wally64debug;
-            debugger_tests = wally64debug_jtag;
-          end
+      // Check that every ELF matches the DUT's XLEN before running anything
+      foreach (elfPaths[elfIdx]) begin
+        elfFD = $fopen(elfPaths[elfIdx], "rb");
+        if (elfFD == 0) begin
+          $display("Error: Could not open ELF file %s", elfPaths[elfIdx]);
+          $finish;
         end
-        "arch64vm_sv39": if (P.SV39_SUPPORTED)    tests = arch64vm_sv39;
-        "arch64vm_sv48": if (P.SV48_SUPPORTED)    tests = arch64vm_sv48;
-        "arch64vm_sv48_a": if (P.SV48_SUPPORTED)    tests = arch64vm_sv48_a;
-        "arch64vm_sv48_b": if (P.SV48_SUPPORTED)    tests = arch64vm_sv48_b;
-        "arch64vm_sv39_isolate":     if (P.SV39_SUPPORTED) tests = arch64vm_sv39_isolate;
-        "arch64vm_sv48_mxr_isolate": if (P.SV48_SUPPORTED) tests = arch64vm_sv48_mxr_isolate;
-        "arch64vm_sv57": if (P.SV57_SUPPORTED)    tests = arch64vm_sv57;
-      endcase
-    end else begin // RV32
-      case (TEST)
-        "arch32e":                                tests = arch32e;
-        "arch32i":                                tests = arch32i;
-        "arch32priv":                             tests = arch32priv;
-        "arch32c":      if (P.C_SUPPORTED)
-                          if (P.ZICSR_SUPPORTED)
-                            if (P.ZCF_SUPPORTED)
-                              if (P.ZCD_SUPPORTED)  tests = {arch32c, arch32cpriv, arch32zcf, arch32zcd};
-                              else                tests = {arch32c, arch32cpriv, arch32zcf};
-                            else                  tests = {arch32c, arch32cpriv};
-                          else                    tests = {arch32c};
-        "arch32m":      if (P.M_SUPPORTED)        tests = arch32m;
-        "arch32a_amo":      if (P.ZAAMO_SUPPORTED)  tests = arch32a_amo;
-        "arch32f":      if (P.F_SUPPORTED)        tests = arch32f;
-        "arch32d":      if (P.D_SUPPORTED)        tests = arch32d;
-        "arch32f_fma":  if (P.F_SUPPORTED)        tests = arch32f_fma;
-        "arch32d_fma":  if (P.D_SUPPORTED)        tests = arch32d_fma;
-        "arch32f_divsqrt":  if (P.F_SUPPORTED)        tests = arch32f_divsqrt;
-        "arch32d_divsqrt":  if (P.D_SUPPORTED)        tests = arch32d_divsqrt;
-        "arch32zifencei":     if (P.ZIFENCEI_SUPPORTED) tests = arch32zifencei;
-        "arch32zicond":  if (P.ZICOND_SUPPORTED)  tests = arch32zicond;
-        "wally32a_lrsc":     if (P.ZALRSC_SUPPORTED)        tests = wally32a_lrsc;
-        "wally32priv":                            tests = wally32priv;
-        "wally32periph":                          tests = wally32periph;
-        "wally32periph_imc":                      tests = wally32periph_imc;
-        "ahb32" :                                 tests = ahb32;
-        "embench":                                tests = embench;
-        "coremark":                               tests = coremark;
-        "arch32zba":     if (P.ZBA_SUPPORTED)     tests = arch32zba;
-        "arch32zbb":     if (P.ZBB_SUPPORTED)     tests = arch32zbb;
-        "arch32zbc":     if (P.ZBC_SUPPORTED)     tests = arch32zbc;
-        "arch32zbs":     if (P.ZBS_SUPPORTED)     tests = arch32zbs;
-        "arch32zicboz":  if (P.ZICBOZ_SUPPORTED)  tests = arch32zicboz;
-        "arch32zcb":     if (P.ZCB_SUPPORTED)     tests = arch32zcb;
-        "arch32zfh":     if (P.ZFH_SUPPORTED)
-                           if (P.D_SUPPORTED)     tests = {arch32zfh, arch32zfh_d};
-                           else                   tests = arch32zfh;
-        "arch32zfh_fma": if (P.ZFH_SUPPORTED)     tests = arch32zfh_fma;
-        "arch32zfh_divsqrt":     if (P.ZFH_SUPPORTED)     tests = arch32zfh_divsqrt;
-        "arch32zfaf":    if (P.ZFA_SUPPORTED)     tests = arch32zfaf;
-        "arch32zfad":    if (P.ZFA_SUPPORTED & P.D_SUPPORTED)  tests = arch32zfad;
-        "arch32zbkb":    if (P.ZBKB_SUPPORTED)    tests = arch32zbkb;
-        "arch32zbkc":    if (P.ZBKC_SUPPORTED)    tests = arch32zbkc;
-        "arch32zbkx":    if (P.ZBKX_SUPPORTED)    tests = arch32zbkx;
-        "arch32zknd":    if (P.ZKND_SUPPORTED)    tests = arch32zknd;
-        "arch32zkne":    if (P.ZKNE_SUPPORTED)    tests = arch32zkne;
-        "arch32zknh":    if (P.ZKNH_SUPPORTED)    tests = arch32zknh;
-        "arch32pmp":     if (P.PMP_ENTRIES > 0)   tests = arch32pmp;
-
-        "arch32vm_sv32": if (P.VIRTMEM_SUPPORTED) tests = arch32vm_sv32;
-        "wally32debug": begin
-          if (P.DEBUG_SUPPORTED) begin // JACOB: Need to revisit these conditions with the new Testbench
-            tests = wally32debug;
-            debugger_tests = wally32debug_jtag;
-          end
+        readBytes = $fread(header, elfFD);
+        $fclose(elfFD);
+        if (header[4] == 1 & integer'(P.XLEN) == 64) begin
+          $display("Error: You can not run a 32 bit elf (%s) on a 64 bit DUT", elfPaths[elfIdx]);
+          $finish;
+        end else if (header[4] == 2 & integer'(P.XLEN) == 32) begin
+          $display("Error: You can not run a 64 bit elf (%s) on a 32 bit DUT", elfPaths[elfIdx]);
+          $finish;
         end
-      endcase
-    end
-    if (tests.size() == 0 & ElfFile == "none") begin
-      $display("TEST %s not supported in this configuration", TEST);
-      $finish;
+      end
     end
     if (MAKE_VCD) begin
       $dumpfile("testbench.vcd");
@@ -341,9 +239,7 @@ module testbench;
                            STATE_LOAD_MEMORIES,
                            STATE_RESET_TEST,
                            STATE_RUN_TEST,
-                           STATE_COPY_RAM,
-                           STATE_CHECK_TEST,
-                           STATE_CHECK_TEST_WAIT,
+                           STATE_END_TEST,
                            STATE_VALIDATE,
                            STATE_INCR_TEST} statetype;
   statetype CurrState, NextState;
@@ -352,10 +248,9 @@ module testbench;
   logic        LoadMem;
   logic        ResetCntEn;
   logic        ResetCntRst;
-  logic        CopyRAM;
 
-  string  signame, elffilename, memfilename, bootmemfilename, uartoutfilename, pathname;
-  integer begin_signature_addr, end_signature_addr, signature_size, selfcheck_record_addr;
+  string  elffilename, memfilename, bootmemfilename, uartoutfilename;
+  logic [P.XLEN-1:0] tohost_addr, begin_signature_addr; // for the test being run; 0 if it lacks the symbol
   integer uartoutfile;
 
   string  debugger_filename;
@@ -375,12 +270,6 @@ module testbench;
 
   // fsm next state logic
   always_comb begin
-    // riscof tests have a different signature, tests[0] == "0" refers to RiscvArchTests
-    // and tests[0] == "1" refers to WallyRiscvArchTests
-    riscofTest = tests[0] == "0" | tests[0] == "1";
-    debugTest = (tests[0] == "8") | (tests[0] == "10");
-    pathname = tvpaths[tests[0].atoi()];
-
     case(CurrState)
       STATE_TESTBENCH_RESET:                      NextState = STATE_INIT_TEST;
       STATE_INIT_TEST:                            NextState = STATE_RESET_MEMORIES;
@@ -389,13 +278,9 @@ module testbench;
       STATE_LOAD_MEMORIES:                        NextState = STATE_RESET_TEST;
       STATE_RESET_TEST:      if(ResetCount < ResetThreshold) NextState = STATE_RESET_TEST;
                              else                 NextState = STATE_RUN_TEST;
-      STATE_RUN_TEST:        if(TestComplete)     NextState = STATE_COPY_RAM;
+      STATE_RUN_TEST:        if(TestComplete)     NextState = STATE_END_TEST;
                              else                 NextState = STATE_RUN_TEST;
-      STATE_COPY_RAM:                             NextState = STATE_CHECK_TEST;
-      STATE_CHECK_TEST:      if (DCacheFlushDone) NextState = STATE_VALIDATE;
-                             else                 NextState = STATE_CHECK_TEST_WAIT;
-      STATE_CHECK_TEST_WAIT: if(DCacheFlushDone)  NextState = STATE_VALIDATE;
-                             else                 NextState = STATE_CHECK_TEST_WAIT;
+      STATE_END_TEST:                             NextState = STATE_VALIDATE;
       STATE_VALIDATE:                             NextState = STATE_INIT_TEST;
       STATE_INCR_TEST:                            NextState = STATE_INIT_TEST;
       default:                                    NextState = STATE_TESTBENCH_RESET;
@@ -413,8 +298,7 @@ module testbench;
   assign ResetCntEn = CurrState == STATE_RESET_TEST;
   assign Validate = CurrState == STATE_VALIDATE;
   assign SelectTest = CurrState == STATE_INIT_TEST;
-  assign CopyRAM = TestComplete & CurrState == STATE_RUN_TEST;
-  assign DCacheFlushStart = CurrState == STATE_COPY_RAM;
+  assign EndTest = CurrState == STATE_END_TEST;
 
   // fsm reset counter
   counter #(3) RstCounter(clk, ResetCntRst, ResetCntEn, ResetCount);
@@ -422,17 +306,7 @@ module testbench;
   ////////////////////////////////////////////////////////////////////////////////
   // Find the test vector files and populate the PC to function label converter
   ////////////////////////////////////////////////////////////////////////////////
-  logic [P.XLEN-1:0] testadr;
 
-  //VCS ignores the dynamic types while processing the implicit sensitivity lists of always @*, always_comb, and always_latch
-  //procedural blocks. VCS supports the dynamic types in the implicit sensitivity list of always @* block as specified in the Section 9.2 of the IEEE Standard SystemVerilog Specification 1800-2012.
-  //To support memory load and dump task verbosity: flag : -diag sys_task_mem
-  always @(*) begin
-    begin_signature_addr = ProgramAddrLabelArray["begin_signature"];
-    end_signature_addr = ProgramAddrLabelArray["sig_end_canary"];
-    signature_size = end_signature_addr - begin_signature_addr;
-    selfcheck_record_addr = ProgramAddrLabelArray["selfcheck_record"]; // nonzero for self-checking tests
-  end
   logic EcallFaultM;
   if (P.ZICSR_SUPPORTED)
     assign EcallFaultM = dut.core.priv.priv.EcallFaultM;
@@ -443,19 +317,18 @@ module testbench;
     ////////////////////////////////////////////////////////////////////////////////
     // Verify the test ran correctly by checking the memory against a known signature.
     ////////////////////////////////////////////////////////////////////////////////
-    if(TestBenchReset) test = 1;
+    if(TestBenchReset) test = 0;
     if (P.ZICSR_SUPPORTED & TEST == "coremark")
       if (EcallFaultM) begin
         $display("Benchmark: coremark is done.");
+`ifdef QUESTA
         $stop;
+`else
+        $finish;  // $stop would abort a Verilator run with a nonzero exit code
+`endif
       end
     if(SelectTest) begin
-      if (riscofTest) begin
-        memfilename = {pathname, tests[test], "/ref/ref.elf.memfile"};
-        elffilename = {pathname, tests[test], "ref/ref.elf"};
-        ProgramAddrMapFile = {pathname, tests[test], "/ref/ref.elf.objdump.addr"};
-        ProgramLabelMapFile = {pathname, tests[test], "/ref/ref.elf.objdump.lab"};
-      end else if(TEST == "buildroot") begin
+      if(TEST == "buildroot") begin
         memfilename = {RISCV_DIR, "/linux-testvectors/ram.bin"};
         elffilename = "buildroot";
         bootmemfilename = {RISCV_DIR, "/linux-testvectors/bootmem.bin"};
@@ -466,30 +339,24 @@ module testbench;
         memfilename = {WALLY_DIR, "/fpga/src/data.mem"};
         ProgramAddrMapFile = {WALLY_DIR, "/fpga/zsbl/bin/boot.objdump.addr"};
         ProgramLabelMapFile = {WALLY_DIR, "/fpga/zsbl/bin/boot.objdump.lab"};
-      end else if(ElfFile != "none") begin
-        elffilename = ElfFile;
-        memfilename = {ElfFile, ".memfile"};
-        ProgramAddrMapFile = {ElfFile, ".objdump.addr"};
-        ProgramLabelMapFile = {ElfFile, ".objdump.lab"};
-        if (debugfile != "none") begin
-          debugger_filename = {"../../", debugfile};
-        end
-      end else if (debugTest) begin
-        elffilename = {pathname, tests[test], ".elf"};
-        memfilename = {pathname, tests[test], ".elf.memfile"};
-        ProgramAddrMapFile = {pathname, tests[test], ".elf.objdump.addr"};
-        ProgramLabelMapFile = {pathname, tests[test], ".elf.objdump.lab"};
-        debugger_filename = {tvpaths[debugger_tests[0].atoi()], debugger_tests[test], ".tv"};
       end else begin
-        elffilename = {pathname, tests[test], ".elf"};
-        memfilename = {pathname, tests[test], ".elf.memfile"};
-        ProgramAddrMapFile = {pathname, tests[test], ".elf.objdump.addr"};
-        ProgramLabelMapFile = {pathname, tests[test], ".elf.objdump.lab"};
+        elffilename = elfPaths[test];
+        memfilename = {elffilename, ".memfile"};
+        ProgramAddrMapFile = {elffilename, ".objdump.addr"};
+        ProgramLabelMapFile = {elffilename, ".objdump.lab"};
+        // build the memory image and the label maps from the ELF if they are missing or out of date
+        if ($system({"make -s -f ", WALLY_DIR, "/testbench/Makefile WALLY=", WALLY_DIR, " ", memfilename, " ", ProgramAddrMapFile}) != 0)
+          $display("Error: Could not build %s and the label maps of %s", memfilename, elffilename);
       end
-      // declare memory labels that interest us, the updateProgramAddrLabelArray task will find
-      // the addr of each label and fill the array. To expand, add more elements to this array
-      // and initialize them to zero (also initialize them to zero at the start of the next test)
-      updateProgramAddrLabelArray(ProgramAddrMapFile, ProgramLabelMapFile, memfilename, WALLY_DIR, ProgramAddrLabelArray);
+      if (TEST == "buildroot" | TEST == "fpga") begin
+        tohost_addr = 0;
+        begin_signature_addr = 0;
+      end else
+        findSymbols(ProgramAddrMapFile, ProgramLabelMapFile, tohost_addr, begin_signature_addr);
+      // The debugger reads its .tv when reset falls at the start of the test
+      debugger_filename = (TEST == "buildroot" | TEST == "fpga") ? "none" : debugTvFor(elffilename);
+      DebugTestActive = debugger_filename != "none";
+      if (DebugTestActive) $display("Debug testvectors: %s", debugger_filename);
       // Open UART log file if enabled (buildroot defaults to on, override with +UART_LOG=1)
       if (UART_LOG) begin
         uartoutfilename = UART_LOG_FILE;
@@ -502,59 +369,46 @@ module testbench;
       if (uartoutfile)
         $fclose(uartoutfile);
       if (TEST == "embench") begin
-        // Writes contents of begin_signature to .sim.output file
-        // this contains instret and cycles for start and end of test run, used by embench
-        // python speed script to calculate embench speed score.
-        // also, begin_signature contains the results of the self checking mechanism,
-        // which will be read by the python script for error checking
-        $display("Embench Benchmark: %s is done.", tests[test]);
-        if (riscofTest) outputfile = {pathname, tests[test], "/ref/ref.sim.output"};
-        else outputfile = {pathname, tests[test], ".sim.output"};
+        // Writes the words the benchmark stored to begin_signature to the .sim.output file:
+        // the cycles and instret at its start and stop triggers, which embench's python speed
+        // script uses to calculate the speed score, and the result of its own check.
+        $display("Embench Benchmark: %s is done.", elffilename);
+        outputfile = {stripElfSuffix(elffilename), ".sim.output"};
         outputFilePointer = $fopen(outputfile, "w");
-        i = 0;
-        testadr = ($unsigned(begin_signature_addr))/(P.XLEN/8);
-        while ($unsigned(i) < $unsigned(5'd5)) begin
-          $fdisplayh(outputFilePointer, DCacheFlushFSM.ShadowRAM[testadr+i]);
-          i = i + 1;
-        end
+        for (i = 0; i < SIG_WORDS; i++)
+          $fdisplayh(outputFilePointer, Signature[i]);
         $fclose(outputFilePointer);
         $display("Embench Benchmark: created output file: %s", outputfile);
-      end else if (TEST == "coverage64gc") begin
-        $display("%s ran. Coverage tests don't get checked", tests[test]);
-      end else if (ElfFile != "none") begin
+      end else if (TEST == "buildroot" | TEST == "fpga" | TEST == "coremark") begin
+        $display("%s is done.", TEST);
+      end else begin
+        // Every test checks itself and reports the result by storing to tohost: 1 = pass,
+        // (exit code << 1) | 1 = fail.  A test that halts without storing to tohost is a failure.
         `ifdef USE_TREK_DV
           $display("Breker test is done.");
-        `elsif FCOV
-          $display("Functional coverage test complete.");
         `else
-          if (selfcheck_record_addr != 0) CheckSelfCheck(ElfFile, selfcheck_record_addr, errors);
-          else if (P.DEBUG_SUPPORTED && debugfile != "none") begin
-            // Debug test: check the Spike signature and the DMI responses
-            CheckSignature("", ElfFile.substr(0, ElfFile.len()-5), 0, begin_signature_addr, errors);
-            if (errors == 0 && DebuggerErrors == 0) $display("SUCCESS! All tests ran without failures.");
-            else $display("FAIL: %0d signature errors, %0d DMI mismatches", errors, DebuggerErrors);
+          if (DebugTestActive) begin
+            // A debug test also passes only if its signature matches Spike's and every DMI response matched the .tv
+            CheckDebugSignature(elffilename, begin_signature_addr, errors);
+            if (errors != 0 | DebuggerErrors != 0) begin
+              $display("  Error on test %s: %0d signature errors, %0d DMI mismatches", elffilename, errors, DebuggerErrors);
+              $display("%s failed. :(", elffilename);
+              totalerrors = totalerrors + 1;
+            end else if (TohostValue == 0) begin
+              $display("  Error on test %s: halted without reporting a result to tohost", elffilename);
+              totalerrors = totalerrors + 1;
+            end else $display("%s succeeded.  Brilliant!!!", elffilename);
+          end else if (TohostValue == 1) $display("%s succeeded.  Brilliant!!!", elffilename);
+          else begin
+            if (TohostValue == 0) $display("  Error on test %s: halted without reporting a result to tohost", elffilename);
+            else $display("  Error on test %s: tohost = %0d (test exit code %0d)", elffilename, TohostValue, TohostValue >> 1);
+            $display("%s failed. :(", elffilename);
+            totalerrors = totalerrors + 1;
           end
-          else $display("Single Elf file tests are not signatured verified.");
         `endif
-`ifdef QUESTA
-        $stop;  // if this is changed to $finish for Questa, wally-batch.do does not go to the next step to run coverage, and wally.do terminates without allowing GUI debug
-`else
-        $finish;
-`endif
-      end else begin
-        // self-checking tests record their own result; for other tests, read .signature.output file and compare to check for errors
-        // clear signature to prevent contamination from previous tests
-        if (!begin_signature_addr)
-          $display("begin_signature addr not found in %s", ProgramLabelMapFile);
-        else if (TEST != "embench") begin
-          if (selfcheck_record_addr != 0) CheckSelfCheck(tests[test], selfcheck_record_addr, errors);
-          else CheckSignature(pathname, tests[test], riscofTest, begin_signature_addr, errors);
-          if(errors > 0) totalerrors = totalerrors + 1;
-          if (P.DEBUG_SUPPORTED && debugTest && DebuggerErrors != 0) totalerrors = totalerrors + 1;
-        end
       end
       test = test + 1;
-      if (test == tests.size()) begin
+      if (test == NumTests) begin
         if (totalerrors == 0) $display("SUCCESS! All tests ran without failures.");
         else $display("FAIL: %d test programs had errors", totalerrors);
 `ifdef QUESTA
@@ -571,11 +425,6 @@ module testbench;
   // load memories with program image
   ////////////////////////////////////////////////////////////////////////////////
 
-  integer ShadowIndex;
-  integer LogXLEN;
-  integer StartIndex;
-  integer EndIndex;
-  integer BaseIndex;
   integer memFile, uncoreMemFile;
   integer readResult;
   if (P.SDC_SUPPORTED) begin
@@ -591,9 +440,31 @@ module testbench;
       end
     end
   end else if (P.IROM_SUPPORTED) begin
-    always @(posedge clk) begin
-      if (LoadMem) begin
-        $readmemh(memfilename, dut.core.ifu.irom.irom.rom.ROM);
+    // The memfile holds XLEN-bit words; the IROM is 32 bits wide (irom.sv), so split each into 32-bit words
+    localparam IMAGEWORDS = (P.IROM_RANGE+1) >> $clog2(P.XLEN/8);
+    localparam ROMWORDS = (P.IROM_RANGE+1) >> 2;
+    bit [P.XLEN-1:0] IROMImage [IMAGEWORDS-1:0];
+    function automatic bit [31:0] IROMWord(int i);
+      return IROMImage[i/(P.XLEN/32)][32*(i%(P.XLEN/32)) +: 32];
+    endfunction
+    if (P.ZCA_SUPPORTED) begin : iromimage
+      // With compressed instructions, the IROM is two banks interleaved by word: bank 0 holds the even words and bank 1 the odd words
+      always @(posedge clk) begin
+        if (LoadMem) begin
+          $readmemh(memfilename, IROMImage);
+          for (int i = 0; i < ROMWORDS/2; i++) begin
+            dut.core.ifu.irom.irom.banks.bank0.ROM[i] = IROMWord(2*i);
+            dut.core.ifu.irom.irom.banks.bank1.ROM[i] = IROMWord(2*i+1);
+          end
+        end
+      end
+    end else begin : iromimage
+      always @(posedge clk) begin
+        if (LoadMem) begin
+          $readmemh(memfilename, IROMImage);
+          for (int i = 0; i < ROMWORDS; i++)
+            dut.core.ifu.irom.irom.bank.rom.ROM[i] = IROMWord(i);
+        end
       end
     end
   end else if (P.BUS_SUPPORTED) begin : bus_supported
@@ -652,44 +523,12 @@ module testbench;
         end
         if (TEST == "embench") $display("Read memfile %s", memfilename);
       end
-      if (CopyRAM) begin
-        LogXLEN = (1 + P.XLEN/32); // 2 for rv32 and 3 for rv64
-        StartIndex = begin_signature_addr >> LogXLEN;
-        EndIndex = (end_signature_addr >> LogXLEN) + 8;
-        BaseIndex = P.UNCORE_RAM_BASE >> LogXLEN;
-        for(ShadowIndex = StartIndex; ShadowIndex <= EndIndex; ShadowIndex++) begin
-          testbench.DCacheFlushFSM.ShadowRAM[ShadowIndex] = dut.uncoregen.uncore.ram.ram.memory.ram.RAM[ShadowIndex - BaseIndex];
-        end
-        if (selfcheck_record_addr != 0) begin // also copy the result record of a self-checking test
-          StartIndex = selfcheck_record_addr >> LogXLEN;
-          EndIndex = StartIndex + 7;
-          for(ShadowIndex = StartIndex; ShadowIndex <= EndIndex; ShadowIndex++) begin
-            testbench.DCacheFlushFSM.ShadowRAM[ShadowIndex] = dut.uncoregen.uncore.ram.ram.memory.ram.RAM[ShadowIndex - BaseIndex];
-          end
-        end
-      end
     end
   end
   if (P.DTIM_SUPPORTED) begin
     always @(posedge clk) begin
       if (LoadMem) begin
         $readmemh(memfilename, dut.core.lsu.dtim.dtim.ram.ram.RAM);
-      end
-      if (CopyRAM) begin
-        LogXLEN = (1 + P.XLEN/32); // 2 for rv32 and 3 for rv64
-        StartIndex = begin_signature_addr >> LogXLEN;
-        EndIndex = (end_signature_addr >> LogXLEN) + 8;
-        BaseIndex = P.UNCORE_RAM_BASE >> LogXLEN;
-        for(ShadowIndex = StartIndex; ShadowIndex <= EndIndex; ShadowIndex++) begin
-          testbench.DCacheFlushFSM.ShadowRAM[ShadowIndex] = dut.core.lsu.dtim.dtim.ram.ram.RAM[ShadowIndex - BaseIndex];
-        end
-        if (selfcheck_record_addr != 0) begin // also copy the result record of a self-checking test
-          StartIndex = selfcheck_record_addr >> LogXLEN;
-          EndIndex = StartIndex + 7;
-          for(ShadowIndex = StartIndex; ShadowIndex <= EndIndex; ShadowIndex++) begin
-            testbench.DCacheFlushFSM.ShadowRAM[ShadowIndex] = dut.core.lsu.dtim.dtim.ram.ram.RAM[ShadowIndex - BaseIndex];
-          end
-        end
       end
     end
   end
@@ -698,7 +537,7 @@ module testbench;
   if (P.UNCORE_RAM_SUPPORTED)
     always @(posedge clk)
       if (ResetMem)  // program memory is sometimes reset (e.g. for CoreMark, which needs zeroed memory)
-        for (adrindex=0; adrindex<(P.UNCORE_RAM_RANGE>>1+(P.XLEN/32)); adrindex = adrindex+1)
+        for (adrindex=0; adrindex<((P.UNCORE_RAM_RANGE+1)>>(1+P.XLEN/32)); adrindex = adrindex+1)
           dut.uncoregen.uncore.ram.ram.memory.ram.RAM[adrindex] = '0;
 
   ////////////////////////////////////////////////////////////////////////////////
@@ -745,12 +584,13 @@ module testbench;
     assign tck = 1;
     assign tdi = 0;
     assign tms = 0;
+    assign DebuggerErrors = 0;
   end
 
-  wallypipelinedsoc  #(P) dut(.clk, .reset_ext, .reset, .ExternalStall(RVVIStall),
+  wallypipelinedsoc  #(P) dut(.clk, .reset_ext, .reset, .ExternalStall,
     .HRDATAEXT, .HREADYEXT, .HRESPEXT, .HSELEXT,
     .HCLK, .HRESETn, .HADDR, .HWDATA, .HWSTRB, .HWRITE, .HSIZE, .HBURST, .HPROT,
-    .HTRANS, .HMASTLOCK, .HREADY, .TIMECLK(1'b0), .GPIOIN, .GPIOOUT, .GPIOEN,
+    .HTRANS, .HMASTLOCK, .HREADY, .GPIOIN, .GPIOOUT, .GPIOEN,
     .UARTSin, .UARTSout, .SPIIn, .SPIOut, .SPICS, .SPICLK, .SDCIn, .SDCCmd, .SDCCS, .SDCCLK, .PWMGPIO,
     .tck, .tms, .tdi, .trstn, .tdo);
 
@@ -768,11 +608,9 @@ module testbench;
     logic                                             mii_tx_en, mii_tx_er;
 
     rvvitbwrapper #(P, MAX_CSRS, RVVI_INIT_TIME_OUT, RVVI_PACKET_DELAY)
-    rvvitbwrapper(.clk, .reset, .RVVIStall, .mii_tx_clk(clk), .mii_txd, .mii_tx_en, .mii_tx_er,
+    rvvitbwrapper(.clk, .reset, .RVVIStall(ExternalStall), .mii_tx_clk(clk), .mii_txd, .mii_tx_en, .mii_tx_er,
                   .mii_rx_clk(clk), .mii_rxd('0), .mii_rx_dv('0), .mii_rx_er('0));
-  end else begin
-    assign RVVIStall = '0;
-  end
+  end // otherwise ExternalStall comes from stallinjector below
 
 
   /*
@@ -793,6 +631,20 @@ module testbench;
   mux2    #(32)     FlushInstrMMux(dut.core.ifu.InstrE, dut.core.ifu.nop, dut.core.ifu.FlushM, NextInstrE);
   flopenr #(32)     InstrMReg(clk, reset, ~dut.core.ifu.StallM, NextInstrE, InstrM);
 
+  // Optional ExternalStall injector for directed tests of stall/flush interactions.  Inactive unless the
+  // program retires the custom-use HINT slti x0, x0, imm with imm = {length[5:0], delay[5:0]}: delay cycles
+  // later, ExternalStall is held for length cycles.
+  if (!RVVI_SYNTH_SUPPORTED) begin : stallinjector
+    logic [5:0] StallDelay, StallLength;
+    always_ff @(posedge clk)
+      if (reset) {StallLength, StallDelay} <= '0;
+      else if (dut.core.InstrValidM & ~dut.core.StallW & ~dut.core.FlushW & InstrM[19:0] == 20'h02013)
+                                 {StallLength, StallDelay} <= InstrM[31:20];
+      else if (StallDelay != 0)  StallDelay <= StallDelay - 1;
+      else if (StallLength != 0) StallLength <= StallLength - 1;
+    assign ExternalStall = (StallDelay == 0) & (StallLength != 0);
+  end
+
   // Track names of instructions
   string InstrFName, InstrDName, InstrEName, InstrMName, InstrWName;
   logic [31:0] InstrW;
@@ -808,12 +660,12 @@ module testbench;
   `include "mempipeprobe.svh"
 `endif
   watchdog #(P.XLEN, 1000000) watchdog(.clk, .reset, .TEST);  // check if PCW is stuck
-  ramxdetector #(P.XLEN, P.LLEN) ramxdetector(clk, dut.core.lsu.MemRWM[1], dut.core.lsu.LSULoadAccessFaultM, dut.core.lsu.ReadDataM,
+  ramxdetector #(P.XLEN, P.LLEN) ramxdetector(clk, dut.core.lsu.MemRWM[1], dut.core.TrapM, dut.core.lsu.ReadDataM,
                                       dut.core.ifu.PCM, InstrM, dut.core.lsu.IEUAdrM, dut.core.lsu.StallW, InstrMName);
   riscvassertions       #(P) riscvassertions();     // check assertions for a legal architectural configuration
   riscvassertions_wally #(P) riscvassertions_wally();  // check assertions for a legal microarchitectural configuration
   loggers #(P, PrintHPMCounters, I_CACHE_ADDR_LOGGER, D_CACHE_ADDR_LOGGER, BPRED_LOGGER)
-    loggers (clk, reset, DCacheFlushStart, DCacheFlushDone, memfilename, sim_log_prefix, TEST);
+    loggers (clk, reset, EndTest, memfilename, sim_log_prefix, TEST);
 
   // track the current function or global label
   if (DEBUG > 0 | ((PrintHPMCounters | BPRED_LOGGER) & P.ZICNTR_SUPPORTED)) begin : functionName
@@ -836,21 +688,38 @@ module testbench;
   // Termination condition
   // Terminate on
   // 1. jump to self loop (0x0000006f)
-  // 2. a store word writes to the address "tohost"
+  // 2. a store word writes a test result (not an HTIF console putchar) to the address "tohost"
   // 3. or PC is stuck at 0
 
 
   logic [P.XLEN-1:0] PCM;
   // PCM is not valid for configurations without ZICSR or branch predictor
   flopenr #(P.XLEN) PCMReg(clk, reset, ~dut.core.StallM, dut.core.PCE, PCM);
+  // tohost follows HTIF: a store whose bits 63:48 are device 1, command 1 is a console putchar
+  // of bits 7:0, which configurations without a UART use for console output.  Any other store to
+  // tohost reports the test result.  RV32 stores the upper word to tohost+4 before the lower word.
+  assign TohostStore   = (dut.core.lsu.IEUAdrM == tohost_addr & tohost_addr != 0) & (InstrMName == "SW" | InstrMName == "SD");
+  assign TohostHiStore = (dut.core.lsu.IEUAdrM == tohost_addr + 4 & tohost_addr != 0) & (InstrMName == "SW");
+  assign TohostWord    = (InstrMName == "SD") ? 64'(dut.core.WriteDataM) : {TohostHi, dut.core.WriteDataM[31:0]};
+  assign HtifPutchar   = TohostStore & (TohostWord[63:48] == 16'h0101);
+  assign TohostWrite   = TohostStore & ~HtifPutchar;
   always @(posedge clk) begin
-    if (P.DEBUG_SUPPORTED) begin
-      TestComplete <= ((dut.core.lsu.IEUAdrM == ProgramAddrLabelArray["tohost"] & dut.core.lsu.IEUAdrM != 0) & InstrMName == "SW");
-    end else begin
-      TestComplete <= ((InstrM == 32'h6f) & dut.core.InstrValidM ) | ((dut.core.lsu.IEUAdrM == ProgramAddrLabelArray["tohost"] & dut.core.lsu.IEUAdrM != 0) & InstrMName == "SW");
+    if (SelectTest) TohostHi <= '0;
+    else if (TohostHiStore & dut.core.InstrValidM & ~dut.core.StallM) TohostHi <= dut.core.WriteDataM[31:0];
+    if (HtifPutchar & dut.core.InstrValidM & ~dut.core.StallM) begin
+      $write("%c", TohostWord[7:0]);
+      if (uartoutfile) begin
+        $fwrite(uartoutfile, "%c", TohostWord[7:0]);
+        $fflush(uartoutfile);
+      end
     end
-    // TestComplete <= ((InstrM == 32'h6f) & dut.core.InstrValidM ) |
-    //      ((dut.core.lsu.IEUAdrM == ProgramAddrLabelArray["tohost"] & dut.core.lsu.IEUAdrM != 0) & InstrMName == "SW"); // |
+  end
+  always @(posedge clk) begin
+    // A debug test parks in jump-to-self loops while the debugger works, so it ends only at tohost
+    TestComplete <= ((InstrM == 32'h6f) & dut.core.InstrValidM & ~DebugTestActive) | TohostWrite; // |
+    // Capture the result as it is stored, so the check does not depend on the store reaching memory
+    if (SelectTest) TohostValue <= 0;
+    else if (TohostWrite) TohostValue <= dut.core.WriteDataM[31:0];
     //   (functionName.PCM == 0 & dut.core.ifu.InstrM == 0 & dut.core.InstrValidM & PrevPCZero));
     if (reset) PrevPCZero <= 0;
     else if (dut.core.InstrValidM) PrevPCZero <= (PCM == 0 & dut.core.ifu.InstrM == 0);
@@ -860,7 +729,30 @@ module testbench;
     end
   end
 
-  DCacheFlushFSM #(P) DCacheFlushFSM(.clk, .start(DCacheFlushStart), .done(DCacheFlushDone));
+  // Capture the words a test stores to begin_signature (embench's timing and result) as they are stored,
+  // like the tohost value, so the result does not depend on the stores reaching memory
+  logic [P.XLEN-1:0] SigOffset;
+  assign SigOffset = dut.core.lsu.IEUAdrM - begin_signature_addr;
+  always @(posedge clk)
+    if (SelectTest) Signature <= '{default: '0};
+    else if (begin_signature_addr != 0 & SigOffset < SIG_WORDS*P.XLEN/8 & dut.core.InstrValidM & ~dut.core.StallM) begin
+      if (InstrMName == "SD") Signature[SigOffset/(P.XLEN/8)] <= dut.core.WriteDataM;
+      else if (InstrMName == "SW") Signature[SigOffset/(P.XLEN/8)][32*SigOffset[2]*(P.XLEN/64) +: 32] <= dut.core.WriteDataM[31:0];
+    end
+
+  // Every byte a debug test stores, by physical address, for CheckDebugSignature.  A store commits when it
+  // leaves M without a trap; ByteMaskM selects its bytes within the LLEN-aligned word at PAdrM.
+  logic [7:0] DebugSigBytes[longint];
+  if (P.DEBUG_SUPPORTED) begin : debugsig
+    localparam LLENBYTES = P.LLEN/8;
+    longint StoreWordAdr;
+    assign StoreWordAdr = longint'(dut.core.lsu.PAdrM) & ~longint'(LLENBYTES - 1);
+    always @(posedge clk)
+      if (SelectTest) DebugSigBytes.delete();
+      else if (DebugTestActive & dut.core.lsu.LSURWM[0] & dut.core.InstrValidM & ~dut.core.StallM & ~dut.core.FlushW)
+        for (int b = 0; b < LLENBYTES; b++)
+          if (dut.core.lsu.ByteMaskM[b]) DebugSigBytes[StoreWordAdr + b] = dut.core.lsu.LSUWriteDataM[8*b +: 8];
+  end
 
   // The privileged unit, and with it minstret, only exists when ZICSR is supported
   if (P.ZICSR_SUPPORTED) begin : instrlimit
@@ -880,9 +772,10 @@ module testbench;
   wallyTracer #(P) wallyTracer(rvvi);
 `endif
 
-// Functional coverage
+// Functional coverage.  riscv_arch_test comes from riscv-arch-test and samples the generated
+// covergroups off the RVVI trace; each simulator's compile script supplies it and its include paths with --fcov.
 `ifdef FCOV
-  cvw_arch_verif cvw_arch_verif(rvvi);
+  riscv_arch_test riscv_arch_test(rvvi);
 `endif
 
   ////////////////////////////////////////////////////////////////////////////////
@@ -911,10 +804,6 @@ module testbench;
     #1;
     IDV_MAX_ERRORS = 3;
     elffilename = ElfFile;
-    if (debugfile != "none") begin
-      debugger_filename = {"../../", debugfile};
-      $display("%s", debugger_filename);
-    end
 
     // Initialize REF (do this before initializing the DUT)
     if (!rvviVersionCheck(RVVI_API_VERSION)) begin
@@ -1044,6 +933,9 @@ module testbench;
     if (P.SPI_SUPPORTED) begin
       void'(rvviRefMemorySetVolatile(P.SPI_BASE, (P.SPI_BASE + P.SPI_RANGE)));
     end
+    if (P.PWM_SUPPORTED) begin
+      void'(rvviRefMemorySetVolatile(P.PWM_BASE, (P.PWM_BASE + P.PWM_RANGE)));
+    end
   end
 
   if (P.ZICSR_SUPPORTED) begin
@@ -1069,129 +961,92 @@ module testbench;
   // END of ImperasDV Co-simulator hooks
   ////////////////////////////////////////////////////////////////////////////////
 
-  task automatic CheckSignature;
-    // This task must be declared inside this module as it needs access to parameter P.  There is
-    // no way to pass P to the task unless we convert it to a module.
+  // The .tv the debugger replays for an ELF, or "none": +DEBUGFILE if given, else <TVDIR>/<test>.tv if it exists
+  function automatic string debugTvFor(input string elf);
+    string base, tv;
+    integer fd, k;
+    if (!P.DEBUG_SUPPORTED) return "none";
+    if (debugfile != "none") return debugfile;
+    if (tvdir == "none") return "none";
+    base = stripElfSuffix(elf);
+    for (k = base.len() - 1; k >= 0; k--)
+      if (base[k] == "/") break;
+    tv = {tvdir, "/", base.substr(k + 1, base.len() - 1), ".tv"};
+    fd = $fopen(tv, "r");
+    if (fd == 0) return "none";
+    $fclose(fd);
+    return tv;
+  endfunction
 
-    input string  pathname;
-    input string  TestName;
-    input logic   riscofTest;
-    input integer begin_signature_addr;
-    output integer errors;
-    int fd, code;
-    string line;
-    int siglines, sigentries;
-
-    localparam SIGNATURESIZE = 5000000;
-    integer        i;
-    logic [31:0]   sig32[0:SIGNATURESIZE];
-    logic [31:0]   parsed;
-    logic [P.XLEN-1:0] signature[0:SIGNATURESIZE];
-    string            signame;
-    logic [P.XLEN-1:0] testadr, testadrNoBase;
-
-    //$display("Invoking CheckSignature %s %s %0t", pathname, TestName, $time);
-
-    // read .signature.output file and compare to check for errors
-    if (riscofTest) signame = {pathname, TestName, "/ref/Reference-sail_c_simulator.signature"};
-    else signame = {pathname, TestName, ".signature.output"};
-
-    // read signature file from memory and count lines.  Can't use readmemh because we need the line count
-    // $readmemh(signame, sig32);
+  // Compare a debug test's signature with Spike's <test>.signature.output (one 32-bit word per line,
+  // from begin_signature).  Each byte is the last one the test stored there (DebugSigBytes) or, if the
+  // test never stored to it, the byte the ELF loaded, so the check does not depend on the data cache.
+  task automatic CheckDebugSignature(input string elf, input logic [P.XLEN-1:0] sigAddr, output integer errs);
+    string           signame;
+    integer          fd;
+    logic [31:0]     word, dutWord;
+    logic [31:0]     sig[$];
+    logic [P.XLEN-1:0] ramWord;
+    longint          adr;
+    errs = 0;
+    signame = {stripElfSuffix(elf), ".signature.output"};
     fd = $fopen(signame, "r");
-    siglines = 0;
-    if (fd == 0) $display("Unable to read %s", signame);
-    else begin
-      while (!$feof(fd)) begin
-        code = $fgets(line, fd);
-        if (code != 0) begin
-          int errno;
-          string errstr;
-          errno = $ferror(fd, errstr);
-          if (errno != 0) $display("Error %d (code %d) reading line %d of %s: %s", errno, code, siglines, signame, errstr);
-          if (line.len() > 1) begin // skip blank lines
-            if ($sscanf(line, "%x", parsed) != 0) begin
-              sig32[siglines] = parsed;
-              siglines = siglines + 1; // increment if line is not blank
-            end
-          end
+    if (fd == 0) begin
+      $display("  Error: Could not open Spike signature %s", signame);
+      errs = 1;
+      return;
+    end
+    while ($fscanf(fd, "%h", word) == 1) sig.push_back(word);
+    $fclose(fd);
+    if (sig.size() == 0 | sigAddr == 0) begin
+      $display("  Error: empty signature %s or no begin_signature in %s", signame, elf);
+      errs = 1;
+      return;
+    end
+    foreach (sig[n]) begin
+      for (int b = 0; b < 4; b++) begin
+        adr = longint'(sigAddr) + 4*n + b;
+        if (DebugSigBytes.exists(adr)) dutWord[8*b +: 8] = DebugSigBytes[adr];
+        else begin
+          ramWord = dut.uncoregen.uncore.ram.ram.memory.ram.RAM[(adr - longint'(P.UNCORE_RAM_BASE)) / (P.XLEN/8)];
+          dutWord[8*b +: 8] = ramWord[8*(adr % (P.XLEN/8)) +: 8];
         end
       end
-      $fclose(fd);
-    end
-
-    // Check valid number of lines were read
-    if (siglines == 0) begin
-      errors = 1;
-      $display("Error: empty test file %s", signame);
-    end else if (P.XLEN == 64 & (siglines % 2)) begin
-      errors = 1;
-      $display("Error: RV64 signature has odd number of lines %s", signame);
-    end else errors = 0;
-
-    // copy lines into signature, converting to XLEN if necessary
-    sigentries = (P.XLEN == 32) ? siglines : siglines/2; // number of signature entries
-    for (i=0; i<sigentries; i++) begin
-      signature[i] = (P.XLEN == 32) ? sig32[i] : {sig32[i*2+1], sig32[i*2]};
-      //$display("XLEN = %d signature[%d] = %x", P.XLEN, i, signature[i]);
-    end
-
-    // Check errors
-    testadr = ($unsigned(begin_signature_addr))/(P.XLEN/8);
-    testadrNoBase = (begin_signature_addr - P.UNCORE_RAM_BASE)/(P.XLEN/8);
-    for (i=0; i<sigentries; i++) begin
-      if (signature[i] !== testbench.DCacheFlushFSM.ShadowRAM[testadr+i]) begin
-        errors = errors+1;
-        $display("  Error on test %s result %d: adr = %h sim (D$) %h signature = %h",
-          TestName, i, (testadr+i)*(P.XLEN/8), testbench.DCacheFlushFSM.ShadowRAM[testadr+i], signature[i]);
-        $stop; // if this is changed to $finish, wally-batch.do does not get to the next step to run coverage
+      if (dutWord !== sig[n]) begin
+        errs = errs + 1;
+        $display("  Error on test %s signature word %0d: adr = %h sim %h Spike %h", elf, n, sigAddr + 4*n, dutWord, sig[n]);
       end
-    end
-    if (errors) $display("%s failed with %d errors. :(", TestName, errors);
-    else $display("%s succeeded.  Brilliant!!!", TestName);
-  endtask
-
-  // Report the result of a self-checking test.  Such a test embeds its expected signature, compares
-  // each entry as it is written, and leaves the outcome in selfcheck_record (XLEN-sized entries):
-  //   0: status (0 = did not finish, 1 = passed, 2 = entry mismatch, 3 = wrong number of entries)
-  //   1: entry index    2: entry address    3: expected value    4: actual value
-  task automatic CheckSelfCheck;
-    input string  TestName;
-    input integer selfcheck_record_addr;
-    output integer errors;
-    logic [P.XLEN-1:0] status, index, adr, expected, actual;
-    integer recadr;
-    recadr = $unsigned(selfcheck_record_addr) / (P.XLEN/8); // $unsigned because integer is signed and RAM addresses have bit 31 set
-    status   = testbench.DCacheFlushFSM.ShadowRAM[recadr];
-    index    = testbench.DCacheFlushFSM.ShadowRAM[recadr+1];
-    adr      = testbench.DCacheFlushFSM.ShadowRAM[recadr+2];
-    expected = testbench.DCacheFlushFSM.ShadowRAM[recadr+3];
-    actual   = testbench.DCacheFlushFSM.ShadowRAM[recadr+4];
-    errors = 0;
-    case (status)
-      1: $display("%s succeeded.  Brilliant!!!", TestName);
-      2: begin
-        errors = 1;
-        $display("  Error on test %s result %0d: adr = %h sim (D$) %h signature = %h", TestName, index, adr, actual, expected);
-      end
-      3: begin
-        errors = 1;
-        $display("  Error on test %s: wrote %0d signature entries but expected %0d (next adr = %h)", TestName, actual, expected, adr);
-      end
-      default: begin
-        errors = 1;
-        $display("  Error on test %s: halted without completing its self-check (status = %h)", TestName, status);
-      end
-    endcase
-    if (errors) begin
-      $display("%s failed with %d errors. :(", TestName, errors);
-      $stop; // if this is changed to $finish, wally-batch.do does not get to the next step to run coverage
     end
   endtask
 
-`ifdef PMP_COVERAGE
-test_pmp_coverage #(P) pmp_inst(clk);
-`endif
+  // Strip a trailing ".elf" from a file name, if present
+  function automatic string stripElfSuffix(input string name);
+    if (name.len() > 4 && name.substr(name.len()-4, name.len()-1) == ".elf")
+      return name.substr(0, name.len()-5);
+    else
+      return name;
+  endfunction
+
+  // Look up, in the label maps built from an ELF's symbol table, where the test reports its result
+  // (tohost) and where its signature starts (begin_signature, used by embench); 0 if the ELF lacks one
+  task automatic findSymbols(input string addrFile, labFile, output logic [P.XLEN-1:0] tohost, beginSig);
+    integer addrFD, labFD;
+    longint adr;
+    string  label;
+    tohost = 0;
+    beginSig = 0;
+    addrFD = $fopen(addrFile, "r");
+    labFD = $fopen(labFile, "r");
+    if (addrFD == 0 | labFD == 0)
+      $display("Error: Could not open the label maps %s and %s", addrFile, labFile);
+    else
+      while ($fscanf(addrFD, "%h", adr) == 1 && $fscanf(labFD, "%s", label) == 1)
+        if (label == "tohost") tohost = adr[P.XLEN-1:0];
+        else if (label == "begin_signature") beginSig = adr[P.XLEN-1:0];
+    if (addrFD != 0) $fclose(addrFD);
+    if (labFD != 0) $fclose(labFD);
+  endtask
+
   /* verilator lint_on WIDTHTRUNC */
   /* verilator lint_on WIDTHEXPAND */
 
@@ -1199,42 +1054,3 @@ endmodule
 
 /* verilator lint_on STMTDLY */
 /* verilator lint_on WIDTH */
-
-task automatic updateProgramAddrLabelArray;
-  /* verilator lint_off WIDTHTRUNC */
-  /* verilator lint_off WIDTHEXPAND */
-  input string ProgramAddrMapFile, ProgramLabelMapFile, memfilename, WALLY_DIR;
-  inout  integer ProgramAddrLabelArray [string];
-  // Gets the memory location of begin_signature
-  integer ProgramLabelMapFP, ProgramAddrMapFP;
-  string cmd;
-
-  // if memfile, label, or addr files are out of date or don't exist, generate them
-  cmd = {"make -s -f ", WALLY_DIR, "/testbench/Makefile ", memfilename, " ", ProgramAddrMapFile};
-  $system(cmd);
-
-  ProgramLabelMapFP = $fopen(ProgramLabelMapFile, "r");
-  ProgramAddrMapFP = $fopen(ProgramAddrMapFile, "r");
-
-  if (ProgramLabelMapFP & ProgramAddrMapFP) begin // check we found both files
-    ProgramAddrLabelArray["begin_signature"] = 0;
-    ProgramAddrLabelArray["tohost"] = 0;
-    ProgramAddrLabelArray["sig_end_canary"] = 0;
-    ProgramAddrLabelArray["selfcheck_record"] = 0;
-    while (!$feof(ProgramLabelMapFP)) begin
-      string label, adrstr;
-      integer returncode;
-      returncode = $fscanf(ProgramLabelMapFP, "%s\n", label);
-      returncode = $fscanf(ProgramAddrMapFP, "%s\n", adrstr);
-      if (ProgramAddrLabelArray.exists(label)) ProgramAddrLabelArray[label] = adrstr.atohex();
-    end
-  end
-
-//  if(ProgramAddrLabelArray["begin_signature"] == 0) $display("Couldn't find begin_signature in %s", ProgramLabelMapFile);
-//  if(ProgramAddrLabelArray["sig_end_canary"] == 0) $display("Couldn't find sig_end_canary in %s", ProgramLabelMapFile);
-
-  $fclose(ProgramLabelMapFP);
-  $fclose(ProgramAddrMapFP);
-  /* verilator lint_on WIDTHTRUNC */
-  /* verilator lint_on WIDTHEXPAND */
-endtask

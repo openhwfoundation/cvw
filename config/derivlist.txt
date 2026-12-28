@@ -16,16 +16,6 @@
 ##
 ## SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 ##
-## Licensed under the Solderpad Hardware License v 2.1 (the “License”); you may not use this file
-## except in compliance with the License, or, at your option, the Apache License version 2.0. You
-## may obtain a copy of the License at
-##
-## https://solderpad.org/licenses/SHL-2.1/
-##
-## Unless required by applicable law or agreed to in writing, any work distributed under the
-## License is distributed on an “AS IS” BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND,
-## either express or implied. See the License for the specific language governing permissions
-## and limitations under the License.
 ################################################################################################
 
 # Format:
@@ -80,6 +70,9 @@ EXT_MEM_RANGE       64'h0FFFFFFF
 deriv fpgagenesys2 fpga
 EXT_MEM_RANGE       64'h3FFFFFFF
 
+deriv fpgaqmtechk7 fpga
+EXT_MEM_RANGE       64'h0FFFFFFF
+
 deriv fpgavcu108 fpga
 EXT_MEM_RANGE       64'h7FFFFFFF
 
@@ -112,6 +105,7 @@ BTB_SIZE                32'd5
 # The other syn configurations have the same trimming
 deriv syn_rv32i rv32i syn_rv32e
 deriv syn_rv32imc rv32imc syn_rv32e
+deriv syn_rv32imcb rv32imcb syn_rv32e
 deriv syn_rv32gc rv32gc syn_rv32e
 deriv syn_rv64i rv64i syn_rv32e
 deriv syn_rv64gc rv64gc syn_rv32e
@@ -125,6 +119,7 @@ USE_SRAM            1
 # The other syn configurations have the same trimming
 deriv syn_sram_rv32i rv32i syn_sram_rv32e
 deriv syn_sram_rv32imc rv32imc syn_sram_rv32e
+deriv syn_sram_rv32imcb rv32imcb syn_sram_rv32e
 deriv syn_sram_rv32gc rv32gc syn_sram_rv32e
 deriv syn_sram_rv64i rv64i syn_sram_rv32e
 deriv syn_sram_rv64gc rv64gc syn_sram_rv32e
@@ -135,22 +130,53 @@ PMP_ENTRIES         32'd0
 deriv syn_sram_rv64gc_pmp0 syn_sram_rv64gc
 PMP_ENTRIES         32'd0
 
+# noPriv keeps Zicsr for the machine-mode CSRs, which F and the cache block operations need
 deriv syn_rv64gc_noPriv syn_rv64gc_pmp0
-ZICSR_SUPPORTED     0
+S_SUPPORTED         0
+BIGENDIAN_SUPPORTED 0
+VECTORED_INTERRUPTS_SUPPORTED 0
+U_SUPPORTED         0
+SSTC_SUPPORTED      0
+ZICNTR_SUPPORTED    0
+ZIHPM_SUPPORTED     0
+SV39_SUPPORTED      0
+SV48_SUPPORTED      0
+SV57_SUPPORTED      0
+SVPBMT_SUPPORTED    0
+SVNAPOT_SUPPORTED   0
+SVINVAL_SUPPORTED   0
+SVADU_SUPPORTED     0
 deriv syn_sram_rv64gc_noPriv syn_sram_rv64gc_pmp0
-ZICSR_SUPPORTED     0
+S_SUPPORTED         0
+BIGENDIAN_SUPPORTED 0
+VECTORED_INTERRUPTS_SUPPORTED 0
+U_SUPPORTED         0
+SSTC_SUPPORTED      0
+ZICNTR_SUPPORTED    0
+ZIHPM_SUPPORTED     0
+SV39_SUPPORTED      0
+SV48_SUPPORTED      0
+SV57_SUPPORTED      0
+SVPBMT_SUPPORTED    0
+SVNAPOT_SUPPORTED   0
+SVINVAL_SUPPORTED   0
+SVADU_SUPPORTED     0
 
 deriv syn_rv64gc_noFPU syn_rv64gc_noPriv
 F_SUPPORTED         0
 ZCF_SUPPORTED       0
 D_SUPPORTED         0
 ZCD_SUPPORTED       0
+ZFH_SUPPORTED       0
+ZFA_SUPPORTED       0
 
 deriv syn_sram_rv64gc_noFPU syn_sram_rv64gc_noPriv
 F_SUPPORTED         0
 ZCF_SUPPORTED       0
 D_SUPPORTED         0
 ZCD_SUPPORTED       0
+ZFH_SUPPORTED       0
+ZFA_SUPPORTED       0
 
 deriv syn_rv64gc_noMulDiv syn_rv64gc_noFPU
 M_SUPPORTED         0
@@ -310,22 +336,22 @@ deriv bpred_GSHARE_16_16_10_1_rv32gc rv32gc
 BPRED_SIZE          32'd16
 
 deriv bpred_TWOBIT_6_16_10_1_rv32gc bpred_GSHARE_6_16_10_1_rv32gc
-BPRED_TYPE          `BP_TWOBIT
+BPRED_TYPE          cvw::BP_TWOBIT
 
 deriv bpred_TWOBIT_8_16_10_1_rv32gc bpred_GSHARE_8_16_10_1_rv32gc
-BPRED_TYPE          `BP_TWOBIT
+BPRED_TYPE          cvw::BP_TWOBIT
 
 deriv bpred_TWOBIT_10_16_10_1_rv32gc bpred_GSHARE_10_16_10_1_rv32gc
-BPRED_TYPE          `BP_TWOBIT
+BPRED_TYPE          cvw::BP_TWOBIT
 
 deriv bpred_TWOBIT_12_16_10_1_rv32gc bpred_GSHARE_12_16_10_1_rv32gc
-BPRED_TYPE          `BP_TWOBIT
+BPRED_TYPE          cvw::BP_TWOBIT
 
 deriv bpred_TWOBIT_14_16_10_1_rv32gc bpred_GSHARE_14_16_10_1_rv32gc
-BPRED_TYPE          `BP_TWOBIT
+BPRED_TYPE          cvw::BP_TWOBIT
 
 deriv bpred_TWOBIT_16_16_10_1_rv32gc bpred_GSHARE_16_16_10_1_rv32gc
-BPRED_TYPE          `BP_TWOBIT
+BPRED_TYPE          cvw::BP_TWOBIT
 
 deriv bpred_GSHARE_10_2_10_1_rv32gc rv32gc
 RAS_SIZE         32'd2
@@ -583,11 +609,13 @@ ZICCLSM_SUPPORTED 1
 deriv nomisaligned_rv64gc rv64gc
 ZICCLSM_SUPPORTED 0
 
-deriv nobigendian_rv32gc rv32gc
-BIGENDIAN_SUPPORTED 0
+# rv32gc and rv64gc are little-endian until Sail and riscv-arch-test can test big-endian accesses, so these keep
+# the bi-endian RTL linted
+deriv bigendian_rv32gc rv32gc
+BIGENDIAN_SUPPORTED 1
 
-deriv nobigendian_rv64gc rv64gc
-BIGENDIAN_SUPPORTED 0
+deriv bigendian_rv64gc rv64gc
+BIGENDIAN_SUPPORTED 1
 
 deriv zaamo_rv32gc rv32gc
 ZALRSC_SUPPORTED    0
@@ -945,6 +973,16 @@ ZFH_SUPPORTED   0
 
 deriv fdh_rv64gc rv64gc
 ZFH_SUPPORTED   1
+
+# EXT_IO PMA window test (tests/coverage64gc/extIOWindow.S): 64 KiB of external
+# memory at 0x90000000 with a 4 KiB uncached I/O window at 0x90008000.
+deriv extio_rv64gc rv64gc
+EXT_MEM_SUPPORTED  1
+EXT_MEM_BASE       64'h90000000
+EXT_MEM_RANGE      64'h0000FFFF
+EXT_IO_SUPPORTED   1
+EXT_IO_BASE        64'h90008000
+EXT_IO_RANGE       64'h00000FFF
 
 deriv fdq_rv64gc rv64gc
 Q_SUPPORTED     1
@@ -1499,6 +1537,7 @@ ZICBOZ_SUPPORTED    0
 SVPBMT_SUPPORTED    0
 SVNAPOT_SUPPORTED   0
 SVINVAL_SUPPORTED   0
+SVADU_SUPPORTED     0
 BOOTROM_BASE        64'h700012340080
 BOOTROM_RANGE       64'h10
 CLINT_SUPPORTED     0
@@ -1541,3 +1580,126 @@ ZICCLSM_SUPPORTED 1
 # New rv64gc config for cache simulation purposes
 # Ensures we do not override the rv64gc wkdir/logs/etc between cache and regular runs
 derive cache_rv64gc rv64gc
+
+# Various cache ways without VM
+derive rv32gc_novm_cache_1way_16KB_128Bline  rv32gc
+SV32_SUPPORTED         0
+SVINVAL_SUPPORTED      0
+SVADU_SUPPORTED        0
+DCACHE_NUMWAYS         32'd1
+DCACHE_WAYSIZEINBYTES  32'd16384
+DCACHE_LINELENINBITS   32'd128
+ICACHE_NUMWAYS         32'd1
+ICACHE_WAYSIZEINBYTES  32'd16384
+ICACHE_LINELENINBITS   32'd128
+
+derive rv32gc_novm_cache_1way_16KB_256Bline  rv32gc_novm_cache_1way_16KB_128Bline
+DCACHE_LINELENINBITS   32'd256
+ICACHE_LINELENINBITS   32'd256
+
+derive rv32gc_novm_cache_1way_16KB_512Bline  rv32gc_novm_cache_1way_16KB_128Bline
+DCACHE_LINELENINBITS   32'd512
+ICACHE_LINELENINBITS   32'd512
+
+derive rv32gc_novm_cache_1way_32KB_128Bline  rv32gc_novm_cache_1way_16KB_128Bline
+DCACHE_WAYSIZEINBYTES  32'd32768
+ICACHE_WAYSIZEINBYTES  32'd32768
+
+derive rv32gc_novm_cache_1way_32KB_256Bline  rv32gc_novm_cache_1way_32KB_128Bline
+DCACHE_LINELENINBITS   32'd256
+ICACHE_LINELENINBITS   32'd256
+
+derive rv32gc_novm_cache_1way_32KB_512Bline  rv32gc_novm_cache_1way_32KB_128Bline
+DCACHE_LINELENINBITS   32'd512
+ICACHE_LINELENINBITS   32'd512
+
+derive rv32gc_novm_cache_1way_64KB_128Bline  rv32gc_novm_cache_1way_32KB_128Bline
+DCACHE_WAYSIZEINBYTES  32'd65536
+ICACHE_WAYSIZEINBYTES  32'd65536
+
+
+derive rv32gc_novm_cache_1way_64KB_256Bline  rv32gc_novm_cache_1way_64KB_128Bline
+DCACHE_LINELENINBITS   32'd256
+ICACHE_LINELENINBITS   32'd256
+
+derive rv32gc_novm_cache_1way_64KB_512Bline  rv32gc_novm_cache_1way_64KB_128Bline
+DCACHE_LINELENINBITS   32'd512
+ICACHE_LINELENINBITS   32'd512
+
+derive rv32gc_novm_cache_2way_16KB_128Bline  rv32gc_novm_cache_1way_16KB_128Bline
+DCACHE_NUMWAYS         32'd2
+DCACHE_WAYSIZEINBYTES  32'd8192
+ICACHE_NUMWAYS         32'd2
+ICACHE_WAYSIZEINBYTES  32'd8192
+
+derive rv32gc_novm_cache_2way_16KB_256Bline  rv32gc_novm_cache_2way_16KB_128Bline
+DCACHE_LINELENINBITS   32'd256
+ICACHE_LINELENINBITS   32'd256
+
+derive rv32gc_novm_cache_2way_16KB_512Bline  rv32gc_novm_cache_2way_16KB_128Bline
+DCACHE_LINELENINBITS   32'd512
+ICACHE_LINELENINBITS   32'd512
+
+derive rv32gc_novm_cache_2way_32KB_128Bline  rv32gc_novm_cache_2way_16KB_128Bline
+DCACHE_WAYSIZEINBYTES  32'd16384
+ICACHE_WAYSIZEINBYTES  32'd16384
+
+derive rv32gc_novm_cache_2way_32KB_256Bline  rv32gc_novm_cache_2way_32KB_128Bline
+DCACHE_LINELENINBITS   32'd256
+ICACHE_LINELENINBITS   32'd256
+
+derive rv32gc_novm_cache_2way_32KB_512Bline  rv32gc_novm_cache_2way_32KB_128Bline
+DCACHE_LINELENINBITS   32'd512
+ICACHE_LINELENINBITS   32'd512
+
+derive rv32gc_novm_cache_2way_64KB_128Bline  rv32gc_novm_cache_2way_32KB_128Bline
+DCACHE_WAYSIZEINBYTES  32'd32768
+ICACHE_WAYSIZEINBYTES  32'd32768
+
+derive rv32gc_novm_cache_2way_64KB_256Bline  rv32gc_novm_cache_2way_64KB_128Bline
+DCACHE_LINELENINBITS   32'd256
+ICACHE_LINELENINBITS   32'd256
+
+derive rv32gc_novm_cache_2way_64KB_512Bline  rv32gc_novm_cache_2way_64KB_128Bline
+DCACHE_LINELENINBITS   32'd512
+ICACHE_LINELENINBITS   32'd512
+
+derive rv32gc_novm_cache_4way_16KB_128Bline  rv32gc_novm_cache_2way_64KB_128Bline
+DCACHE_NUMWAYS         32'd4
+DCACHE_WAYSIZEINBYTES  32'd4096
+DCACHE_LINELENINBITS   32'd128
+ICACHE_NUMWAYS         32'd4
+ICACHE_WAYSIZEINBYTES  32'd4096
+ICACHE_LINELENINBITS   32'd128
+
+derive rv32gc_novm_cache_4way_16KB_256Bline  rv32gc_novm_cache_4way_16KB_128Bline
+DCACHE_LINELENINBITS   32'd256
+ICACHE_LINELENINBITS   32'd256
+
+derive rv32gc_novm_cache_4way_16KB_512Bline  rv32gc_novm_cache_4way_16KB_128Bline
+DCACHE_LINELENINBITS   32'd512
+ICACHE_LINELENINBITS   32'd512
+
+derive rv32gc_novm_cache_4way_32KB_128Bline  rv32gc_novm_cache_4way_16KB_128Bline
+DCACHE_WAYSIZEINBYTES  32'd8192
+ICACHE_WAYSIZEINBYTES  32'd8192
+
+derive rv32gc_novm_cache_4way_32KB_256Bline  rv32gc_novm_cache_4way_32KB_128Bline
+DCACHE_LINELENINBITS   32'd256
+ICACHE_LINELENINBITS   32'd256
+
+derive rv32gc_novm_cache_4way_32KB_512Bline  rv32gc_novm_cache_4way_32KB_128Bline
+DCACHE_LINELENINBITS   32'd512
+ICACHE_LINELENINBITS   32'd512
+
+derive rv32gc_novm_cache_4way_64KB_128Bline  rv32gc_novm_cache_4way_32KB_128Bline
+DCACHE_WAYSIZEINBYTES  32'd16384
+ICACHE_WAYSIZEINBYTES  32'd16384
+
+derive rv32gc_novm_cache_4way_64KB_256Bline  rv32gc_novm_cache_4way_64KB_128Bline
+DCACHE_LINELENINBITS   32'd256
+ICACHE_LINELENINBITS   32'd256
+
+derive rv32gc_novm_cache_4way_64KB_512Bline  rv32gc_novm_cache_4way_64KB_256Bline
+DCACHE_LINELENINBITS   32'd512
+ICACHE_LINELENINBITS   32'd512
