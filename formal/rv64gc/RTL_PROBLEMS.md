@@ -22,6 +22,7 @@ The ISA lets a hart use an old translation of a given virtual address, but not t
 ## Traps during `ExternalStall`
 
 These need `ExternalStall` = 1, which only the FPGA tops use (`RVVIStall`).
+The proof with the proposed fixes applied is not finished. It has shown that PR 2251 still needs a change: during `ExternalStall`, a store whose fetch faulted waits in M and still makes its access. `main` does not do that.
 
 - **`SpillLost`**, item 1 of [issue 2235](https://github.com/openhwfoundation/cvw/issues/2235), fix proposed in [PR 2251](https://github.com/openhwfoundation/cvw/pull/2251) with [PR 2214](https://github.com/openhwfoundation/cvw/pull/2214). A load or store crosses a cache line, and a trap comes in its second half. `align.sv` clears its state although M is stalled, so the access starts again at the first half while the data cache works with the set of the second half. A store then overwrites a line that the program did not address. The trap CSRs are right, so software does not notice.
 - **`Withdrawn`**, [issue 2213](https://github.com/openhwfoundation/cvw/issues/2213), fix proposed in [PR 2214](https://github.com/openhwfoundation/cvw/pull/2214). An interrupt goes away during the stall, and an instruction is lost. The instruction cache can also compare the fetch with the tags of the set of the trap vector, so that an instruction of another address runs.
