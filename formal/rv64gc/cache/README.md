@@ -36,6 +36,7 @@ Names: `thm_*` is a theorem, `inv_*` a helper invariant, `cov_*` a case that a r
 ## Mutants
 
 `mutants.sh` makes 42 changes to a copy of the RTL, 32 for the data cache and 10 for the instruction cache, and each one has to break a proof.
+**The label RESET that it prints is not valid at present:** its small cache breaks `thm_man_start` with the unchanged RTL too, so every change looks as if a run from reset had caught it. The proof is not affected, and each change still has to fail the induction at full size. The script is being repaired.
 `ebu/mutants.sh` makes 23 changes to `ebu`. It takes less than a minute, so `check.sh` always runs it.
 Two results of an earlier version are worth knowing:
 
