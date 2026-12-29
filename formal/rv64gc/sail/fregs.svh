@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+// f0-f31 before and after the step
+logic [63:0] FIn[32], FOut[32];
+assign {FIn[0], FOut[0]} = {in_f0, out_f0};
+assign {FIn[1], FOut[1]} = {in_f1, out_f1};
+assign {FIn[2], FOut[2]} = {in_f2, out_f2};
+assign {FIn[3], FOut[3]} = {in_f3, out_f3};
+assign {FIn[4], FOut[4]} = {in_f4, out_f4};
+assign {FIn[5], FOut[5]} = {in_f5, out_f5};
+assign {FIn[6], FOut[6]} = {in_f6, out_f6};
+assign {FIn[7], FOut[7]} = {in_f7, out_f7};
+assign {FIn[8], FOut[8]} = {in_f8, out_f8};
+assign {FIn[9], FOut[9]} = {in_f9, out_f9};
+assign {FIn[10], FOut[10]} = {in_f10, out_f10};
+assign {FIn[11], FOut[11]} = {in_f11, out_f11};
+assign {FIn[12], FOut[12]} = {in_f12, out_f12};
+assign {FIn[13], FOut[13]} = {in_f13, out_f13};
+assign {FIn[14], FOut[14]} = {in_f14, out_f14};
+assign {FIn[15], FOut[15]} = {in_f15, out_f15};
+assign {FIn[16], FOut[16]} = {in_f16, out_f16};
+assign {FIn[17], FOut[17]} = {in_f17, out_f17};
+assign {FIn[18], FOut[18]} = {in_f18, out_f18};
+assign {FIn[19], FOut[19]} = {in_f19, out_f19};
+assign {FIn[20], FOut[20]} = {in_f20, out_f20};
+assign {FIn[21], FOut[21]} = {in_f21, out_f21};
+assign {FIn[22], FOut[22]} = {in_f22, out_f22};
+assign {FIn[23], FOut[23]} = {in_f23, out_f23};
+assign {FIn[24], FOut[24]} = {in_f24, out_f24};
+assign {FIn[25], FOut[25]} = {in_f25, out_f25};
+assign {FIn[26], FOut[26]} = {in_f26, out_f26};
+assign {FIn[27], FOut[27]} = {in_f27, out_f27};
+assign {FIn[28], FOut[28]} = {in_f28, out_f28};
+assign {FIn[29], FOut[29]} = {in_f29, out_f29};
+assign {FIn[30], FOut[30]} = {in_f30, out_f30};
+assign {FIn[31], FOut[31]} = {in_f31, out_f31};

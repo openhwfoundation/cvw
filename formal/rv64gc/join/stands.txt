@@ -1,0 +1,342 @@
+# Every module that stands for RTL in a proof of rv64gc.  stands.py finds them in the build files, and says what the lines mean.
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+# direct: designs that a script builds without a .ys file.  Each is itself a comparison of a model with the RTL, or a small proof about the RTL alone.
+# "in reset": the comparison leaves out cycles with reset = 1.  in_reset.sh proves the users again with any outputs in these cycles.
+
+direct cache mem/dcache.smt2: mem.sh: ram_model.sv beside ram1p1rwbe.sv
+direct cache mem/icache.smt2: mem.sh: ram_model.sv beside ram1p1rwe.sv
+direct cache mem/tag.smt2: mem.sh: ram_model.sv beside ram1p1rwe.sv
+direct join mul.smt2: models.sh: mul_model.sv beside mul.sv
+direct coreall pmp.smt2: pmp.sh: two copies of pmpchecker.sv
+direct coreall regfile0.smt2: regfile.sh: regfile_model.sv beside regfile.sv
+direct coreall regfile1.smt2: regfile.sh: regfile_model.sv beside regfile.sv
+direct fpu model/fregfile/design.smt2: model.sh: fregfile_model.sv beside fregfile.sv
+
+stand cache_model.sv | cache: both caches
+  step cache: dcache induction
+  step cache: icache induction
+  step join: outputs: cache cache model: * when (and {G} (not {AliasEver}) (not {reset}))
+  step join: outputs: cache cache model: * when (and {Live} (not {reset}))
+  step join: outputs: cache cache model: ReadDataWord when (and {Live} (not {reset}) (not {InvalidateCache}))
+  step join: in reset: lsu
+  step join: in reset: ifu
+  step coreall: core steps into and out of reset with any model outputs
+  step why: scope steps into and out of reset with any model outputs
+  step join: alias: none without a memory type
+  step join: order: the first requests of a good program before the caches answer
+  step join: order: the requests of a good program, and that it has no exclusion, before the data of the caches
+  step join: order: the reason for each exclusion but WalkMoves before the caches and TLBs answer
+  step join: order: the reason for WalkMoves before the caches answer
+  user coreall rv64gc_refine: G and Live: the requirements held up to now, and each of the two proves all of them, FP accesses and walks included.  AliasEver: impossible without PBMT, and TypeLost stops the run.  InvalidateCache: FlushStage is 1 then, and the model gives any data
+  user why rv64gc_refine: the same up to the cycle of the first exclusion.  In that cycle its claims do not say that the requests are legal; steps of order.sh show that they are, or that the reason does not depend on the answers
+  user mmu lsu_walk: the same requirements.  AliasEver: the run stops there (req_alias)
+  user mmu ifu_walk: the same requirements.  It uses no data
+  state BESIDE
+
+stand cache_model_renamed.sv | cache_model.sv with another module name, for the proof beside the RTL
+  step cache: dcache induction
+  step cache: icache induction
+  user cache dcache_refine icache_refine: this is the comparison itself
+  user cache fencei_refine: under the same requirements, which it assumes.  It does not count cycles with AliasEver
+  state BESIDE
+
+stand ram_model.sv | ram1p1rwbe, ram1p1rwe: the arrays of the caches
+  step cache: array dcache induction (bitwuzla)
+  step cache: array icache induction (bitwuzla)
+  step join: outputs: cache ram1p1rwbe model: * when (and {Started} {Read} (= {model.addrd} {TrackSet}))
+  step join: outputs: mem/icache, cache ram1p1rwe model: *
+  step join: outputs: mem/tag, cache ram1p1rwe model: *
+  user cache dcache_refine icache_refine fencei_refine: the conditions are in the model: any data for another row than the tracked one, and before the first read
+  state BESIDE for all three sizes
+
+stand tlb_on_model.sv | tlb: both TLBs with translation
+  step mmu: dtlb_on induction (bitwuzla)
+  step mmu: itlb_on induction (bitwuzla)
+  step join: outputs: dtlb_on/tlb_refine, mmu tlb model: * when (and {OfPage} (not {reset}))
+  step join: outputs: itlb_on/tlb_refine, mmu tlb model: * when (and {OfPage} (not {reset}))
+  step join: in reset: lsu
+  step join: in reset: ifu
+  step coreall: core steps into and out of reset with any model outputs
+  step why: scope steps into and out of reset with any model outputs
+  step why: tlb_pbmt0 induction
+  step why: tlb_pbmt1 induction
+  step join: order: the rule for the paging mode in a good program before every answer
+  step join: order: the rule for the paging mode up to ModeMix before every answer
+  user coreall rv64gc_refine: T1 to T4 are proved in ../mmu for every program, with FP accesses (FpLoadStoreE and FWriteDataE are free there), and both stop at T5
+  user why rv64gc_refine: the same, with one more rule: no memory type before an entry with one was written.  tlb_pbmt.sv proves it for tlb.sv with any inputs.  The cycle of an exclusion: as for cache_model.sv
+  user mmu lsu_walk ifu_walk: T1 to T4 are proved there or in hptw_refine.sv, and the walks stop at T5
+  state BESIDE OfPage is an arbitrary page, so it is every page
+
+stand tlb_model.sv | tlb with translation off
+  step mmu: off induction (bitwuzla)
+  step join: outputs: mmu tlb side[0].model: *
+  step join: outputs: mmu tlb side[1].model: *
+  user mmu off_equiv: this is the comparison itself, and no finished proof uses it now
+  state BESIDE
+
+stand pma_stubs.sv | tlb, pmpchecker around pmachecker.sv
+  step join: small: pma_stubs.sv beside pmpchecker.sv and any answer of a TLB
+  user mmu pma_equiv: every answer of a TLB, and req_tlb leaves out only those that tlb_refine.sv excludes.  One kind of access at a time, as req_codes has it
+  state BESIDE
+
+stand pmp_any.sv | pmpchecker: any function of the block, the kind of access, the privilege and the registers
+  step join: pmp model: pmp_any.sv induction
+  step join: outputs: join pmpchecker walk: *
+  step join: pmp model: a fetch and a load at once fail
+  step mmu: pmp_any induction (bitwuzla)
+  step join: in reset: lsu
+  step join: in reset: ifu
+  step join: in reset: pmp_any.sv after such a cycle: induction
+  user mmu lsu_walk: one kind of access at a time: thm_kind there.  In reset, where thm_kind says nothing, any answer of the model will do, and what the model remembers from such a cycle does no harm later (both in_reset.sh).  asm_read: csrm.sv gives only such values (glue.py)
+  user mmu ifu_walk: the same
+  user mmu pmp_any_refine: this is the comparison itself
+  state BESIDE
+
+stand pmp_model.sv | pmpchecker: one unknown function of the block, the privilege and the registers
+  step coreall: pmpchecker is one function of the block, the privilege and the registers
+  step join: pmp model: pmp_model.sv induction
+  step join: outputs: join pmpchecker core: *
+  step mmu: off induction (bitwuzla)
+  step join: outputs: mmu pmpchecker modelpmp: *
+  user coreall rv64gc_refine: asm_read: csrm.sv gives only such values, and csrm.sv is the RTL there
+  user why rv64gc_refine: the same
+  user mmu off_equiv: another file with this name, for M mode without a locked entry.  This is the comparison itself, and no finished proof uses it now
+  user sail pmp_equiv: with PMP_REAL it has pmpchecker.sv of the RTL inside
+  user join page_on second_on event_on: the same, for any PMP registers
+  state BESIDE
+
+stand pmp_free.sv | pmp_perm of pmp_model.sv: any answer
+  step join: any value: sail pmp_free.sv pmp_perm
+  user sail arith_equiv chain_equiv decode_equiv fp_equiv jump_equiv prefetch_equiv step_equiv: no condition
+  state FREE
+
+stand pmp_lines.sv | pmp_perm of pmp_model.sv: the harness gives the answers for the two blocks of the access, and Sail gets the same
+  step join: small: pmp_lines.sv beside any function of block and privilege
+  user sail access_equiv atomic_equiv cbo_equiv fetch_equiv fpaccess_equiv: pick_function is the only condition: one block has one answer
+  state BESIDE an unknown function, which is pmpchecker.sv by the steps of pmp_model.sv
+
+stand bpred_any.sv | bpred: any prediction, but BPRedirectD = 0
+  step join: any value: mmu bpred_any.sv bpred but BPRedirectD
+  step join: model: BPRedirectD is 0 with the predictor of rv64gc
+  user mmu lsu_walk ifu_walk: no condition
+  state FREE but BPRedirectD, which bpred.sv has at 0 too
+
+stand bpred_models.sv | btb, gshare, RASPredictor
+  step join: model: every output of the unit and predictor models is free in every cycle
+  user coreall rv64gc_refine: no condition.  bpred.sv is the RTL
+  user why rv64gc_refine: the same
+  state FREE
+
+stand core_ctl.sv | registers of ifu.sv, and of the results that E can forward from M and W
+  step mmu: core build
+  step join: glue: core_ctl.sv SquashSCW stays while its stage stalls
+  step join: glue: core_ctl.sv MDUResultW stays while its stage stalls
+  step join: glue: core_ctl.sv and commit_equiv.sv ReadDataW stays while its stage stalls
+  step join: glue: core_ctl.sv FIntResM stays while its stage stalls
+  step join: glue: core_ctl.sv FIntDivResultW stays while its stage stalls
+  step join: glue: core_ctl.sv FCvtIntResW stays while its stage stalls
+  step units: mdu busy
+  user mmu core_ctl: the glue steps leave out reset, and so do its theorems.  The other units, the caches and the fetched instructions give any value
+  state BESIDE the held results.  build_core.sh compares the lines of ifu.sv and bpred.sv with the RTL as text
+
+stand commit_equiv.sv | the wires of ifu.sv, csr.sv, csrm.sv, csrs.sv and privdec.sv between the FPU, the IEU, hazard.sv, csru.sv and csrsr.sv
+  step join: glue: commit_equiv.sv InstrValidNotFlushedM
+  step join: glue: commit_equiv.sv CSRUWriteM
+  step join: glue: commit_equiv.sv WriteMSTATUSM
+  step join: glue: commit_equiv.sv WriteSSTATUSM
+  step join: glue: commit_equiv.sv mretM and sretM need PrivilegedM
+  step join: glue: commit_equiv.sv RetM of hazard.sv
+  step join: glue: commit_equiv.sv TrapM of csrsr.sv and hazard.sv
+  step join: glue: commit_equiv.sv IllegalIEUFPUInstrD
+  step join: glue: commit_equiv.sv DivBusyE of hazard.sv
+  step join: glue: core_ctl.sv and commit_equiv.sv ReadDataW stays while its stage stalls
+  user fpu commit_equiv: no condition
+  state BESIDE
+
+stand regfile_shim.sv | regfile: the ports of regfile_model.sv
+  user coreall rv64gc_refine: no condition
+  user why rv64gc_refine: the same
+  state RTL only .*: slang gives an error if a port has another name
+
+stand regfile_model.sv | regfile: the integer registers
+  step coreall: regfile LATCH_BASED=1 induction
+  step coreall: regfile LATCH_BASED=0 induction
+  step join: outputs: regfile1, coreall regfile model: * when (and {Ready} (not {clk}))
+  step join: outputs: regfile0, coreall regfile model: * when (and {Ready} (not {clk}))
+  user coreall rv64gc_refine: Ready: after a reset, and the core starts in reset.  clk = 0: the value at the rising edge, where the flip-flops take it
+  user why rv64gc_refine: the same
+  state BESIDE
+
+stand regfile_any.sv | regfile: every read gives any value
+  step join: any value: units regfile_any.sv regfile
+  step join: any value: fpu regfile_any.sv regfile
+  user units int_equiv: no condition
+  user fpu commit_equiv: no condition
+  state FREE
+
+stand fregfile_shim.sv | fregfile: the ports of fregfile_model.sv
+  user fpu model_equiv model2_equiv regs_equiv: no condition
+  user coreall rv64gc_refine: no condition
+  user why rv64gc_refine: the same
+  state RTL only .*: slang gives an error if a port has another name
+
+stand fregfile_model.sv | fregfile: the floating-point registers
+  step fpu: fregfile induction (bitwuzla)
+  step join: outputs: fpu fregfile model: * when (and {Ready} (not {clk}))
+  user fpu model_equiv model2_equiv regs_equiv: as regfile_model.sv.  All three start in reset
+  user coreall rv64gc_refine: the same
+  user why rv64gc_refine: the same
+  state BESIDE
+
+stand fregfile_any.sv | fregfile: any value, but one value for one register in one cycle; in ../units any value
+  step join: small: fregfile_any.sv beside fregfile_model.sv
+  step join: any value: units fregfile_any.sv fregfile
+  user fpu commit_equiv coverage single_equiv: no condition
+  user units idiv_fpu: no condition
+  state BESIDE fregfile_model.sv
+
+stand fregfile_free.sv | fregfile: any value
+  step join: any value: fpu fregfile_free.sv fregfile
+  user fpu pipe_equiv: no condition
+  state FREE
+
+stand mul_model.sv | mul: any product in a cycle with reset or without StallM, and then the same one
+  step join: model: mul.sv induction
+  step join: outputs: join mul model: * when {Started}
+  step coreall: core steps into and out of reset with any model outputs
+  user coreall rv64gc_refine: Started: after a reset, and the core starts in reset
+  user why rv64gc_refine: the same
+  state BESIDE
+
+stand mdu_equiv.sv | mul: any product in every cycle
+  step join: any value: units mdu_equiv.sv mul
+  user units mdu_equiv: no condition
+  state FREE
+
+stand unit_models.sv | zbc, zbkx, zknde64, zknh64
+  step join: model: every output of the unit and predictor models is free in every cycle
+  user coreall rv64gc_refine: no condition
+  user why rv64gc_refine: the same
+  state FREE
+
+stand fpu_model_renamed.sv | fpu_model.sv with another module name, for the proof beside the RTL
+  step fpu: model induction (bitwuzla)
+  user fpu model_equiv: this is the comparison itself
+  state BESIDE
+
+stand fpu_model2.sv | fpu, for a core with floating-point instructions
+  step fpu: model2 induction (bitwuzla)
+  step join: outputs: fpu fpu m: * when (and {Reset1} (not {reset}))
+  step coreall: core steps into and out of reset with any model outputs
+  user coreall rv64gc_refine: Reset1: after the first cycle, and the core starts in reset.  The stalls and flushes come from controller.sv and hazard.sv of the RTL there too, with any LSUStallM, IFUStallF, TrapM and ExternalStall, so those of a walk are among them
+  user why rv64gc_refine: the same
+  state BESIDE
+
+stand fpu_model2_renamed.sv | fpu_model2.sv with another module name, for the proof beside the RTL
+  step fpu: model2 induction (bitwuzla)
+  step join: outputs: fpu fpu m: * when (and {Reset1} (not {reset}))
+  user fpu model2_equiv: this is the comparison itself.
+  state BESIDE
+
+stand fma_any.sv | fma: any result, but the same one for the same inputs (same_function)
+  step join: any value: fpu fma_any.sv fma
+  step join: small: fma.sv has no state
+  user fpu pipe_equiv: no condition
+  state FREE but same_function, which holds because fma.sv has no state
+
+stand tick.v | the flip-flops of the FPU that runs one instruction alone: Tick is their clock
+  step join: small: tick.v beside a flip-flop with an enable
+  user fpu pipe_equiv: Tick comes from a register, so it changes only with clk
+  state MAP
+
+stand uf.v | *, / and % : unknown functions
+  step join: small: uf.v with the real operators
+  user units idiv_equiv idiv_final idiv_sail mul_equiv mul_sail quot_rem sdiv_lemma: the step has all 12 kinds and sizes that the builds replace.  / and % only for a divisor other than 0
+  state MAP
+
+stand split.v | assertions as assumptions for the first cycle.  No RTL
+  user units idiv_equiv: collect.py sees each of them, and that another design of the directory proves it
+  state MAP collect.py reads the design after this step
+
+stand cache_env.sv | the requirements of the caches
+  user cache dcache_refine icache_refine fencei_refine: assumed.  ledger.txt has the theorem for each
+  user coreall rv64gc_refine: all are proved there, none is assumed
+  user why rv64gc_refine: the same
+  user mmu lsu_walk ifu_walk: all are proved there, none is assumed
+  state SPEC
+
+stand bus_env.sv | the requirements of the bus interface
+  user cache dcache_refine icache_refine fencei_refine: assumed.  ledger.txt has the theorem for each
+  user coreall rv64gc_refine: all are proved there, none is assumed
+  user why rv64gc_refine: the same
+  user mmu lsu_walk ifu_walk: all are proved there, none is assumed
+  state SPEC
+
+stand fpu_env.sv | controller.sv and hazard.sv around the FPU
+  user fpu commit_equiv coverage model_equiv model2_equiv pipe_equiv regs_equiv single_equiv: any value for the rest of the core
+  state RTL it has both modules of the RTL inside
+
+stand core_rules.sv | the rules for the instructions in the pipeline
+  user mmu core_ctl: proved there on the RTL
+  user mmu lsu_walk ifu_walk: assumed.  ledger.txt has the theorem for each
+  state SPEC
+
+stand walk_rules.sv | the rules between the walker, the TLBs and the pipeline
+  user mmu lsu_walk ifu_walk join_equiv hptw_refine tlb_refine hit_equiv off_equiv bus_time pmp_any_refine: assumed in one and proved in another: ledger.txt has the theorem for each
+  state SPEC
+
+stand tlb_leaf.sv | what a leaf entry gives: address, faults, type
+  step mmu: dtlb induction (bitwuzla)
+  step mmu: itlb induction (bitwuzla)
+  step mmu: hit induction (bitwuzla)
+  user coreall rv64gc_refine: inside tlb_on_model.sv
+  user why rv64gc_refine: the same
+  user mmu ifu_walk lsu_walk: inside tlb_on_model.sv
+  user mmu hit_equiv hptw_refine join_equiv off_equiv tlb_refine walk_equiv pmp_any_refine: the side that the RTL, or Sail, is compared with
+  user join page_on second_on event_on: two copies beside each other in page_on; the other two do not use it
+  state SPEC tlb_refine.sv compares it with tlb.sv, and hit_equiv.sv with Sail
+
+stand tlb_page.sv | the page that an entry covers
+  step mmu: dtlb induction (bitwuzla)
+  step mmu: itlb induction (bitwuzla)
+  user coreall rv64gc_refine: inside tlb_on_model.sv
+  user why rv64gc_refine: the same
+  user mmu ifu_walk lsu_walk: inside tlb_on_model.sv
+  user mmu hit_equiv hptw_refine join_equiv off_equiv tlb_refine pmp_any_refine: the side that the RTL is compared with
+  state SPEC tlb_refine.sv compares it with tlb.sv
+
+stand walk_spec.sv | one step of a page-table walk
+  step mmu: hptw induction (bitwuzla)
+  step mmu: walk_equiv induction (bitwuzla)
+  user mmu hptw_refine join_equiv hit_equiv off_equiv tlb_refine pmp_any_refine: the side that the RTL is compared with
+  user mmu walk_equiv: compared with Sail there
+  user join page_on second_on event_on: two copies beside each other in page_on; the other two do not use it
+  state SPEC hptw_refine.sv compares it with hptw.sv, and walk_equiv.sv with Sail
+
+stand yosys:async2sync | flip-flops with an asynchronous reset, and latches, in the time of the clock
+  user all all: no RTL has an asynchronous reset, and the only latch in a build is in regfile.sv, where regfile.sh makes the clock a signal
+  state MAP a pass of Yosys, trusted
+
+stand yosys:memory_* | memories become registers with any value at the start, and tables become logic
+  user all all: no condition
+  state MAP a pass of Yosys, trusted
+
+stand yosys:setundef* | x and signals without a driver get any value in every cycle
+  user all all: more behavior than the RTL has, never less
+  state MAP a pass of Yosys, trusted
+
+stand yosys:chformal* | changes the form of assertions and assumptions, and takes covers away
+  user all all: collect.py reads the design after this step, so an assertion that became an assumption is in the ledger
+  state MAP a pass of Yosys, trusted
+
+stand yosys:cutpoint | the memories of the instruction cache read any value in every cycle
+  user mmu all: only bus_time.sv has it: more behavior than the RTL has, never less.  No other signal is cut: build_bus.sh selects only the memories
+  state FREE a pass of Yosys, trusted
+
+stand yosys:expose | the wires of a question become outputs, so that their bits have names in the AIGER file
+  user all all: certificate.py and certify.sh of coreall have it, and nothing reads the new outputs but the question
+  state MAP a pass of Yosys, trusted
+
+stand yosys:techmap | operators become gates for the certificates
+  user all all: the same step is proved without it, and the certificate is one more check
+  state MAP a pass of Yosys, trusted

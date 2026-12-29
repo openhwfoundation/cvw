@@ -1,0 +1,108 @@
+off_mmode|off_equiv|mmu/tlb/tlbcontrol.sv|s/ & \(EffectivePrivilegeModeW != P.M_MODE\) & ~DisableTranslation/ \& ~DisableTranslation/
+off_pmp_m|off_equiv|mmu/pmpchecker.sv|s/\(EffectivePrivilegeModeW != P.M_MODE\) \| MatchingL/1'b1/
+pmp_tor_le|wally_pmp|mmu/pmpadrdec.sv|s/\{1'b0, PhysicalAddress\} < /{1'b0, PhysicalAddress} <= /
+pmp_tor_low|wally_pmp|mmu/pmpadrdec.sv|s/assign TORMatch = PAgePMPAdrIn & PAltPMPAdr/assign TORMatch = PAltPMPAdr/
+pmp_first|wally_pmp|mmu/pmpchecker.sv|s/assign MatchingR = .*/assign MatchingR = |(R \& Match);/
+pmp_lock|wally_pmp|mmu/pmpchecker.sv|s/assign MatchingL = .*/assign MatchingL = |(L \& Match);/
+pmp_zero|wally_pmp|mmu/pmpchecker.sv|s/CMOpM\[CMO_ZERO\] & ~MatchingW/CMOpM[CMO_ZERO] \& ~MatchingR/
+pmp_napot|wally_pmp|mmu/pmpadrdec.sv|s/\(AdrMode == NAPOT\)\}/1'b0}/
+csr_tor_lock|wally_pmpcsr|privileged/csrm.sv|s/ \| \(PMPCFG_ARRAY_REGW\[i\+1\]\[7\] & PMPCFG_ARRAY_REGW\[i\+1\]\[4:3\] == 2'b01\)//
+csr_wr|wally_pmpcsr|privileged/csrm.sv|s/\{\(CSRPMPWriteValM\[i\]\[1\] & CSRPMPWriteValM\[i\]\[0\]\)/{CSRPMPWriteValM[i][1]/
+csr_na4|wally_pmpcsr|privileged/csrm.sv|s/\(\(P.PMP_G > 0\) & /((P.PMP_G > 9) \& /
+csr_grain|wally_pmpcsr|privileged/csrm.sv|s/pmpaddr\[P.PA_BITS-3:P.PMP_G\], \{P.PMP_G\{1'b0\}\}/pmpaddr[P.PA_BITS-3:Gm1], {Gm1{1'b0}}/
+pma_size|wally_pma|mmu/adrdecs.sv|s/(uartdec.*)SIZE_B, /\1SIZE_BHW, /
+pma_amo|wally_pma|mmu/pmachecker.sv|s/AtomicAccessM & ~AtomicAllowed/1'b0/
+pma_nc|wally_pma|mmu/pmachecker.sv|s/ : \(PBMemoryType == 2'b01\);/ : 1'b0;/
+pma_miss|wally_pma|mmu/mmu.sv|s/(assign LoadAccessFaultM .*) & ~TLBMiss;/\1;/
+pma_missmis|wally_pma|mmu/mmu.sv|s/~Cacheable & ~TLBMiss & Idempotent/~Cacheable \& Idempotent/
+pma_amopage|wally_pma|mmu/mmu.sv|s/assign LoadPageFaultM     = TLBPageFault & ReadNoAmoAccessM;/assign LoadPageFaultM = TLBPageFault \& ReadAccessM \& ~AtomicAccessM;/
+pma_cbopage|wally_pma|mmu/mmu.sv|s/assign StoreAmoPageFaultM = TLBPageFault & \(WriteAccessM \| \(\|CMOpM\)\);/assign StoreAmoPageFaultM = TLBPageFault \& WriteAccessM;/
+trap_order|wally_pma|privileged/trap.sv|s/else if \(StoreAmoPageFaultM\) /else if (StoreAmoPageFaultM \& ~StoreAmoAccessFaultM) /
+trap_fetch|wally_pma|privileged/trap.sv|s/else if \(BothInstrPageFaultM\) /else if (BothInstrPageFaultM \& ~BothInstrAccessFaultM) /
+pma_high|wally_pma|mmu/pmachecker.sv|s/\(SelRegions\[0\] \| PAOutOfRange\)/SelRegions[0]/
+tlb_napot|tlb_refine|mmu/tlb/tlbcamline.sv|s/assign MatchNAPOT = .*/assign MatchNAPOT = PTE_NAPOT;/
+tlb_giga|tlb_refine|mmu/tlb/tlbcamline.sv|s/assign Match2 = \(Query2 == Key2\) \| \(PageType > GIGAPAGE\)/assign Match2 = (Query2 == Key2) | (PageType > MEGAPAGE)/
+tlb_asid|tlb_refine|mmu/tlb/tlbcamline.sv|s/assign MatchASID = .*/assign MatchASID = 1'b1;/
+tlb_flush_g|tlb_refine|mmu/tlb/tlbcamline.sv|s/assign ShouldFlush = .*/assign ShouldFlush = TLBFlush \& ~PTE_G;/
+tlb_overlap|tlb_refine|mmu/tlb/tlbcamline.sv|s/\(TLBWrite & Overlap & ~WriteEnable\)/1'b0/
+tlb_overlap_g|tlb_refine|mmu/tlb/tlbcamline.sv|s/\(MatchASID \| WritePTE_G\)/MatchASID/
+tlb_overlap_n|tlb_refine|mmu/tlb/tlbcamline.sv|s/ \| \(WritePTE_NAPOT & Match0Upper\)//
+tlb_hit_flush|tlb_refine|mmu/tlb/tlbcam.sv|s/\|Matches & ~TLBFlush/|Matches/
+tlb_sum|tlb_refine|mmu/tlb/tlbcontrol.sv|s/ & PTE_U & ~STATUS_SUM\)/ \& PTE_U)/
+tlb_mxr|tlb_refine|mmu/tlb/tlbcontrol.sv|s/assign InvalidRead = .*/assign InvalidRead = ReadAccess \& ~PTE_R;/
+tlb_adue|tlb_refine|mmu/tlb/tlbcontrol.sv|s/ & ~TLBPageFault & ENVCFG_ADUE;/ \& ENVCFG_ADUE;/
+tlb_resv|tlb_refine|mmu/tlb/tlbramline.sv|s/reserved = \|d\[60:54\]/reserved = |d[59:54]/
+tlb_mixer|tlb_refine|mmu/tlb/tlbmixer.sv|s/44'h0000003FFFF, 44'h00007FFFFFF, 44'h00FFFFFFFFF/44'h0000003FFFF, 44'h0000FFFFFFF, 44'h00FFFFFFFFF/
+tlb_canon|tlb_refine|mmu/tlb/vm64check.sv|s/assign all0_55_47 = ~\|VAdr\[55:47\];/assign all0_55_47 = ~|VAdr[55:48];/
+tlb_lru|tlb_refine|mmu/tlb/tlblru.sv|s/assign AllUsed = .*/assign AllUsed = 1'b0;/
+walk_sum|hptw_refine|mmu/hptw.sv|s/ & \(~STATUS_SUM \| ~DTLBWalk\)\)/ \& ~STATUS_SUM)/
+walk_mprv|hptw_refine|mmu/hptw.sv|s/assign EffectivePrivilegeMode = .*/assign EffectivePrivilegeMode = PrivilegeModeW;/
+walk_misaligned|hptw_refine|mmu/hptw.sv|s/ImproperPrivilege \| InvalidOp \| Misaligned \|/ImproperPrivilege | InvalidOp |/
+walk_resv|hptw_refine|mmu/hptw.sv|s/ValidNonLeafPTE & \(\|PTE\[63:54\]\)/ValidNonLeafPTE \& (|PTE[62:54])/
+walk_dau|hptw_refine|mmu/hptw.sv|s/\(\|PTE\[7:6\] \| PTE\[4\]\)/(|PTE[7:6])/
+walk_dirty|hptw_refine|mmu/hptw.sv|s/assign SetDirty = .*/assign SetDirty = ~Dirty \& WriteAccess;/
+walk_zero|hptw_refine|mmu/hptw.sv|s/assign WriteAccess = MemRWM\[0\] \| CMOpM\[CMO_ZERO\];/assign WriteAccess = MemRWM[0];/
+walk_svvptc|hptw_refine|mmu/hptw.sv|s/assign InvalidPTEFaultM = .*/assign InvalidPTEFaultM = 1'b0;/
+walk_adue|hptw_refine|mmu/hptw.sv|s/ & ENVCFG_ADUE & ~OtherPageFault/ \& ~OtherPageFault/
+walk_wradr|hptw_refine|mmu/hptw.sv|s/ \| NextWalkerState == L4_RD\);/);/
+walk_stale|hptw_refine|mmu/hptw.sv|s/assign NextPTE2 = \(WalkDone \| /assign NextPTE2 = (/; s/UpdatePTE \| WalkDone \| \(NextWalkerState == IDLE\)/UpdatePTE | (NextWalkerState == IDLE)/
+walk_type|hptw_refine|mmu/hptw.sv|s/L3_RD:   NextPageType = TERAPAGE;/L3_RD:   NextPageType = GIGAPAGE;/
+walk_vpn|hptw_refine|mmu/hptw.sv|s/L1_ADR, L1_RD:  VPN = TranslationVAdr\[29:21\]/L1_ADR, L1_RD:  VPN = TranslationVAdr[20:12]/
+walk_cause|hptw_refine|mmu/hptw.sv|s/(assign HPTWStoreAmoPageFault   = .*)\(MemRWM\[0\] \| \(\|CMOpM\)\)/\1MemRWM[0]/
+walk_order|hptw_refine|mmu/hptw.sv|s/ITLBMissOrUpdateAF & ~MemAccessInFlightM/ITLBMissOrUpdateAF/
+walk_faultadr|hptw_refine|mmu/hptw.sv|s/~\(DTLBWriteM \| ITLBWriteF \| /~(ITLBWriteF | /
+lsu_gated|lsu_walk|lsu/lsu.sv|s/assign GatedStallW = StallW & ~SelHPTW;/assign GatedStallW = StallW;/
+lsu_hold|lsu_walk|lsu/lsu.sv|s/assign HoldAccessM = MemAccessDoneM & ~SelHPTW;/assign HoldAccessM = MemAccessDoneM;/
+lsu_fencei|lsu_walk|lsu/lsu.sv|s/assign FlushDCache = FlushDCacheM & ~SelHPTW;/assign FlushDCache = FlushDCacheM;/
+lsu_translate|lsu_walk|lsu/lsu.sv|s/assign DisableTranslation = SelHPTW \| FlushDCacheM;/assign DisableTranslation = FlushDCacheM;/
+lsu_flush|lsu_walk|lsu/lsu.sv|s/assign LSUFlushW = HPTWFlushW \| FlushW \| SelfFaultM;/assign LSUFlushW = FlushW | SelfFaultM;/
+lsu_owner|lsu_walk|lsu/lsu.sv|s/assign LSUFlushW = HPTWFlushW \| FlushW \| SelfFaultM;/assign LSUFlushW = HPTWFlushW | FlushW;/
+lsu_inflight|lsu_walk|lsu/lsu.sv|s/(assign MemAccessInFlightM  = ).*/\11'b0;/
+lsu_cmo|lsu_walk|lsu/lsu.sv|s/assign CacheCMOpM = \(~SelHPTW & ~HoldAccessM\)/assign CacheCMOpM = (~HoldAccessM)/
+lsu_replay|lsu_walk|mmu/hptw.sv|s/assign HPTWFlushW = \(AcceptReq & ~MemAccessDoneM\)/assign HPTWFlushW = (1'b0)/
+ifu_wait|ifu_walk|ifu/ifu.sv|s/assign CacheRWF = ~ITLBMissOrUpdateRawF & /assign CacheRWF = /
+ifu_fault|ifu_walk|ifu/ifu.sv|s/ \| InstrPageFaultF \| ITLBWalkFaultF;/ | InstrPageFaultF;/
+ifu_pulse|ifu_walk|ifu/ifu.sv|s/assign TLBFlush = sfencevmaM & ~StallMQ;/assign TLBFlush = sfencevmaM;/
+ifu_held|ifu_walk|ifu/ifu.sv|s/if \(reset \| ~StallF\) ITLBWalkFaultHeldF/if (reset) ITLBWalkFaultHeldF/
+ifu_mask|ifu_walk|ifu/ifu.sv|s/assign ITLBMissOrUpdateAF = ITLBMissOrUpdateRawF & ~ITLBWalkFaultF;/assign ITLBMissOrUpdateAF = ITLBMissOrUpdateRawF;/
+ifu_spill|ifu_walk|ifu/spill.sv|s/ & ~ITLBMissOrUpdateRawF &$/ \&/
+fence_all|join_equiv|privileged/privdec.sv|s/assign sfencevmaAllM = .*/assign sfencevmaAllM = 1'b0;/
+fence_rs1|join_equiv|privileged/privdec.sv|s/assign sfencevmaAllM = sfencevmaM & ~\|InstrM\[24:20\];/assign sfencevmaAllM = sfencevmaM \& ~|InstrM[24:15];/
+lsu_done|lsu_walk|lsu/lsu.sv|s/if \(reset \| FlushW \| ~StallW\) MemAccessDoneM/if (reset | FlushW | ~StallW | HPTWInstrAccessFaultF) MemAccessDoneM/
+stall_m|lsu_walk|hazard/hazard.sv|s/assign StallM = StallMCause \| StallW;/assign StallM = StallMCause | (IFUStallF \& ~FlushDCause) | ((LSUStallM | WaitM) \& ~FlushWCause);/
+stall_fault|ifu_walk|ifu/ifu.sv|s/if \(reset \| ~StallF\) ITLBWalkFaultHeldF/if (reset | ~StallF | FlushD) ITLBWalkFaultHeldF/
+core_inval|core_ctl|ieu/controller.sv|s/(assign FenceD = SFenceVmaD) \| SFenceInvalIrD/\1/
+core_fencei|core_ctl|ieu/controller.sv|s/(assign FenceD = SFenceVmaD \| SFenceInvalIrD) \| FenceXD;/\1;/
+core_store|core_ctl|ieu/controller.sv|s/assign StoreStallD = MemRWD\[1\] & MemRWE\[0\];/assign StoreStallD = 1'b0;/
+core_stall|core_ctl|ieu/controller.sv|s/(assign StructuralStallD = .*);/\1 | PrivilegedE;/
+core_mode|core_ctl|privileged/privmode.sv|s/~StallW, NextPrivilegeModeM/1'b1, NextPrivilegeModeM/
+core_satp|core_ctl|privileged/csrs.sv|s/ & LegalSatpModeM;/;/
+core_mprv|core_ctl|privileged/csrsr.sv|s/STATUS_MPRV_INT <= 1'b0; \/\/ always clear MPRV/STATUS_MPRV_INT <= STATUS_MPRV_INT;/
+core_fault|core_ctl|privileged/privpiperegs.sv|s/faultregM\(clk, reset, FlushM, ~StallM,/faultregM(clk, reset, FlushM, 1'b1,/
+core_div|core_ctl|hazard/hazard.sv|s/assign StallECause = \(DivBusyE \| FDivBusyE\) & ~FlushECause;/assign StallECause = 1'b0;/
+core_all|core_ctl|privileged/privdec.sv|s/assign sfencevmaAllM = sfencevmaM & ~\|InstrM\[24:20\];/assign sfencevmaAllM = sfencevmaM;/
+fence_flush|ifu_walk|hazard/hazard.sv|s/assign FlushDCause = TrapM \| RetM \| CSRWriteFenceM \| BPWrongE;/assign FlushDCause = TrapM | RetM | BPWrongE;/
+moves_all|moves|ifu/ifu.sv|s/assign TLBFlushAll = sfencevmaAllM & ~StallMQ;/assign TLBFlushAll = 1'b0;/
+moves_refetch|moves|hazard/hazard.sv|s/assign FlushDCause = TrapM \| RetM \| CSRWriteFenceM \| BPWrongE;/assign FlushDCause = TrapM | RetM | BPWrongE;/
+walk_pcmove|hptw_refine|mmu/hptw.sv|s/assign DTLBWalk = DTLBWalkPending;.*/logic [P.XLEN-1:0] PCQ; always_ff @(posedge clk) PCQ <= PCSpillF; assign DTLBWalk = DTLBWalkPending \& ~(~ITLBWalkPending \& WalkerState == LEAF \& PCQ != PCSpillF);/
+lsu_pcmove|lsu_walk|mmu/hptw.sv|s/assign DTLBWalk = DTLBWalkPending;.*/logic [P.XLEN-1:0] PCQ; always_ff @(posedge clk) PCQ <= PCSpillF; assign DTLBWalk = DTLBWalkPending \& ~(~ITLBWalkPending \& WalkerState == LEAF \& PCQ != PCSpillF);/
+lsu_stall|lsu_walk|mmu/hptw.sv|s/assign HPTWStall = \(WalkerState != IDLE\) \| AcceptReq;/assign HPTWStall = (WalkerState != IDLE \& WalkerState != FAULT) | AcceptReq;/
+lsu_marked|lsu_walk|lsu/lsu.sv|s/(assign MemAccessPerformedM .*) & ~SelHPTW;/\1;/
+walk_stuck|lsu_walk|mmu/hptw.sv|s/^(      FAULT:      if \()CommittedF\)/\11'b1)/
+walk_845|lsu_walk|mmu/hptw.sv|s/^(      FAULT:      if \()CommittedF\)/\11'b0)/
+walk_restart|lsu_walk|mmu/hptw.sv|/hptw-update-pte-wait/{n;s/NextWalkerState = LEAF/NextWalkerState = InitialWalkerState/}
+walk_chain|lsu_walk|mmu/hptw.sv|s/else if \(DTLBWalk & ITLBWalkPending\) /else if (DTLBWalk) /
+walk_nofill|lsu_walk|mmu/hptw.sv|s/^(  assign DTLBWriteM = .*) & DTLBWalk;/\1 \& DTLBWalk \& ~ITLBWalkPending;/
+ifu_refetch|ifu_walk|ifu/spill.sv|s/STATE_SPILL: if \(StallF\) /STATE_SPILL: if (IFUCacheBusStallF) /
+ifu_commit|ifu_walk|ebu/buscachefsm.sv|s/ & ~\(READ_ONLY_CACHE & CurrState == MEM3\);/;/
+bus_both|bus_time|ebu/ebufsmarb.sv|s/assign LSUDisable = \(CurrState != ARBITRATE\) & IFUReqDelay;/assign LSUDisable = IFUReqDelay;/
+bus_stays|bus_time|ebu/ebufsmarb.sv|s/ARBITRATE: if \(HREADY & ~both\) /ARBITRATE: if (HREADY \& ~both \& ~IFUReqDelay) /
+bus_evict|bus_time|cache/cacheway.sv|s/end else assign Dirty = 1'b0;/end else assign Dirty = 1'b1;/
+model_fill|tlb_on|model:tlb_on_model.sv|s/Lookup & Canonical & ~TLBFlush & Filled & Covers/Filled \& Covers/
+model_kept|tlb_on|model:tlb_on_model.sv|s/^(    Kept   <= ~reset & ~TLBWrite) & ~TLBFlush/\1/
+model_pmppriv|pmp_any|model:pmp_any.sv|s/(assign Inputs = \{PhysicalAddress\[55:6\], )EffectivePrivilegeModeW/\12'b0/
+model_pmpblock|pmp_any|model:pmp_any.sv|s/assign Inputs = \{PhysicalAddress\[55:6\]/assign Inputs = {1'b0, PhysicalAddress[55:7]/
+model_bpred|bpred|model:bpred_any.sv|s/, IClassWrongM\}\);/}); assign IClassWrongM = 1'b0;/; s/P.XLEN \+ 10/P.XLEN + 9/
+bpred_redirect|bpred|ifu/bpred/bpred.sv|s/assign BPRedirectD = 1'b0;/assign BPRedirectD = BPWrongE;/
+burst_walker|lsu_walk|mmu/hptw.sv|s/assign HPTWFlushW = \(AcceptReq & ~MemAccessDoneM\)/assign HPTWFlushW = (AcceptReq \& ~MemAccessDoneM) | (WalkerState != IDLE \& MemAccessInFlightM)/
+burst_fault|lsu_walk|lsu/lsu.sv|s/assign LSUFlushW = HPTWFlushW \| FlushW \| SelfFaultM;/assign LSUFlushW = HPTWFlushW | FlushW | (SelfFaultM | ~SelHPTW \& BusCommittedM \& ~DCacheCommittedM \& ~MemAccessDoneM \& ITLBMissOrUpdateAF);/

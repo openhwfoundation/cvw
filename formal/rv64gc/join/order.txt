@@ -1,0 +1,47 @@
+# Groups of theorems that need less than all assumptions of their design in the same cycle.  order.py reads this file, and order.sh proves the lines.
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+# proof, top module, theorems ; assumptions and models that they need only for the last cycle ; the step that proves it.   * stands for any text
+# model.sv:theorem means that part of a model.  All other theorems of a design are taken to need every assumption of the design in the same cycle.
+
+cache dcache_refine thm_model_commit ; cacheenv.req_* busenv.req_* ; order: CacheCommitted of the data cache first
+cache icache_refine thm_model_commit ; cacheenv.req_* busenv.req_* ; order: CacheCommitted of the instruction cache first
+cache dcache_refine thm_model_stall thm_model_miss thm_model_access thm_model_rw ; ALL cacheenv.req_* busenv.req_* BUT cacheenv.req_afterflush cacheenv.req_wait cacheenv.req_onekind ; order: the control of the data cache
+cache icache_refine thm_model_stall thm_model_miss thm_model_access thm_model_rw ; ALL cacheenv.req_* busenv.req_* BUT cacheenv.req_setread cacheenv.req_wait ; order: the control of the instruction cache
+cache dcache_refine thm_model_adr ; ALL cacheenv.req_* busenv.req_* BUT cacheenv.req_afterflush cacheenv.req_hold cacheenv.req_onekind cacheenv.req_setreset ; order: the address of the data cache
+cache icache_refine thm_model_adr ; cacheenv.req_* busenv.req_* ; order: the address of the instruction cache
+
+mmu lsu_walk ports.rules.thm_mode ports.rules.thm_fetch ports.rules.thm_cmo ports.rules.thm_all ; fetch.rules.req_first fetch.rules.req_committed fetch.rules.req_miss fetch.rules.req_waits fetch.rules.req_once fetch.rules.req_quiet fetchtime.rules.req_* bus.rules.req_* fetch.rules.req_pc req_spilllost req_wfilimit req_alias t5.req_samemode tlb_on_model.sv cache_model.sv ; order: the rules of the data TLB before every answer
+mmu ifu_walk ports.rules.thm_mode ports.rules.thm_fetch ports.rules.thm_cmo ports.rules.thm_all ; walker.rules.req_* fill.rules.req_write req_walkmoves t5.req_samemode req_withdrawn req_dropped tlb_on_model.sv cache_model.sv ; order: the rules of the instruction TLB before every answer
+mmu tlb_refine thm_* ; ports.rules.req_write entry_in.rules.req_entry ; order: the dtlb before its write, the same for itlb, dtlb_on and itlb_on (../mmu/order.sh)
+mmu lsu_walk dut.bus.dcache.dcache.env.req_afterflush dut.bus.dcache.dcache.env.req_wait dut.bus.dcache.dcache.env.req_onekind dut.bus.dcache.dcache.env.req_setreset ; fetch.rules.req_first fetch.rules.req_committed fetch.rules.req_miss fetch.rules.req_waits fetch.rules.req_once fetch.rules.req_quiet fetchtime.rules.req_* bus.rules.req_* fetch.rules.req_pc req_spilllost req_wfilimit req_alias t5.req_samemode cache_model.sv ; order: the LSU's first requests before the data cache answers
+mmu lsu_walk dut.bus.dcache.dcache.env.req_hold ; fetch.rules.req_first fetch.rules.req_committed fetch.rules.req_miss fetch.rules.req_waits fetch.rules.req_once fetch.rules.req_quiet fetchtime.rules.req_* bus.rules.req_* req_spilllost req_wfilimit req_alias t5.req_samemode cache_model.sv ; order: the LSU holds a request before the data cache answers
+mmu ifu_walk dut.bus.icache.icache.env.req_setread dut.bus.icache.icache.env.req_wait ; walker.rules.req_* fill.rules.req_write req_dropped req_walkmoves t5.req_samemode cache_model.sv:thm_model_stall cache_model.sv:thm_model_miss cache_model.sv:thm_model_access cache_model.sv:thm_model_rw cache_model.sv:thm_model_adr cache_model.sv:thm_model_data ; order: the IFU's first requests before the instruction cache answers
+mmu bus_time bus.rules.thm_* ; lsuburst.rules.req_flush ifuburst.rules.req_flush ; order: the arbiter before the flushes (../mmu/order.sh)
+mmu ifu_walk pmpports.rules.thm_kind ; walker.rules.req_* fill.rules.req_write req_walkmoves t5.req_samemode req_withdrawn req_dropped tlb_on_model.sv cache_model.sv pmp_any.sv ; order: the kind of access of a fetch before every answer
+mmu lsu_walk pmpports.rules.thm_kind ; fetch.rules.req_first fetch.rules.req_committed fetch.rules.req_miss fetch.rules.req_waits fetch.rules.req_once fetch.rules.req_quiet fetchtime.rules.req_* bus.rules.req_* fetch.rules.req_pc req_spilllost req_wfilimit req_alias t5.req_samemode tlb_on_model.sv cache_model.sv pmp_any.sv ; order: the kind of data access before every answer
+mmu ifu_walk fetch.rules.thm_* fetchtime.rules.thm_* ; walker.rules.req_* fill.rules.req_write req_dropped req_withdrawn cache_model.sv:thm_model_data ; order: the IFU's promises before the walker
+mmu ifu_walk dut.bus.icache.icache.env.req_* ibusenv.req_* ; cache_model.sv:thm_model_data ; order: the IFU's requests before the data of the instruction cache
+mmu lsu_walk dut.bus.dcache.dcache.env.req_* dbusenv.req_* ; cache_model.sv:thm_model_data ; order: the LSU's requests before the data of the data cache
+
+coreall rv64gc_refine *dcache.env.req_afterflush *dcache.env.req_wait *dcache.env.req_onekind *dcache.env.req_setreset *dcache.env.req_hold *icache.env.req_setread *icache.env.req_wait ; cache_model.sv:thm_model_stall cache_model.sv:thm_model_miss cache_model.sv:thm_model_access cache_model.sv:thm_model_rw cache_model.sv:thm_model_adr cache_model.sv:thm_model_data ; order: the core's first requests before the caches answer
+coreall rv64gc_refine rule*.req_samemode ; tlb_on_model.sv cache_model.sv ; order: the core's rule for the paging mode before every answer
+coreall rv64gc_refine *env.req_* thm_ex* thm_dropped ; cache_model.sv:thm_model_data ; order: the core's requests and exclusions before the data of the caches
+why rv64gc_refine thm_why_withdrawn thm_why_gone thm_why_lostfault thm_why_spilllost thm_why_nostall thm_why_modemix thm_why_wfilimit thm_why_typelost ; cache_model.sv ; order: the reason for each exclusion but WalkMoves before the caches and TLBs answer
+why rv64gc_refine thm_why_walkmoves ; cache_model.sv ; order: the reason for WalkMoves before the caches answer
+why rv64gc_refine thm_why_none ; cache_model.sv:thm_model_data ; order: the requests of a good program, and that it has no exclusion, before the data of the caches
+units mdu_equiv busy ; funct3 ; order: DivBusyE without the core's rule for Funct3M
+
+# Sail has steps and no cycles.  These are about the state before a step, which is the state after the last one
+sail arith_equiv * ; misa_m ; the state before the step
+sail decode_equiv * ; misa xl mode ; the state before the step
+sail jump_equiv * ; misa pc_even ; the state before the step
+sail access_equiv * ; mode csrs absent fetched ; the state before the step
+sail fpaccess_equiv * ; mode csrs absent fetched ; the state before the step
+sail fp_equiv * ; mode csrs sd pc ; the state before the step
+sail fdecode_equiv * ; misa xl mode ; the state before the step
+sail atomic_equiv * ; mode csrs absent res_in ; the state before the step
+sail cbo_equiv * ; mode csrs absent env ; the state before the step
+sail prefetch_equiv * ; mode csrs absent ; the state before the step
+sail fetch_equiv * ; mode csrs absent pc_even ; the state before the step
+sail pmp_equiv * ; entry[*].req_cfg entry[*].req_adr ; the state before the step
+sail chain_equiv * ; csrs ; the state before the step

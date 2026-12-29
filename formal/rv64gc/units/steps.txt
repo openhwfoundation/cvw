@@ -1,0 +1,759 @@
+sail enabled
+sail enabled covers
+certificate sail enabled
+ring ring_expand (yices)
+ring ring_expand (z3)
+timing step1_load (uf_bitwuzla)
+timing step1_load (uf_yices)
+timing step2_stall (uf_bitwuzla)
+timing step2_stall (uf_yices)
+timing step3_terms (bitwuzla)
+timing step3_terms
+timing step4_thm (bitwuzla)
+timing step4_thm
+timing step5_hold (bitwuzla)
+timing step5_hold (yices)
+timing covers
+mdu step1_
+mdu step2_
+mdu step3_
+mdu busy
+mdu covers
+sailmul low_ (bitwuzla)
+sailmul low_ (yices)
+sailmul eq_ (ufr_bitwuzla)
+sailmul eq_ (ufr_z3)
+sailmul sail_ok (bitwuzla)
+sailmul sail_ok
+sailmul covers
+case2 step1_split (yices)
+case0 step1_split (yices)
+case1 step1_split (yices)
+case2 step1_split (cvc5)
+case0 step1_split (cvc5)
+case1 step1_split (cvc5)
+case2 step2_sum (bitwuzla)
+case0 step2_sum (bitwuzla)
+case1 step2_sum (bitwuzla)
+case2 step2_sum (yices)
+case0 step2_sum (yices)
+case1 step2_sum (yices)
+case2 step3_thm (bitwuzla)
+case0 step3_thm (bitwuzla)
+case1 step3_thm (bitwuzla)
+case2 step3_thm (yices)
+case0 step3_thm (yices)
+case1 step3_thm (yices)
+case2 covers
+case0 covers
+case1 covers
+case3 step1_split (yices)
+case3 step1_split (cvc5)
+case4 step1_split (yices)
+case5 step1_split (yices)
+case3 step2_sum (bitwuzla)
+case4 step1_split (cvc5)
+case3 step2_sum (yices)
+case4 step2_sum (bitwuzla)
+case5 step1_split (cvc5)
+case3 step3_thm (bitwuzla)
+case4 step2_sum (yices)
+case3 step3_thm (yices)
+case3 covers
+case4 step3_thm (bitwuzla)
+case4 step3_thm (yices)
+case4 covers
+case6 step1_split (yices)
+case5 step2_sum (bitwuzla)
+case6 step1_split (cvc5)
+case7 step1_split (yices)
+case5 step2_sum (yices)
+case7 step1_split (cvc5)
+case6 step2_sum (bitwuzla)
+case6 step2_sum (yices)
+case7 step2_sum (bitwuzla)
+case7 step2_sum (yices)
+case6 step3_thm (bitwuzla)
+case5 step3_thm (bitwuzla)
+case6 step3_thm (yices)
+case5 step3_thm (yices)
+case7 step3_thm (bitwuzla)
+case6 covers
+case5 covers
+case7 step3_thm (yices)
+case7 covers
+case8 step1_split (yices)
+case9 step1_split (yices)
+case10 step1_split (yices)
+case9 step1_split (cvc5)
+case8 step1_split (cvc5)
+case10 step1_split (cvc5)
+case8 step2_sum (bitwuzla)
+case10 step2_sum (bitwuzla)
+case8 step2_sum (yices)
+case9 step2_sum (bitwuzla)
+case8 step3_thm (bitwuzla)
+case8 step3_thm (yices)
+case8 covers
+case10 step2_sum (yices)
+case11 step1_split (yices)
+case10 step3_thm (bitwuzla)
+case9 step2_sum (yices)
+case10 step3_thm (yices)
+case10 covers
+case9 step3_thm (bitwuzla)
+case11 step1_split (cvc5)
+case12 step1_split (yices)
+case9 step3_thm (yices)
+case9 covers
+case11 step2_sum (bitwuzla)
+case11 step2_sum (yices)
+case11 step3_thm (bitwuzla)
+case13 step1_split (yices)
+case12 step1_split (cvc5)
+case11 step3_thm (yices)
+case11 covers
+case14 step1_split (yices)
+case13 step1_split (cvc5)
+case14 step1_split (cvc5)
+case12 step2_sum (bitwuzla)
+case12 step2_sum (yices)
+case12 step3_thm (bitwuzla)
+case12 step3_thm (yices)
+case12 covers
+case15 step1_split (yices)
+case15 step1_split (cvc5)
+case15 step2_sum (bitwuzla)
+case15 step2_sum (yices)
+case15 step3_thm (bitwuzla)
+case15 step3_thm (yices)
+case14 step2_sum (bitwuzla)
+case15 covers
+case14 step2_sum (yices)
+case14 step3_thm (bitwuzla)
+case14 step3_thm (yices)
+case14 covers
+case13 step2_sum (bitwuzla)
+case13 step2_sum (yices)
+case13 step3_thm (bitwuzla)
+case13 step3_thm (yices)
+case13 covers
+free free_ (bitwuzla)
+free free_
+free covers
+addiw step1_
+upper step1_
+addiw step2_
+itype step1_
+upper step2_
+addiw step3_
+itype step2_
+upper step3_
+itype step3_
+upper step4_ (bitwuzla)
+addiw step4_ (bitwuzla)
+itype step4_ (bitwuzla)
+addiw step4_
+addiw sail_ok
+upper step4_
+upper sail_ok
+addiw covers
+upper covers
+itype step4_
+itype sail_ok
+itype covers
+shiftiw step1_
+shifti step1_
+shifti step2_
+shiftiw step2_
+shifti step3_
+shiftiw step3_
+addsub step1_
+addsub step2_
+addsub step3_
+shiftiw step4_ (bitwuzla)
+addsub step4_ (bitwuzla)
+shifti step4_ (bitwuzla)
+shiftiw step4_
+shiftiw sail_ok
+shiftiw covers
+addsub step4_
+addsub sail_ok
+addsub covers
+shifti step4_
+shifti sail_ok
+shifti covers
+slt step1_
+slt step2_
+slt step3_
+logic step1_
+logic step2_
+logic step3_
+slt step4_ (bitwuzla)
+shift step1_
+shift step2_
+shift step3_
+logic step4_ (bitwuzla)
+slt step4_
+slt sail_ok
+slt covers
+shift step4_ (bitwuzla)
+logic step4_
+logic sail_ok
+logic covers
+shift step4_
+shift sail_ok
+shift covers
+addsubw step1_
+addsubw step2_
+addsubw step3_
+addsubw step4_ (bitwuzla)
+shiftw step1_
+shiftw step2_
+addsubw step4_
+addsubw sail_ok
+shiftw step3_
+addsubw covers
+shiftw step4_ (bitwuzla)
+shiftw step4_
+shiftw sail_ok
+shiftw covers
+rori step1_
+rori step2_
+rori step3_
+rotw step1_
+rotw step2_
+rotw step3_
+zba step1_
+zba step2_
+zba step3_
+rotw step4_ (bitwuzla)
+zba step4_ (bitwuzla)
+rotw step4_
+rotw sail_ok
+rotw covers
+rot step1_
+rot step2_
+rot step3_
+zba step4_
+zba sail_ok
+zba covers
+rori step4_ (bitwuzla)
+logicn step1_
+logicn step2_
+logicn step3_
+logicn step4_ (bitwuzla)
+logicn step4_
+logicn sail_ok
+logicn covers
+rori step4_
+rori sail_ok
+rori covers
+minmax step1_
+minmax step2_
+minmax step3_
+rot step4_ (bitwuzla)
+extend step1_
+extend step2_
+extend step3_
+extend step4_ (bitwuzla)
+minmax step4_ (bitwuzla)
+extend step4_
+extend sail_ok
+extend covers
+rot step4_
+rot sail_ok
+rot covers
+bytes step1_
+bytes step2_
+bytes step3_
+minmax step4_
+minmax sail_ok
+cpop step1_
+bytes step4_ (bitwuzla)
+minmax covers
+cpop step2_
+cpop step3_
+bytes step4_
+bytes sail_ok
+bytes covers
+cpopw step1_
+cpopw step2_
+cpopw step3_
+cpopw step4_ (bitwuzla)
+cpopw step4_
+cpopw sail_ok (bitwuzla)
+clz step1_
+clz step2_
+cpopw sail_ok
+clz step3_
+cpopw covers
+clz step4_ (bitwuzla)
+cpop step4_ (bitwuzla)
+clz step4_
+clz sail_ok
+clz covers
+clzw step1_
+clzw step2_
+clzw step3_
+clzw step4_ (bitwuzla)
+ctz step1_
+clzw step4_
+clzw sail_ok
+clzw covers
+ctz step2_
+ctz step3_
+ctz step4_ (bitwuzla)
+ctz step4_
+ctz sail_ok
+ctz covers
+ctzw step1_
+ctzw step2_
+ctzw step3_
+ctzw step4_ (bitwuzla)
+ctzw step4_
+ctzw sail_ok
+ctzw covers
+cpop step4_
+cpop sail_ok (bitwuzla)
+cpop sail_ok
+cpop covers
+bitimm step1_
+bitimm step2_
+bitimm step3_
+bit step1_
+bit step2_
+bit step3_
+bitimm step4_ (bitwuzla)
+bit step4_ (bitwuzla)
+pack step1_
+pack step2_
+pack step3_
+pack step4_ (bitwuzla)
+bitimm step4_
+bitimm sail_ok
+bitimm covers
+pack step4_
+pack sail_ok (bitwuzla)
+pack sail_ok
+pack covers
+bit step4_
+bit sail_ok
+bit covers
+czero step1_
+czero step2_
+czero step3_
+czero step4_ (bitwuzla)
+czero step4_
+czero sail_ok
+czero covers
+clmul step1_
+clmul step2_
+clmul step3_
+clmulh step1_
+clmulh step2_
+clmulh step3_
+clmulr step1_
+clmulr step2_
+clmulr step3_
+clmul step4_ (bitwuzla)
+clmulh step4_ (bitwuzla)
+clmulr step4_ (bitwuzla)
+clmulr step4_
+clmulr step5_ (bitwuzla)
+clmulr step5_
+clmulr sail_ok
+clmulr covers
+xperm8 step1_
+xperm8 step2_
+xperm8 step3_
+xperm8 step4_ (bitwuzla)
+clmul step4_
+clmul step5_ (bitwuzla)
+clmul step5_
+clmul sail_ok
+clmul covers
+xperm8 step4_
+xperm8 step5_ (bitwuzla)
+xperm8 step5_
+xperm8 sail_ok
+xperm8 covers
+xperm4 step1_
+xperm4 step2_
+xperm4 step3_
+xperm4 step4_ (bitwuzla)
+clmulh step4_
+clmulh step5_ (bitwuzla)
+clmulh step5_
+clmulh sail_ok
+clmulh covers
+aesenc step1_
+xperm4 step4_
+aesenc step2_
+aesenc step3_
+xperm4 step5_ (bitwuzla)
+xperm4 step5_
+xperm4 sail_ok
+xperm4 covers
+aesenc step4_ (bitwuzla)
+aesdec step1_
+aesdec step2_
+aesdec step3_
+aesenc step4_
+aesenc step5_ (bitwuzla)
+aeskey step1_
+aeskey step2_
+aesenc step5_
+aesenc sail_ok (bitwuzla)
+aeskey step3_
+aesenc sail_ok
+aesenc covers
+sha256 step1_
+sha256 step2_
+sha256 step3_
+sha256 step4_ (bitwuzla)
+sha256 step4_
+sha256 step5_ (bitwuzla)
+sha256 step5_
+sha256 sail_ok
+sha256 covers
+sha512s step1_
+sha512s step2_
+sha512s step3_
+sha512s step4_ (bitwuzla)
+sha512s step4_
+sha512s step5_ (bitwuzla)
+sha512s step5_
+sha512s sail_ok (bitwuzla)
+sha512s sail_ok
+sha512s covers
+aesdec step4_
+aesdec step5_ (bitwuzla)
+aesdec step5_
+aesdec sail_ok (bitwuzla)
+aesdec sail_ok
+aesdec covers
+sha512g step1_
+sha512g step2_
+sha512g step3_
+sha512g step4_ (bitwuzla)
+sha512g step4_
+sha512g step5_ (bitwuzla)
+sha512g step5_
+sha512g sail_ok (bitwuzla)
+sha512g sail_ok
+sha512g covers
+aeskey step4_
+aeskey step5_ (bitwuzla)
+aeskey step5_
+aeskey sail_ok (bitwuzla)
+aeskey sail_ok
+aeskey covers
+caddiw eq_ (bitwuzla)
+addi4spn eq_ (bitwuzla)
+addi eq_ (bitwuzla)
+addi4spn eq_
+caddiw eq_
+addi4spn sail_ok (bitwuzla)
+caddiw sail_ok (bitwuzla)
+addi4spn sail_ok
+caddiw sail_ok
+caddiw covers
+addi4spn covers
+addi eq_
+addi sail_ok (bitwuzla)
+addi sail_ok
+addi covers
+li eq_ (bitwuzla)
+lui eq_ (bitwuzla)
+li eq_
+li sail_ok (bitwuzla)
+li sail_ok
+li covers
+lui eq_
+shiftr eq_ (bitwuzla)
+lui sail_ok (bitwuzla)
+lui sail_ok
+lui covers
+shiftr eq_
+shiftr sail_ok (bitwuzla)
+shiftr sail_ok
+shiftr covers
+subxor eq_ (bitwuzla)
+orand eq_ (bitwuzla)
+shiftl eq_ (bitwuzla)
+subxor eq_
+subxor sail_ok (bitwuzla)
+subxor sail_ok
+subxor covers
+orand eq_
+orand sail_ok (bitwuzla)
+orand sail_ok
+orand covers
+shiftl eq_
+shiftl sail_ok (bitwuzla)
+shiftl sail_ok
+shiftl covers
+rtypew eq_ (bitwuzla)
+rtypew eq_
+rtypew sail_ok (bitwuzla)
+rtypew sail_ok
+rtypew covers
+ntl eq_ (bitwuzla)
+ntl eq_
+ntl sail_ok (bitwuzla)
+ntl sail_ok
+ntl covers
+move eq_ (bitwuzla)
+not eq_ (bitwuzla)
+not eq_
+not sail_ok (bitwuzla)
+not sail_ok
+not covers
+ext eq_ (bitwuzla)
+ext eq_
+zextw eq_ (bitwuzla)
+ext sail_ok (bitwuzla)
+ext sail_ok
+ext covers
+zextw eq_
+zextw sail_ok (bitwuzla)
+zextw sail_ok
+zextw covers
+move eq_
+move sail_ok (bitwuzla)
+move sail_ok
+move covers
+cmul eq_ (bitwuzla)
+cmul eq_
+cmul sail_ok (bitwuzla)
+cmul sail_ok
+cmul covers
+loadw eq_ (bitwuzla)
+loadw eq_
+loadw sail_ok (bitwuzla)
+loadw sail_ok
+loadw covers
+loadd eq_ (bitwuzla)
+loadd eq_
+loadd sail_ok (bitwuzla)
+loadd sail_ok
+loadd covers
+loadz eq_ (bitwuzla)
+loadz eq_
+loadz sail_ok (bitwuzla)
+loadz sail_ok
+loadz covers
+storew eq_ (bitwuzla)
+storew eq_
+storew sail_ok (bitwuzla)
+storew sail_ok
+storew covers
+stored eq_ (bitwuzla)
+stored eq_
+stored sail_ok (bitwuzla)
+stored sail_ok
+stored covers
+storez eq_ (bitwuzla)
+storez eq_
+storez sail_ok (bitwuzla)
+storez sail_ok
+storez covers
+fp eq_ (bitwuzla)
+fp eq_
+jump eq_ (bitwuzla)
+fp sail_ok (bitwuzla)
+fp sail_ok
+jump eq_
+fp covers
+jump sail_ok (bitwuzla)
+jump sail_ok
+jump covers
+jumpr eq_ (bitwuzla)
+jumpr eq_
+jumpr sail_ok (bitwuzla)
+jumpr sail_ok
+jumpr covers
+ebreak eq_ (bitwuzla)
+ebreak eq_
+ebreak sail_ok (bitwuzla)
+branch eq_ (bitwuzla)
+ebreak sail_ok
+ebreak covers
+branch eq_
+branch sail_ok (bitwuzla)
+branch sail_ok
+branch covers
+facts ring_ (yices)
+facts ring_ (z3)
+power power_thm (bitwuzla)
+power power_thm (yices)
+times scale_ (yices)
+times scale_ (z3)
+times scale_ (bitwuzla)
+chain chain_ (yices)
+chain chain_ (z3)
+linear0 linear (bitwuzla)
+linear0 linear (yices)
+linear0 linear (z3)
+linear1 linear (bitwuzla)
+linear1 linear (yices)
+linear1 linear (z3)
+linear2 linear (bitwuzla)
+linear2 linear (yices)
+linear2 linear (z3)
+linear3 linear (bitwuzla)
+linear3 linear (yices)
+linear3 linear (z3)
+linear4 linear (bitwuzla)
+linear4 linear (yices)
+linear4 linear (z3)
+linear5 linear (bitwuzla)
+linear5 linear (yices)
+linear5 linear (z3)
+linear6 linear (bitwuzla)
+linear6 linear (yices)
+linear6 linear (z3)
+linear7 linear (bitwuzla)
+linear7 linear (yices)
+linear7 linear (z3)
+linear8 linear (bitwuzla)
+linear8 linear (yices)
+linear8 linear (z3)
+def def_div (cvc5int)
+unique u0_ (ufr_bitwuzla)
+unique u0_ (ufr_yices)
+unique u1_ (uf_bitwuzla)
+unique u1_ (uf_yices)
+unique u2_ (bitwuzla)
+unique u2_ (yices)
+unique u3_ (ufr_bitwuzla)
+unique u3_ (ufr_yices)
+unique unique_result (uf_bitwuzla)
+unique unique_result (uf_yices)
+unique covers
+final f1_ (uf_bitwuzla)
+final f1_ (uf_yices)
+final f3_ (uf_bitwuzla)
+final f3_ (uf_yices)
+final f2_ (uf_bitwuzla)
+final f2_ (uf_yices)
+final f4_ (uf_bitwuzla)
+final f4_ (uf_yices)
+final f5_ (ufr_bitwuzla)
+final f5_ (ufr_yices)
+final f6_ (uf_bitwuzla)
+final f6_ (uf_yices)
+final f7_ (uf_bitwuzla)
+final f7_ (uf_yices)
+final covers
+stage digit (bitwuzla)
+stage digit
+stage est_range (bitwuzla)
+stage est_range
+stage sel_range (bitwuzla)
+stage sel_range
+stage thm_ (bitwuzla)
+stage thm_
+stage covers
+pre s_ (bitwuzla)
+pre s_
+pre covers
+idiv ctl_ (bitwuzla)
+idiv ctl_
+idiv inv_ first state (bitwuzla)
+idiv inv_low (bitwuzla)
+idiv inv_low
+idiv inv_uhigh (bitwuzla)
+idiv inv_uhigh
+idiv inv_end (bitwuzla)
+idiv inv_end
+idiv inv_c (bitwuzla)
+idiv inv_c
+idiv inv_usize (bitwuzla)
+idiv inv_usize
+idiv inv_u (bitwuzla)
+idiv inv_u
+idiv inv_range (bitwuzla)
+idiv inv_range
+idiv eq0_ (bitwuzla)
+idiv eq0_ (yices)
+idiv eq1_ (uf_bitwuzla)
+idiv eq1_ (uf_yices)
+idiv eq2_ (bitwuzla)
+idiv eq2_
+idiv eq3_ (uf_bitwuzla)
+idiv eq3_ (uf_yices)
+idiv dig1_ (bitwuzla)
+idiv dig1_
+idiv dig2_ (bitwuzla)
+idiv dig2_
+idiv dig3_ (yices)
+idiv dig3_
+idiv eq4_ (uf_bitwuzla)
+idiv eq4_ (uf_yices)
+idiv stp1_ (uf_bitwuzla)
+idiv stp1_ (uf_yices)
+idiv stp2_ (uf_yices)
+idiv stp2_
+idiv stp3_ (uf_bitwuzla)
+idiv stp3_ (uf_yices)
+idiv eq5_ (uf_bitwuzla)
+idiv eq5_ (uf_yices)
+idiv eqn_ first state (bitwuzla)
+idiv eqn_sum (uf_bitwuzla)
+idiv eqn_sum (uf_yices)
+idiv end0_ (ufr_bitwuzla)
+idiv end0_ (ufr_yices)
+idiv end1_ (bitwuzla)
+idiv end1_
+idiv end2_ (uf_bitwuzla)
+idiv end2_ (uf_yices)
+idiv end3_ (bitwuzla)
+idiv end3_
+idiv end4_ (uf_bitwuzla)
+idiv end4_ (uf_yices)
+idiv end5_ (ufr_bitwuzla)
+idiv end5_ (ufr_yices)
+idiv end6_ (uf_bitwuzla)
+idiv end6_ (uf_yices)
+idiv end7_ (bitwuzla)
+idiv end7_
+idiv thm_result (uf_bitwuzla)
+idiv thm_result (uf_yices)
+idiv time_ (bitwuzla)
+idiv time_
+idiv covers
+fpu hz_ (bitwuzla)
+fpu hz_
+fpu use_ (bitwuzla)
+fpu use_
+fpu top_ (bitwuzla)
+fpu top_
+fpu covers
+width width_ (cvc5int)
+sdiv step1_quot (bitwuzla)
+sdiv step2_rem (bitwuzla)
+sdiv step3_ (uf_bitwuzla)
+sdiv step3_ (uf_yices)
+sdiv step4_thm (uf_bitwuzla)
+sdiv step4_thm (uf_yices)
+sdiv covers
+bound bound_quot (bitwuzla)
+bound bound_quot (yices)
+bound bound_quot (z3)
+saildiv sail_ok (bitwuzla)
+saildiv sail_ok
+saildiv eq_ (uf_bitwuzla)
+saildiv eq_ (uf_z3)
+saildiv covers
+sailrem sail_ok (bitwuzla)
+sailrem sail_ok
+sailrem eq_ (uf_bitwuzla)
+sailrem eq_ (uf_z3)
+sailrem covers
+saildivw sail_ok (bitwuzla)
+saildivw sail_ok
+saildivw eq_ (uf_bitwuzla)
+saildivw eq_ (uf_z3)
+saildivw covers

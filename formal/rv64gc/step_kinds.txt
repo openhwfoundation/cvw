@@ -1,0 +1,59 @@
+# What a step rests on, for steps.py.  The first line that fits the part and the whole name counts, and a step without a line fails.
+# <part or *> <kind> <regular expression>
+#   certificate      cake_lpr has accepted a proof: the step has to end with CHECKED, not PASS.  Only units has such steps without the word in the name
+#   maybe            the same, or PASS with the reason "nothing left to prove"
+#   proof:<solver>   the claim holds because this solver says so.  "proof" alone: the solver is in the name.  steps.py finds out whether a certificate or
+#                    another solver confirms it.  If not, it is in the list ONE SOLVER
+#   proof:<solver>=<name>   the same, and its certificate has the name "certificate <name>"
+#   witness          a run that has to exist, or a change that has to fail.  A wrong answer of the solver cannot make a theorem of the proof false
+#   other            no solver decides it: a build, a comparison of files, a script, or ACL2, which checks the proofs of its solver
+*        certificate     certificate .*
+*        witness         .* covers|covers .*|.* cover|.* cover \(bitwuzla\)|.* covers, small cache
+*        other           .*\bbuild\b.*
+fp       other           every book on .*
+cache    witness         ebu mutants|fencei fails .*
+cache    other           ebu assumes of the managers .*
+cache    proof           array .*
+cache    proof:bitwuzla  .* (first cycles|induction)
+mmu      witness         .* fails|dtlb fails when the paging mode changes
+mmu      other           mmu sail project|sail project|sail export .*|bpred: .*
+mmu      proof:bitwuzla=order_dropped.step  order: the IFU before the walker
+mmu      proof:bitwuzla=order_bus.step  order: the arbiter before the flushes
+mmu      proof:bitwuzla=order_dtlb.step  order: the dtlb before its write
+mmu      proof:bitwuzla=order_itlb.step  order: the itlb before its write
+mmu      proof:bitwuzla=order_dtlb_on.step  order: the dtlb_on before its write
+mmu      proof:bitwuzla=order_itlb_on.step  order: the itlb_on before its write
+mmu      proof:bitwuzla=order_lsu_kind.step  order: the kind of access of the LSU .*
+mmu      proof:bitwuzla=order_ifu_kind.step  order: the kind of access of the IFU .*
+mmu      proof:bitwuzla=order_ifu.step  order: the I\$'s rules before its data
+mmu      proof:bitwuzla=order_lsu.step  order: the D\$'s rules before its data
+mmu      proof:bitwuzla=order_moves.step  order: WalkMoves comes only from SINVAL\.VMA with rs2
+mmu      proof:bitwuzla  sail enabled
+mmu      proof           .* \(bitwuzla\)
+units    proof:bitwuzla  sail enabled
+units    maybe           \w+ sail_ok
+units    proof           .* \(\w+\)
+units    certificate     .*
+fpu      proof           .* \(\w+\)
+coreall  other           core assumes only the reset and the scope
+coreall  proof:bitwuzla=regfile1.base    regfile LATCH_BASED=1 base
+coreall  proof:bitwuzla=regfile1.step    regfile LATCH_BASED=1 induction
+coreall  proof:bitwuzla=regfile0.base    regfile LATCH_BASED=0 base
+coreall  proof:bitwuzla=regfile0.step    regfile LATCH_BASED=0 induction
+coreall  proof:bitwuzla=pmp.base         pmpchecker is one function .*
+coreall  proof:bitwuzla=core_reset.base  core first cycle with any model outputs in reset
+coreall  proof:bitwuzla=core_reset.step  core steps into and out of reset with any model outputs
+coreall  proof:bitwuzla  core first cycle|core induction
+why      other           (scope|program) assumptions
+why      proof:bitwuzla=scope_reset.base  scope first cycle with any model outputs in reset
+why      proof:bitwuzla=scope_reset.step  scope steps into and out of reset with any model outputs
+why      proof:bitwuzla  tlb_pbmt[01] (first cycles|induction)|(scope|program) (first cycle|induction)
+sail     other           sail config|sail reset
+sail     proof:bitwuzla  sail .*
+reading  witness         control: .*
+reading  other           .*
+join     witness         .* fails|.* fail|alias: there is one with a memory type
+join     other           any value: .*|ledger: .*|small: fma\.sv has no state|model: every output .* is free in every cycle
+join     proof:yosys-sat model: BPRedirectD is 0 .*
+join     proof:z3        alias: .*|outputs: .*|glue: .*|small: uf\.v with the real operators
+join     proof:bitwuzla  order: .*|model: .*|translation: .*|pmp model: .*|small: .*|spec_on: .*|in reset: .*

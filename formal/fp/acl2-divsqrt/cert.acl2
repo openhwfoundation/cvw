@@ -1,0 +1,10 @@
+; cert.acl2
+;
+; Purpose: Packages for the books in this directory
+;
+; Copyright (C) 2026 Harvey Mudd College & Oklahoma State University
+;
+; SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+
+(in-package "ACL2")
+(include-book "rtl/rel11/portcullis" :dir :system)

@@ -1,0 +1,84 @@
+pipe.addmul.any induction (bitwuzla)
+certificate cert.pipe.addmul.any.base
+certificate cert.pipe.addmul.any.step
+pipe.addmul covers
+pipe.divide induction (bitwuzla)
+certificate cert.pipe.divide.base
+certificate cert.pipe.divide.step
+pipe.divide covers
+pipe.root induction (bitwuzla)
+certificate cert.pipe.root.base
+certificate cert.pipe.root.step
+pipe.root covers
+pipe.convert induction (bitwuzla)
+certificate cert.pipe.convert.base
+certificate cert.pipe.convert.step
+pipe.convert covers
+pipe.other induction (bitwuzla)
+certificate cert.pipe.other.base
+certificate cert.pipe.other.step
+pipe.other covers
+fregfile induction (bitwuzla)
+certificate cert.fregfile.base
+certificate cert.fregfile.step
+fregfile covers
+model induction (yices)
+model induction (bitwuzla)
+certificate cert.model.base
+certificate cert.model.step
+model covers
+model2 induction (bitwuzla)
+certificate cert.model2.base
+certificate cert.model2.step
+model2 covers
+regs induction (bitwuzla)
+certificate cert.regs.base
+certificate cert.regs.step
+regs covers
+commit induction (bitwuzla)
+certificate cert.commit.base
+certificate cert.commit.step
+commit covers
+coverage (bitwuzla)
+coverage (yices)
+certificate coverage
+coverage covers
+FMV_X_H (bitwuzla)
+certificate FMV_X_H
+FMV_X_H covers
+FMV_H_X (bitwuzla)
+certificate FMV_H_X
+FMV_H_X covers
+FMV_X_W (bitwuzla)
+certificate FMV_X_W
+FMV_X_W covers
+FMV_W_X (bitwuzla)
+certificate FMV_W_X
+FMV_W_X covers
+FMV_X_D (bitwuzla)
+certificate FMV_X_D
+FMV_X_D covers
+FMV_D_X (bitwuzla)
+certificate FMV_D_X
+FMV_D_X covers
+FLI_H (bitwuzla)
+certificate FLI_H
+FLI_H covers
+FLI_S (bitwuzla)
+certificate FLI_S
+FLI_S covers
+FLI_D (bitwuzla)
+certificate FLI_D
+FLI_D covers
+FCVTMOD_W_D (bitwuzla)
+certificate FCVTMOD_W_D
+FCVTMOD_W_D covers
+LOAD_FP (bitwuzla)
+certificate LOAD_FP
+LOAD_FP covers
+STORE_FP (bitwuzla)
+certificate STORE_FP
+STORE_FP covers
+FROUND (bitwuzla)
+certificate FROUND
+FROUND covers

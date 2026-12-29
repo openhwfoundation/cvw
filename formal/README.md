@@ -1,27 +1,31 @@
 # Formal proofs
 
 Each directory here proves something about one Wally configuration, for all programs and all timing instead of selected tests.
-There are two so far, `rv32e` and `rv32imc`.
+There are three so far, `rv32e`, `rv32imc` and `rv64gc`.
 
 ## What is proved
 
-Both proofs compare the RTL of the core with the official Sail RISC-V model, for programs of any length and with any bus and stall timing.
-Neither covers the uncore, instructions that the program itself has stored, synthesis, or any other configuration.
+The proofs compare the RTL of the core with the official Sail RISC-V model, for programs of any length and with any bus and stall timing.
+None covers the uncore, synthesis, or any other configuration. `rv32e` and `rv32imc` do not cover instructions that the program itself has stored.
 The README of each directory has the exact statement, what has to be trusted, and what is not covered.
 
 - **[rv32e](rv32e/README.md):** the same instructions in the same order, the same registers and memory after each one, and one correct bus transfer for each load or store. The configuration has no traps, so the proof says nothing after a program executes an illegal instruction, ECALL or EBREAK, or makes a misaligned access or jump.
 - **[rv32imc](rv32imc/README.md):** the same for the I, M and C instructions, and also traps, interrupts at any time, machine and user mode, and the CSRs. The multiplier, divider and decompressor are included. The proof leaves out two known problems of the RTL, and shows that the RTL still has them.
+- **[rv64gc](rv64gc/README.md):** the whole core: also supervisor mode, address translation, PMP, floating point, atomics, the caches, misaligned accesses, self-modifying code with FENCE.I, and a bound on the time to the next instruction. The proof stops at named events, most of them RTL bugs ([RTL_PROBLEMS.md](rv64gc/RTL_PROBLEMS.md)). [fp](fp) has the floating-point proofs in ACL2.
 
 ## Running
 
 ```bash
 formal/install-tools.sh ~/formal-tools          # once; no root needed, x86-64 Linux only
 formal-wally rv32e --tools ~/formal-tools       # one configuration
-formal-wally --tools ~/formal-tools             # every configuration
+formal-wally rv32e rv32imc --tools ~/formal-tools
+ACL2_DIR=<dir> formal-wally rv64gc --jobs 4 --tools ~/formal-tools      # about ten hours
 ```
 
 `--jobs` sets the number of parallel jobs, and `FORMAL_TOOLS` can take the place of `--tools`.
 With 10 jobs, `rv32e` takes 5 to 10 minutes and `rv32imc` about 45 minutes, depending on what else the machine is doing.
+`rv64gc` took 9 hours 20 minutes with 4 jobs. It also needs ACL2 8.7 with its hardware and RTL books, which the installer does not install, and up to 120 GiB of disk. [rv64gc/README.md](rv64gc/README.md) says more.
+Without names, `formal-wally` runs every configuration, `rv64gc` too.
 The tools take 2.6 GB.
 `formal-wally` prints PASS or FAIL for each step and exits with an error if any step fails.
 A missing tool, or a step that gives no result, is a failure.
@@ -72,6 +76,7 @@ Scripts apply them to copies in the output directory, not to the sail-riscv chec
 
 `rv32imc` uses the repairs in `common/sail_sv.py` too, and changes more of the Sail text to make traps, CSRs and the memory map exportable.
 [rv32imc/README.md](rv32imc/README.md) lists where, under *What you have to trust*.
+`rv64gc` also uses them, and `rv64gc/sail/exceptions.py` repairs more errors of the SystemVerilog backend, which its header lists.
 
 The shift, `enum` and truncation patches can go once a Sail release fixes those issues.
 The `sub_vec` change can go once a sail-riscv release fixes its issue.

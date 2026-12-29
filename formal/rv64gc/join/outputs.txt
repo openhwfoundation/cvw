@@ -1,0 +1,21 @@
+# Each model beside the RTL, for outputs.py:  proof, design, module, instance of the RTL, instance of the model, output, condition
+cache dcache/dcache_refine.smt2 cache dcache model * when (and {G} (not {AliasEver}) (not {reset}))
+cache icache/icache_refine.smt2 cache icache model * when (and {Live} (not {reset}))
+cache icache/icache_refine.smt2 cache icache model ReadDataWord when (and {Live} (not {reset}) (not {InvalidateCache}))
+cache mem/dcache.smt2 ram1p1rwbe rtl model * when (and {Started} {Read} (= {model.addrd} {TrackSet}))
+cache mem/icache.smt2 ram1p1rwe rtl model *
+cache mem/tag.smt2 ram1p1rwe rtl model *
+mmu dtlb_on/tlb_refine.smt2 tlb rtl model * when (and {OfPage} (not {reset}))
+mmu itlb_on/tlb_refine.smt2 tlb rtl model * when (and {OfPage} (not {reset}))
+mmu off/off_equiv.smt2 tlb side[0].rtl side[0].model *
+mmu off/off_equiv.smt2 tlb side[1].rtl side[1].model *
+mmu off/off_equiv.smt2 pmpchecker rtlpmp modelpmp *
+join core/pmp_on.smt2 pmpchecker rtl core *
+join walk/pmp_two.smt2 pmpchecker access[0].core walk *
+join mul.smt2 mul dut model * when {Started}
+fpu model/model/design.smt2 fpu dut model * when {Started}
+fpu model/model/design.smt2 fpu dut model FIntDivResultW when (and {Started} (not {reset}))
+fpu model/model2/design.smt2 fpu dut m * when (and {Reset1} (not {reset}))
+fpu model/fregfile/design.smt2 fregfile rtl model * when (and {Ready} (not {clk}))
+coreall regfile1.smt2 regfile rtl model * when (and {Ready} (not {clk}))
+coreall regfile0.smt2 regfile rtl model * when (and {Ready} (not {clk}))

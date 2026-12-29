@@ -1,0 +1,11 @@
+; cert-hw.acl2
+;
+; Purpose: Packages and trust tags for the books over the RTL.  check.sh copies this to <book>.acl2 for each of them.
+;
+; Copyright (C) 2026 Harvey Mudd College & Oklahoma State University
+;
+; SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+(include-book "rtl/rel11/portcullis" :dir :system)
+(include-book "centaur/sv/portcullis" :dir :system)
+(include-book "centaur/fgl/portcullis" :dir :system)
+; cert-flags: ? t :ttags :all

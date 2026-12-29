@@ -1,0 +1,1060 @@
+# Every assumption of the rv64gc proofs, and who proves it.  collect.py compares this file with the designs that the solvers got.
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+#
+# An entry starts in the first column:  class, proof, top module, names.  A * stands for any text.
+#   a  derived in the same proof, or it only selects the case that the proof is about, or a value that a model leaves free.  It limits no claim
+#   b  proved elsewhere: the lines with < say where (proof, top module, theorem; step of its check.sh)
+#   c  a condition on software, on the memory or bus, or on the reset input
+#   d  an exclusion: the run stops there, because of a known RTL bug or because the case is not covered
+#   e  OPEN: nobody proves it
+#   model  a model that replaces RTL, or that a harness puts in the place of RTL: the theorem that the RTL does nothing that the model does not allow
+#   file   another file of a build: a harness, a specification, or a lemma
+#   left   nothing that a design assumes, but something that one proof leaves to another in words: the theorem that says it
+# The first part of the ledger is stands.txt: every module that stands for RTL, with its users, the step that runs it beside the RTL, and the conditions.
+#
+# =  what is assumed      <  the theorem that proves it      ~  how the two were compared:
+#           |  another proof of it, or a theorem that goes with it.  It is not needed, so order.py does not count it
+#    In a theorem * stands for what the last * of the name matched, and % for the last part of the name.
+#   solver    a step proves the statement itself, as an assertion made from the same text, on the RTL's signals.
+#   same      the same text in the same cycle, on the same signals; the conditions of the theorem are listed if it has any
+#   reading   compared by reading
+#   OPEN      nobody proves it
+#   PAPER     an argument in words, or a tool that is run and not proved: a person has to check it
+#   MISMATCH  the theorem is weaker than the assumption, or says it in other words with a gap
+#
+# "The core" is ../coreall.  E stands for the exclusions of the walk proofs and the core: WalkMoves, SpillLost, WfiLimit, Withdrawn, LostFault and T5.  lsu_walk.sv also has Alias.
+# ../why proves what causes each exclusion of the core.
+# A run stops at the first of them, so "under E" means the theorem and the assumption stop at the same event.  Where they do not, it says so.
+
+####################################################################################################
+# cache: the two caches, FENCE.I, ebu and the arrays
+####################################################################################################
+
+c cache dcache_refine cacheenv.req_start cacheenv.req_reset
+    = R1: the run starts in reset, and a reset lasts two cycles or more for the data cache
+    ~ accepted for the proofs: a condition on the reset input
+c cache icache_refine cacheenv.req_start cacheenv.req_reset
+    = R1: the same with three cycles for the instruction cache
+    ~ as above
+c cache fencei_refine *.env.req_start *.env.req_reset
+    = R1 for both models
+    ~ as above
+b cache dcache_refine cacheenv.req_quiet cacheenv.req_onekind cacheenv.req_hold cacheenv.req_wait cacheenv.req_waitflush cacheenv.req_afterflush cacheenv.req_set* cacheenv.req_loadstore cacheenv.req_noflush cacheenv.req_walkstall cacheenv.req_zero cacheenv.req_noinv
+    = R2 to R8: what the LSU asks of the data cache, in cache_env.sv
+    < mmu lsu_walk dut.bus.dcache.dcache.env.% ; lsu induction (bitwuzla)
+    < coreall rv64gc_refine dut.lsu.bus.dcache.dcache.env.% ; core induction
+    ~ same: one file, asserted with the ports of the model that has the cache's place.  Under E.  The core stops at TypeLost too; lsu_walk does not
+b cache icache_refine cacheenv.req_quiet cacheenv.req_onekind cacheenv.req_hold cacheenv.req_wait cacheenv.req_waitflush cacheenv.req_set* cacheenv.req_fillline cacheenv.req_readonly cacheenv.req_inv* cacheenv.req_noflush cacheenv.req_walkstall cacheenv.req_zero
+    = R2 to R10: what the IFU asks of the instruction cache
+    < mmu ifu_walk dut.bus.icache.icache.env.% ; ifu induction (bitwuzla)
+    < coreall rv64gc_refine dut.ifu.bus.icache.icache.env.% ; core induction
+    ~ same: one file.  Under E
+b cache dcache_refine busenv.*
+    = U1 to U5: what the LSU asks of the bus interface, in bus_env.sv
+    < mmu lsu_walk dbusenv.* ; lsu induction (bitwuzla)
+    < coreall rv64gc_refine dbusenv.* ; core induction
+    ~ same: one file, connected to ahbcacheinterface in lsu.sv.  Under E
+b cache icache_refine busenv.req_uncached busenv.req_cached busenv.req_a* busenv.req_bushold busenv.req_buswait busenv.req_busnoflush busenv.req_busfetch
+    = U1 to U5 for the IFU
+    < mmu ifu_walk ibusenv.% ; ifu induction (bitwuzla)
+    < coreall rv64gc_refine ibusenv.% ; core induction
+    ~ same: one file.  Under E
+b cache icache_refine busenv.req_bushold2
+    = U5: no uncached fetch starts while the fetch buffer holds a cached one (CacheHolds = SelFetchBuffer)
+    < coreall rv64gc_refine ibusenv.req_bushold2 ; core induction
+    ~ solver.  In ifu_walk.sv CacheHolds is 1'b0, so its req_bushold2 is empty.  The core connects the real signal
+b cache fencei_refine dcache.env.req_quiet dcache.env.req_onekind dcache.env.req_hold dcache.env.req_wait dcache.env.req_waitflush dcache.env.req_afterflush dcache.env.req_set* dcache.env.req_loadstore dcache.env.req_no* dcache.env.req_walkstall dcache.env.req_zero
+    = R2 to R8 on the model of the data cache
+    < coreall rv64gc_refine dut.lsu.bus.dcache.dcache.env.% ; core induction
+    < mmu lsu_walk dut.bus.dcache.dcache.env.% ; lsu induction (bitwuzla)
+    ~ same: one file
+b cache fencei_refine icache.env.req_quiet icache.env.req_onekind icache.env.req_hold icache.env.req_wait icache.env.req_waitflush icache.env.req_set* icache.env.req_fillline icache.env.req_readonly icache.env.req_inv* icache.env.req_noflush icache.env.req_walkstall icache.env.req_zero
+    = R2 to R10 on the model of the instruction cache
+    < coreall rv64gc_refine dut.ifu.bus.icache.icache.env.% ; core induction
+    < mmu ifu_walk dut.bus.icache.icache.env.% ; ifu induction (bitwuzla)
+    ~ same: one file
+c cache ebu_refine req_reset
+    = the run starts with one cycle of reset
+    ~ weaker than R1
+b cache ebu_refine lsu.req_*
+    = the AHB behavior of the LSU's bus interface
+    < cache dcache_refine man.thm_man_* ; ebu assumes of the managers only what both caches prove
+    ~ solver: the assertions are made from the text of ebu_refine.sv.  Conditions: R1 and the requirements R and U
+b cache ebu_refine ifu.req_*
+    = the AHB behavior of the IFU's bus interface
+    < cache icache_refine man.thm_man_* ; ebu assumes of the managers only what both caches prove
+    ~ solver: as above
+a cache mem_equiv pick_row pick_other pick_data
+    = the free values of ram_model.sv are those of the RTL's array
+    ~ choice of a model's free value
+
+####################################################################################################
+# mmu
+####################################################################################################
+
+c mmu core_ctl first_reset
+    = the run starts in reset
+    ~ weaker than R1
+c mmu tlb_refine first_reset
+    = the run starts in reset
+    ~ weaker than R1
+c mmu hptw_refine first_reset
+    = the run starts in reset
+    ~ weaker than R1
+c mmu join_equiv first_reset
+    = the run starts in reset
+    ~ weaker than R1
+c mmu pmpcsr_equiv first_reset
+    = the run starts in reset
+    ~ weaker than R1
+c mmu lsu_walk first_reset req_reset
+    = R1 with two cycles
+    ~ as in cache_env.sv
+c mmu ifu_walk first_reset req_reset
+    = R1 with three cycles
+    ~ as in cache_env.sv
+c mmu bus_time first_reset
+    = the run starts in reset
+    ~ weaker than R1
+b mmu bus_time lsuburst.rules.req_flush
+    = a data burst on the bus is not flushed
+    < mmu lsu_walk burst.rules.thm_flush ; lsu induction (bitwuzla)
+    ~ same: one module, flush_rule of walk_rules.sv, on the inputs of buscachefsm.sv.  lsu_walk.sv stops at E and bus_time.sv does not, but its rules are used only in runs without E.  Before, the theorem was about FlushW, and lsu.sv also flushes for the walker and for a fault
+b mmu bus_time ifuburst.rules.req_flush
+    = a fetch burst on the bus is not flushed
+    < mmu ifu_walk burst.rules.thm_flush ; ifu induction (bitwuzla), dropped induction (bitwuzla)
+    ~ same: as above
+b mmu lsu_walk bus.rules.req_*
+    = bus_rules of walk_rules.sv: the arbiter keeps a ready bus from the LSU only in a data phase of the IFU
+    < mmu bus_time bus.rules.thm_* ; bus induction (bitwuzla)
+    ~ same: one module, and .* connects the same names.  LSUBusy and FetchBusy have the same definition in both files
+b mmu lsu_walk fetchtime.rules.req_*
+    = fetch_time of walk_rules.sv: how long a fetch can keep the bus from the walker
+    < mmu ifu_walk fetchtime.rules.thm_* ; ifu induction (bitwuzla), dropped induction (bitwuzla)
+    ~ same: one module, and .* connects the same names
+b mmu pmp_any_refine ports.rules.req_kind
+    = one kind of access at a time
+    < mmu lsu_walk pmpports.rules.thm_kind ; lsu induction (bitwuzla)
+    < mmu ifu_walk pmpports.rules.thm_kind ; ifu induction (bitwuzla)
+    ~ solver: the same module, but there only with reset = 0 and here in every cycle.  in_reset.sh closes that: both walks hold with any answer of the model while reset is 1, and pmp_any.sv is right after such a cycle without this rule in it
+b mmu pmp_any_refine req_presented
+    = no entry has NA4, and the low address bits are as csrm.sv reads them
+    < mmu pmpcsr_equiv entry[*].inv_cfg entry[*].thm_adr ; pmpcsr_equiv induction (bitwuzla)
+    | coreall rv64gc_refine inv_warl ; core induction
+    ~ solver: the statement is asm_read of pmp_on.sv, which glue.py proves for the registers of the core
+a mmu pmp_any_refine pick_*
+    = the free values of pmp_any.sv are the faults of pmpchecker.sv, and a change of a register gets a new version number
+    ~ choice of a model's free value
+b mmu lsu_walk core.rules.req_*
+    = L1 to L7: what the instruction in M raises, what stays while stalled, when the CSRs change
+    < mmu core_ctl core.rules.thm_* ; core induction (bitwuzla)
+    ~ same: one module, core_rules.sv, on hazard, controller, privileged and fctrl of the RTL.  lsu_walk sets BPWrongE to 0, which only makes req_wrong and req_bubblee empty.  core_ctl.sv rests on the entries "model" for its registers below
+b mmu ifu_walk core.rules.req_*
+    = the same for the IFU
+    < mmu core_ctl core.rules.thm_* ; core induction (bitwuzla)
+    ~ same: MemOpM, OtherExceptionM and WfiLimitM are 0 there, and every rule with these at 0 follows from the rule with the real signals
+b mmu lsu_walk op.rules.req_*
+    = L1: the operation in E
+    < mmu core_ctl op.rules.thm_* ; core induction (bitwuzla)
+    ~ same: one module, core_rules.sv
+b mmu lsu_walk fetch.rules.req_*
+    = fetch_rules of walk_rules.sv, what the walker needs of the fetch: CommittedF = 0 in the first cycle in M, for a waiting trap and while the walker works for the fetch; CommittedF only with IFUStallF; one walk for each FENCE.I; a miss only for a translated, canonical address; PCSpillF stays in a walk for the fetch (W1)
+    < mmu ifu_walk fetch.rules.thm_* ; ifu induction (bitwuzla), dropped induction (bitwuzla)
+    ~ same: one module, and .* connects the same names (FenceM is FlushDCacheM here and InvalidateICacheM there: thm_fencei of core_ctl.sv).  The build "dropped" has the case that a waiting trap goes away: there the theorems hold only if no fence, CSR write or return is in M (req_dropped).  lsu_walk.sv has no such limit, but the core stops then. In version 5 req_pc was false for the RTL: assumed for every walk, proved only for a walk for the fetch (~/repros/2026-12-26-wally-pc-moves-in-data-walk.tar.gz)
+d mmu lsu_walk req_spilllost
+    = SpillLost: no trap in a split access while ExternalStall holds M
+    < coreall rv64gc_refine thm_exspill ; core induction
+    ~ RTL bug of align.sv.  The core stops at the same event, by thm_exspill
+d mmu lsu_walk req_wfilimit
+    = WfiLimit: the time limit of WFI does not end inside a walk
+    < coreall rv64gc_refine thm_exwfi ; core induction
+    ~ the core stops at the same event, by thm_exwfi
+b mmu ifu_walk req_unlocked
+    = in the first cycle after reset the PMP allows the fetch
+    < mmu core_ctl core.rules.thm_corereset thm_unlocked ; core induction (bitwuzla)
+    < mmu off_equiv thm_pmp ; off induction (bitwuzla)
+    ~ reading: M mode and no locked entry after reset, and pmpchecker.sv gives no fault then
+d mmu ifu_walk req_withdrawn
+    = Withdrawn and LostFault: a trap that waits for ExternalStall is still there
+    < coreall rv64gc_refine thm_dropped ; core induction
+    ~ the core stops at the same events, by thm_dropped
+d mmu ifu_walk req_dropped
+    = the build that allows them: only if no fence, CSR write or return is in M then
+    < coreall rv64gc_refine thm_dropped ; core induction
+    ~ known RTL problem: the I$ reads the wrong set.  See req_waits
+d mmu ifu_walk req_walkmoves
+    = WalkMoves: SINVAL.VMA does not hit a fetch that walks
+    < coreall rv64gc_refine thm_exmoves ; core induction
+    ~ RTL bug.  The core's condition has sfencevmaM & ~CSRWriteFenceM too; thm_exmoves shows that it covers this one
+b mmu ifu_walk walker.rules.req_*
+    = walker_rules: FENCE.I stalls M in its first cycle; a fetch walk starts only for an ITLB miss, stalls M, and ends with one of three pulses
+    < mmu lsu_walk walker.rules.thm_* ; lsu induction (bitwuzla)
+    ~ same: one module, and .* connects the same names.  Under E and Alias
+b mmu ifu_walk fill.rules.req_write
+    = fill_rules: the entry that the walker writes is valid, no larger than the mode has, and needs no update
+    < mmu hptw_refine ifill.rules.thm_write ; hptw induction (bitwuzla)
+    ~ same: one module
+b mmu tlb_refine ports.rules.req_*
+    = tlb_rules, T1 to T4: satp has a legal mode and privilege is not 2, a write only with translation on, for a canonical address and not in a flush, one kind of access, TLBFlushAll only with TLBFlush, and the ITLB gets only fetches
+    < mmu lsu_walk ports.rules.thm_* ; lsu induction (bitwuzla)
+    < mmu ifu_walk ports.rules.thm_* ; ifu induction (bitwuzla)
+    ~ same: one module, connected to the ports of the TLB in the LSU and in the IFU
+a mmu tlb_refine pick_answer
+    = tlb_on.svh here: the free answer of tlb_on_model.sv is that of tlb.sv
+    ~ choice of a model's free value
+b mmu tlb_refine entry_in.rules.req_entry
+    = entry_rules: the entry that is written is valid and no larger than the mode has
+    < mmu hptw_refine entry.rules.thm_entry ; hptw induction (bitwuzla)
+    ~ same: one module
+d mmu tlb_refine t5.req_samemode
+    = T5: no lookup or write while entries of another paging mode are in the TLB
+    < coreall rv64gc_refine ruled.req_samemode rulei.req_samemode ; core induction
+    ~ RTL bug (ModeMix, ../RTL_PROBLEMS.md).  The core stops at the same event (ModeMix in Undefined): its build takes the text of mode_rule from ../mmu/walk_rules.sv and asserts it.  It is a claim gap for every program that changes satp.MODE without a fence, which the ISA allows
+d mmu join_equiv t5.req_samemode
+    = T5
+    < coreall rv64gc_refine ruled.req_samemode rulei.req_samemode ; core induction
+    ~ as above
+d mmu lsu_walk t5.req_samemode
+    = T5
+    < coreall rv64gc_refine ruled.req_samemode ; core induction
+    ~ as above
+d mmu ifu_walk t5.req_samemode
+    = T5
+    < coreall rv64gc_refine rulei.req_samemode ; core induction
+    ~ as above
+d mmu lsu_walk req_alias
+    = Alias: no uncached store to the tracked doubleword so far, because cache_model.sv does not see it
+    ~ solver, for the RAM: alias.sh shows that such a store needs a page with a memory type other than PMA, and the core stops there (TypeLost).  For a device the exclusion leaves out a page table in the CLINT that the program has written: nobody claims what a walk reads there
+b mmu hptw_refine fetch.rules.req_*
+    = fetch_rules, as in lsu_walk
+    < mmu ifu_walk fetch.rules.thm_* ; ifu induction (bitwuzla), dropped induction (bitwuzla)
+    ~ same: one module.  Its instance here has StallM = FenceM = 0, StallMQ = 1 and IFUStallF = 1, which makes four of the seven rules empty.  The others, req_miss, req_pc and req_quiet, use only signals of the walker and the fetch
+b mmu hptw_refine req_mode
+    = satp has a legal mode, and no privilege is 2
+    < mmu core_ctl core.rules.thm_mode ; core induction (bitwuzla)
+    ~ same: the same expression
+b mmu hptw_refine hptw.rules.req_*
+    = hptw_rules, W1, W3 and W4: the CSRs and the address stay in a walk; a data walk only for one translated, canonical access; no LSU fault between the reads; no flush but by the walk's own fault
+    < mmu lsu_walk hptw.rules.thm_* ; lsu induction (bitwuzla)
+    ~ same: one module.  Under E and Alias
+a mmu hit_equiv req_mode req_access
+    = the access is translated, and of one kind
+    < mmu tlb_refine thm_off thm_noaccess ; dtlb induction (bitwuzla)
+    ~ the case: tlb_refine has the others.  One kind of access: req_cmo of tlb_refine
+b mmu join_equiv req_mode
+    = satp has a legal mode, and privilege is not 2
+    < mmu core_ctl core.rules.thm_mode ; core induction (bitwuzla)
+    ~ same
+a mmu join_equiv req_walk req_hit
+    = a walk or a hit is a translated access of one kind
+    < mmu lsu_walk hptw.rules.thm_data ports.rules.thm_cmo ; lsu induction (bitwuzla)
+    < mmu ifu_walk fetch.rules.thm_miss ports.rules.thm_cmo ; ifu induction (bitwuzla)
+    ~ the case, and only in the cycle of the walk or the hit
+b mmu join_equiv req_nofence
+    = T2: no entry is written in the cycle of a flush
+    < mmu lsu_walk ports.rules.thm_write ; lsu induction (bitwuzla)
+    < mmu ifu_walk ports.rules.thm_write ; ifu induction (bitwuzla)
+    ~ same: thm_write has ~TLBFlush
+a mmu pma_equiv req_codes req_size req_align req_pbmt req_walk
+    = the numbers that stand for a kind of access, an operation and a size are legal
+    ~ the case.  req_align: only CMOs, AMOs, LR, SC and walks have to be aligned here.  req_walk: the walker makes physical addresses
+b mmu pma_equiv req_tlb
+    = the TLB answers at most one of a miss, a page fault and an update of A or D, and none of them with translation off
+    < mmu tlb_refine thm_off thm_miss thm_faultonly ; dtlb_on induction (bitwuzla), itlb_on induction (bitwuzla)
+    ~ reading: the same three outputs of tlb.sv, as inputs here
+b mmu pma_equiv req_address
+    = without translation the address has only PA_BITS bits
+    < mmu tlb_refine thm_padr ; dtlb induction (bitwuzla)
+    ~ reading: ~Translated | Adr[63:56] == 0 is assumed for Sail's side; for the bits above 55 with translation off mmu.sv has its own check, which the core's rv64gc_spec.sv repeats (thm_trap)
+a mmu pma_equiv req_never
+    = Sail's function throws no exception
+    ~ solver: glue.py: the assumption leaves out no cycle, also without the others.  The function has no path that throws, so the design has the constant true here
+b mmu pmp_equiv entry[*].req_cfg
+    = PMP configurations are legal: bits 6:5 are 0, no NA4, no W without R
+    < mmu pmpcsr_equiv entry[*].inv_cfg ; pmpcsr_equiv induction (bitwuzla)
+    ~ same: the same expression, in every cycle but reset, for csrm.sv
+b mmu pmp_equiv entry[*].req_adr
+    = bits 63:54 of pmpaddr are 0
+    < mmu pmpcsr_equiv entry[*].thm_adr ; pmpcsr_equiv induction (bitwuzla)
+    ~ reading: csrm.sv stores 54 bits, and thm_adr says that Sail's register holds the same
+a mmu pmp_equiv req_codes req_size req_address
+    = codes and sizes of the access are legal, and the address has 56 bits
+    ~ the case.  An address above 56 bits is an access fault before the PMP
+a mmu pmpcsr_equiv entry[*].same_cfg entry[*].same_adr
+    = before the write, Sail's register equals the RTL's
+    < mmu pmpcsr_equiv entry[*].thm_cfg entry[*].thm_adr ; pmpcsr_equiv induction (bitwuzla)
+    ~ a step from equal states, and the theorems say that they are equal after it
+a mmu pmpcsr_equiv absent[*].req_absent
+    = entries 16 to 63 are off and not locked
+    < mmu pmpcsr_equiv absent[*].thm_absent ; pmpcsr_equiv induction (bitwuzla)
+    ~ they never change, and Sail's reset() clears them (../sail, step reset)
+a mmu walk_equiv req_codes req_mode
+    = legal codes, translation on, and S or U mode
+    < mmu hptw_refine thm_read ; hptw induction (bitwuzla)
+    ~ the case: a walk starts only then (req_data and req_fetch of hptw_refine)
+b mmu walk_equiv req_xl req_misa req_ukte req_ss
+    = SXL and UXL are 2, misa is the constant, senvcfg.UKTE and menvcfg.SSE are 0
+    < mmu core_ctl thm_csrbits ; core induction (bitwuzla)
+    ~ reading: thm_csrbits is about the registers of csrs.sv, csrm.sv and csrsr.sv; misa is a constant in csrm.sv
+b mmu enabled_equiv known
+    = the extension is one of Sail's list
+    < mmu enabled_equiv same ; sail enabled
+    ~ the case: enabled.sh compares the list with the clauses of the Sail source and stops if one is missing
+
+####################################################################################################
+# coreall: the core with floating point and with translation.  "The core" is this proof everywhere below.  why: what causes its exclusions
+####################################################################################################
+
+c coreall rv64gc_refine asm_reset
+    = R1: the run starts in reset, and a reset lasts three cycles or more
+    ~ as in cache_env.sv
+d coreall rv64gc_refine asm_scope
+    = the run stops at: Withdrawn, SpillLost, LostFault, WalkMoves, WfiLimit, TypeLost, ModeMix.  No instruction stops it, and no value of satp
+    ~ all that the MMU proofs exclude is in it, by theorems of the core.  "left coreall exclusions" has the reason for each, as a theorem.  In a run with satp.MODE = Bare since reset only Withdrawn and SpillLost are left: glue.py proves that no walk and none of the other five comes then, by induction from the first cycle after reset
+c why rv64gc_refine asm_reset
+    = R1, as for the core
+    ~ as in cache_env.sv
+d why rv64gc_refine asm_scope
+    = in the design "scope": no exclusion of ../coreall in an EARLIER cycle, so the claims are about the cycle in which the first one comes
+    ~ the same seven, one cycle later than in ../coreall
+c why rv64gc_refine asm_program
+    = in the design "program", in every cycle after reset, none of these has happened since reset (GoodProgram in why.svh).  StallSeen: ExternalStall was 1.  SinvalSeen: a legal SINVAL.VMA with rs2 other than x0 was the next instruction in M, in S mode with translation on.  WfiSeen: a WFI reached its time limit of 65536 cycles with translation on, in U mode or in S mode with TW = 1.  TypeSeen: a walk read a valid entry with bits 62:61 other than 0, in a leaf or at the last level, whatever menvcfg.PBMTE is.  TwoModes: translation was on in two of the modes Sv39, Sv48 and Sv57 since the last SFENCE.VMA with rs2 = x0 that retired
+    ~ a condition on the program, its page tables and the platform, so it is in the statement of ../README.md.  Only the design "program" has it, for thm_why_none.  All but two parts can be judged from the specification alone: ExternalStall is an input, and TypeSeen is about every walk, also one for a fetch on a wrong path.  cover.sh of ../why reaches each exclusion from reset, WfiLimit with a time limit of 8 cycles in place of 65536
+c why tlb_pbmt asm_reset
+    = the run starts in reset
+    ~ R1 says more.  Then the TLB has no entry with a memory type before one is written
+b coreall pmp_equiv asm_na4
+    = no PMP entry has the mode NA4
+    < mmu pmpcsr_equiv entry[*].inv_cfg ; pmpcsr_equiv induction (bitwuzla)
+    | coreall rv64gc_refine inv_warl ; core induction
+    ~ same: CfgOK in inv_warl includes it, in every cycle after reset
+
+####################################################################################################
+# units
+####################################################################################################
+
+b units int_equiv operand_a
+    = in E, ForwardedSrcAE is x[rs1], for a valid instruction that is neither LUI nor AUIPC
+    < coreall rv64gc_refine thm_ops inv_rs1E ; core induction
+    ~ reading, and the solver for the instructions: inv_rs1E has it for an instruction that uses rs1 (UsesRs1E) and that M does not squash, and small.sh shows that every word of a class of int_equiv.sv is such an instruction for the core.  A squashed instruction, or one of no class, has no claim here: x1 to x31 are free in every cycle, so there the assumption only gives the operand a name.  For x0 both sides read 0: SpecRs1E in the core, and Sail.  Rs1E of the core is the operand of the divider while it works, and then a divide is in E, which has no class here
+b units int_equiv operand_b
+    = in E, ForwardedSrcBE is x[rs2], for the opcodes 33 and 3B (hex)
+    < coreall rv64gc_refine thm_ops inv_rs2E ; core induction
+    ~ as for rs1, with UsesRs2E
+b units int_equiv operand_pc
+    = in E, PCE is the PC of the instruction
+    < coreall rv64gc_refine thm_pc inv_pcE ; core induction
+    ~ reading: thm_pc is about M, one register later; inv_pcE about E if the older instruction does not change the path
+b units int_equiv misa_m
+    = Sail's misa.M is 1
+    < sail step_equiv inv_out ; step
+    < mmu core_ctl thm_csrbits ; core induction (bitwuzla)
+    ~ reading: misa is a constant in csrm.sv, and Ok in step_equiv.sv holds the same constant
+b units mul_sail misa_m
+    = Sail's misa.M is 1
+    < sail step_equiv inv_out ; step
+    ~ reading: as above
+b units idiv_sail misa_m
+    = Sail's misa.M is 1
+    < sail step_equiv inv_out ; step
+    ~ reading: as above
+b units decompress_equiv misa_c
+    = Sail's misa.C is 1
+    < sail step_equiv inv_out ; step
+    ~ reading: as above
+a units decompress_equiv fp_on
+    = mstatus.FS is not 0, for c.fld, c.fsd, c.fldsp and c.fsdsp
+    < fpu coverage thm_all ; coverage (bitwuzla)
+    ~ the case.  With FS = 0 fctrl.sv calls the expanded word illegal, and the core's thm_trap has the cause and mtval of the 16-bit word
+b units mdu_equiv funct3
+    = in M, Funct3M is the Funct3E with which the instruction left E, while it is valid
+    < coreall rv64gc_refine inv_mulM inv_divM ; core induction
+    ~ reading: Funct3M == UnitOpM[2:0] for a multiply or divide in M; for other instructions the MDU's result is not used (thm_ops, inv_resM).  ValidM of mdu_equiv.sv is 1 for these too, so it assumes more than is proved, but its theorem is only used for MUL and DIV
+c units idiv_equiv start_in_reset
+    = the run starts in reset
+    ~ weaker than R1
+c units idiv_fpu start_in_reset
+    = the run starts in reset
+    ~ weaker than R1
+b units idiv_equiv no_sqrt
+    = SqrtE is 0 while an integer divide starts or runs
+    < units idiv_fpu top_sqrt ; fpu top_
+    ~ same: the same expression, on the signals of fpu.sv with fctrl.sv, controller.sv and hazard.sv
+a units idiv_equiv *.hypothesis*
+    = the induction hypothesis: all inv_* and eqn_sum in the last cycle
+    < units idiv_equiv inv_end inv_low inv_range inv_uhigh eqn_sum ; idiv inv_
+    ~ split.v proves each for the next cycle from all of them in the last one, and for the first cycle
+b units idiv_equiv start.s_*
+    = the operands that idiv_pre.sv gives the first stage
+    < units idiv_pre start.s_* ; pre s_
+    ~ same: one module, idiv_start.sv
+b units idiv_equiv unit[*].s.*
+    = one stage of the divider chooses a legal digit
+    < units srt_stage s.* ; stage thm_
+    ~ same: one module, srt_step.sv
+b units idiv_equiv *.digit_is[*].scale_mult
+    = products with a digit
+    < units mul_digit digit_is[*].scale_mult ; times scale_
+    ~ same: one module, for all operands
+b units idiv_equiv cycle[*].step.linear
+    = the equation of one cycle
+    < units eqn_step linear ; linear0 linear
+    ~ same: one module, for each of the nine cycles
+b units idiv_equiv each[*].chain.chain_sum
+    = the equation of one digit
+    < units eqn_digit chain_sum ; chain chain_
+    ~ same: one module, for all operands
+b units idiv_equiv final_step.f7_thm
+    = the last step gives quotient and remainder
+    < units idiv_final f7_thm ; final f7_
+    ~ same: one module, idiv_final.sv
+b units idiv_equiv *.ring_*
+    = algebra of products
+    < units mul_facts ring_* ; facts ring_
+    ~ same: one module, for all operands
+b units idiv_equiv *.power_thm
+    = a product with a power of two is a shift
+    < units mul_power power_thm ; power power_thm
+    ~ same: one module, for all operands
+b units idiv_equiv *.unique_result
+    = quotient and remainder are unique
+    < units quot_rem unique_result ; unique unique_result
+    ~ same: one module, for all operands
+b units idiv_final *.ring_*
+    = algebra of products
+    < units mul_facts ring_* ; facts ring_
+    ~ same: one module
+b units idiv_final *.power_thm
+    = a product with a power of two is a shift
+    < units mul_power power_thm ; power power_thm
+    ~ same: one module
+b units idiv_final once.unique_result
+    = quotient and remainder are unique
+    < units quot_rem unique_result ; unique unique_result
+    ~ same: one module
+b units quot_rem def.def_div
+    = A = Q*B + R with R < B, for the solver's / and %
+    < units div_def def_div ; def def_div
+    ~ same: one module.  Only cvc5 proves it, without a certificate
+b units quot_rem *.ring_*
+    = algebra of products
+    < units mul_facts ring_* ; facts ring_
+    ~ same: one module
+b units idiv_sail bound.bound_quot
+    = a quotient is not larger than the dividend
+    < units quot_bound bound_quot ; bound bound_quot
+    ~ same: one module
+b units sdiv_lemma width.width_*
+    = division of extended operands
+    < units udiv_width width_* ; width width_
+    ~ same: one module.  Only cvc5 proves it, without a certificate
+b units mul_case ring.ring_expand
+    = (X+C)*(Y+D) = X*Y + D*X + C*Y + C*D
+    < units mul_ring ring_expand ; ring ring_expand (yices)
+    ~ same: one module, for all operands
+b units enabled_equiv known
+    = the extension is one of Sail's list
+    < units enabled_equiv same ; sail enabled
+    ~ the case, as in mmu
+
+####################################################################################################
+# fpu
+####################################################################################################
+
+c fpu model_equiv start_in_reset
+    = the run starts in reset
+    ~ weaker than R1
+c fpu model2_equiv start_in_reset
+    = the run starts in reset
+    ~ weaker than R1
+c fpu pipe_equiv start_in_reset
+    = the run starts in reset
+    ~ weaker than R1
+c fpu regs_equiv start_in_reset
+    = the run starts in reset
+    ~ weaker than R1
+c fpu commit_equiv start_in_reset
+    = the run starts in reset
+    ~ weaker than R1
+a fpu model_equiv choose_*
+    = the free values of fpu_model.sv are those of the RTL
+    ~ choice of a model's free values.  The cells drive nothing but the model (read in fpu_model.sv)
+a fpu model2_equiv choose_*
+    = the free values of fpu_model2.sv are those of the RTL
+    ~ choice, as above
+a fpu pipe_equiv choose_*
+    = run b, with the instruction alone, has the operands, frm and FS that it has in run a
+    ~ choice of the second run's free register values.  "left fpu acl2_rtl" says how the ACL2 proofs are about run b
+a fpu pipe_equiv same_function
+    = equal inputs of fma.sv give equal outputs
+    ~ reading: fma.sv has no state; pipe.sh stops if a file in src/fpu/fma has a flop
+a fpu single_equiv assume_fs
+    = mstatus.FS is not 0 in D
+    < fpu coverage thm_all ; coverage (bitwuzla)
+    ~ the case: with FS = 0 the instruction is illegal
+
+####################################################################################################
+# sail: rv64gc_spec.sv and rv64gc_priv.sv against the Sail model.  Combinational, for one step from any state
+####################################################################################################
+
+b sail arith_equiv misa_m
+    = misa.M is 1
+    < sail step_equiv inv_out ; step
+    ~ same: Ok in step_equiv.sv holds the whole of misa
+b sail decode_equiv misa xl mode
+    = misa, SXL = UXL = 2, and a mode that exists
+    < sail step_equiv inv_out ; step
+    ~ same: Ok holds them after every step, and reset.py for the first state
+c sail decode_equiv vtype
+    = vtype has a legal value
+    ~ there is no vector extension, so nothing writes it; config_check.py shows that V is off
+b sail fdecode_equiv misa xl mode
+    = as in decode_equiv
+    < sail step_equiv inv_out ; step
+    ~ same
+c sail fdecode_equiv vtype
+    = vtype has a legal value
+    ~ as in decode_equiv
+a sail fp_equiv opcode fetched
+    = the opcodes 43, 47, 4B, 4F and 53 (hex), and a fetch that did not fault
+    < sail decode_equiv legal float ; decode
+    ~ the case.  fpaccess_equiv.sv has the loads and stores
+b sail fp_equiv mode csrs sd pc
+    = a mode that exists, misa, SXL, UXL, SD that agrees with FS, and an even PC, in both runs of Sail
+    < sail step_equiv inv_out ; step
+    ~ same: Ok holds them after every step
+a sail fp_equiv second operand1 operand2 operand3 operandx
+    = the second run of Sail has the same instruction, frm and operands, and everything else is arbitrary
+    ~ choice: the results of this run are the definition of the function F of rv64gc_fpspec.sv.  That the FPU computes this F is not said here: single_equiv.sv of ../fpu and the ACL2 books say it
+a sail fp_equiv softfloat
+    = a function of SoftFloat gives the same result in both runs
+    < sail fp_equiv sf_args no_call ; fp calls
+    ~ same: both runs call the same function with the same arguments, and that is proved without this assumption
+b sail jump_equiv misa pc_even
+    = misa, and an even PC
+    < sail step_equiv inv_out ; step
+    ~ same: inv_out has ~out_PC[0]
+a sail access_equiv opcode part1 part2 word fetched
+    = a 32-bit load or store word whose fetch did not fault, one or two parts
+    < sail decode_equiv legal load store ; decode
+    ~ the case.  part2 repeats part1's instruction and registers, as Sail does for an access in two pages (parts, parts2)
+a sail fpaccess_equiv opcode part1 part2 word fetched
+    = a 32-bit floating-point load or store word whose fetch did not fault, one or two parts
+    < sail decode_equiv legal fpload fpstore ; decode
+    ~ the case, as in access_equiv
+a sail atomic_equiv opcode part1 word fetched
+    = an AMO, LR or SC word whose fetch did not fault
+    < sail decode_equiv lr sc rmw ; decode
+    ~ the case
+a sail cbo_equiv opcode part1 word fetched
+    = a MISC-MEM word whose fetch did not fault
+    < sail decode_equiv cmo zero fence fencei ; decode
+    ~ the case
+a sail prefetch_equiv opcode
+    = a word that ORI x0 encodes as a prefetch
+    < sail decode_equiv legal ; decode
+    ~ the case
+b sail access_equiv mode csrs absent
+    = legal mode, misa, SXL, UXL, MPP, satp.MODE, and 0 in the fields of extensions that are absent
+    < sail step_equiv inv_out ; step
+    ~ same: Ok has them all.  absent: menvcfg[60:8], senvcfg[63:8] and mseccfg are 0 there
+b sail fpaccess_equiv mode csrs absent
+    = as in access_equiv
+    < sail step_equiv inv_out ; step
+    ~ same
+b sail atomic_equiv mode csrs absent
+    = as in access_equiv
+    < sail step_equiv inv_out ; step
+    ~ same
+b sail cbo_equiv mode csrs absent env
+    = as in access_equiv, and CBIE is not 2
+    < sail step_equiv inv_out ; step
+    ~ same: Ok has menvcfg[5:4] and senvcfg[5:4] other than 2
+b sail prefetch_equiv mode csrs absent
+    = as in access_equiv
+    < sail step_equiv inv_out ; step
+    ~ same
+b sail fetch_equiv mode csrs absent pc_even
+    = as in access_equiv, and an even PC
+    < sail step_equiv inv_out ; step
+    ~ same
+c sail access_equiv hart
+    = hart 0, and no HTIF device
+    ~ how the Sail model is set up
+c sail fpaccess_equiv hart
+    = hart 0, and no HTIF device
+    ~ how the Sail model is set up
+c sail fetch_equiv host
+    = hart 0, and no HTIF device
+    ~ how the Sail model is set up
+a sail access_equiv vlines window bare priv
+    = the free inputs of the wrapper (lines, doublewords, privilege) belong to this access
+    ~ choice of the wrapper's inputs
+a sail fpaccess_equiv vlines window bare priv
+    = as in access_equiv
+    ~ choice
+a sail atomic_equiv vlines window bare priv
+    = as in access_equiv
+    ~ choice
+a sail cbo_equiv vlines window bare priv
+    = as in access_equiv
+    ~ choice
+a sail fetch_equiv vlines window bare priv
+    = as in access_equiv
+    ~ choice
+b sail access_equiv perms
+    = the PMP gives W only with R
+    < sail pmp_equiv thm_perms ; pmp
+    < mmu pmpcsr_equiv entry[*].inv_cfg ; pmpcsr_equiv induction (bitwuzla)
+    | coreall rv64gc_refine inv_warl ; core induction
+    ~ reading: thm_perms gives pmpCheck's answer as the perms of the entry that matches, and an entry has W only with R (inv_cfg).  In M mode without a match both are 1
+b sail fpaccess_equiv perms
+    = the PMP gives W only with R
+    < sail pmp_equiv thm_perms ; pmp
+    < mmu pmpcsr_equiv entry[*].inv_cfg ; pmpcsr_equiv induction (bitwuzla)
+    | coreall rv64gc_refine inv_warl ; core induction
+    ~ reading: as above
+b sail atomic_equiv perms
+    = the PMP gives W only with R
+    < sail pmp_equiv thm_perms ; pmp
+    < mmu pmpcsr_equiv entry[*].inv_cfg ; pmpcsr_equiv induction (bitwuzla)
+    | coreall rv64gc_refine inv_warl ; core induction
+    ~ reading: as above
+b sail cbo_equiv perms
+    = the PMP gives W only with R
+    < sail pmp_equiv thm_perms ; pmp
+    < mmu pmpcsr_equiv entry[*].inv_cfg ; pmpcsr_equiv induction (bitwuzla)
+    | coreall rv64gc_refine inv_warl ; core induction
+    ~ reading: as above
+b sail enabled_equiv known
+    = the extension is one of Sail's list
+    < sail enabled_equiv same ; enabled
+    ~ the case, as for mmu enabled_equiv: enabled.sh compares the list with the clauses of the Sail source
+b sail access_equiv page
+    = the answers of the translation keep bits 11:0 of the address
+    < coreall rv64gc_refine thm_offset thm_offset2 ; core induction, glue: the translation of an access keeps bits 11 to 0 of the address, also if the access faults
+    | join page_on thm_page ; spec_on: one walk of a page table has one answer for a page
+    ~ solver.  The address of a translation with a page fault or a walk fault does not count: thm_datafault of spec_on.sv.  thm_offset2 is about an access that crosses a line; for others the specification does not use the second translation (thm_data, thm_address there)
+c sail access_equiv one_page
+    = both lines of an access that lies in one page get the same fault and page
+    | join page_on thm_fault thm_page ; spec_on: one walk of a page table has one answer for a page
+    | join second_on thm_data thm_datafault thm_address ; spec_on: a second translation counts only for an access that crosses a line
+    ~ a condition on software: it changes a page table only with the fence that the ISA asks for.  With tables of one moment it holds (page_on).  It matters only for a misaligned access that crosses a 64-byte line inside a page (second_on).  Without the fence one lookup may use an old entry and the other the new table: the ISA allows that and Sail never does it, and ../sail lists it as a legal difference.  The claims of ../coreall and ../mmu do not need the condition
+b sail fpaccess_equiv page
+    = as in access_equiv
+    < coreall rv64gc_refine thm_offset thm_offset2 ; core induction, glue: the translation of an access keeps bits 11 to 0 of the address, also if the access faults
+    ~ as in access_equiv: MemM of the core has the floating-point accesses too
+c sail fpaccess_equiv one_page
+    = as in access_equiv
+    ~ as in access_equiv
+b sail atomic_equiv page
+    = as in access_equiv
+    < coreall rv64gc_refine thm_offset ; core induction, glue: the translation of an access keeps bits 11 to 0 of the address, also if the access faults
+    ~ as in access_equiv
+a sail atomic_equiv one_page
+    = as in access_equiv
+    < join second_on thm_data thm_datafault thm_address ; spec_on: a second translation counts only for an access that crosses a line
+    ~ no limit: an atomic access that is not aligned faults, and an aligned one is in one line, so the specification gives the same result for any second translation
+b sail cbo_equiv page
+    = as in access_equiv
+    < coreall rv64gc_refine thm_offset ; core induction, glue: the translation of an access keeps bits 11 to 0 of the address, also if the access faults
+    ~ as in access_equiv
+a sail cbo_equiv one_page
+    = as in access_equiv
+    < join second_on thm_data thm_datafault thm_address ; spec_on: a second translation counts only for an access that crosses a line
+    ~ no limit: a CBO is about one block.  second_on.sv counts MemSize bytes from the address of a CBO, so if these cross a line the step says nothing.  For that case by reading: SecondOK of rv64gc_spec.sv is 1 unless Crosses, and Crosses is about loads and stores only
+b sail fetch_equiv page
+    = the same for the two halves of a fetch
+    < coreall rv64gc_refine thm_offsetf thm_offsetf2 ; core induction
+    ~ solver, for a translation without a fault; with one, thm_fetchfault of spec_on.sv shows that the address does not count.  thm_offsetf2 is about an instruction of 32 bits that crosses a line and has no fetch fault.  With a fault in the second half only the fault and PC + 2 count
+a sail fetch_equiv one_block
+    = two halves in one 64-byte block get the same answer
+    < join second_on thm_fetch thm_fetchfault thm_first thm_half ; spec_on: a second translation counts only for an access that crosses a line
+    ~ no limit: the specification gives the same result for any second translation unless the instruction crosses a line, and then the two halves are not in one block
+b sail atomic_equiv res_in
+    = a reservation is for a doubleword of the RAM
+    < sail atomic_equiv res_ram ; atomic
+    < sail step_equiv resv resv_adr ; step
+    ~ reading: res_ram keeps it over an atomic, resv and resv_adr over every other step, and there is none after reset
+b sail pmp_equiv entry[*].req_cfg entry[*].req_adr
+    = PMP registers have legal values
+    < sail step_equiv inv_out ; step
+    < mmu pmpcsr_equiv entry[*].inv_cfg ; pmpcsr_equiv induction (bitwuzla)
+    ~ same: PmpOk in step_equiv.sv
+a sail pmp_equiv req_codes req_address
+    = legal codes for the access, and an address of 56 bits
+    ~ the case.  A longer address is an access fault before
+b sail chain_equiv csrs
+    = Sail's CSRs hold the values of S
+    < sail step_equiv inv_out ; step
+    ~ same
+a sail chain_equiv current
+    = the privilege given to Sail's check is the current one
+    ~ choice of the wrapper's input
+a sail step_equiv fetch_size fetch_fault
+    = the abstract fetch gives the size, fault, cause and address of the specification
+    < sail fetch_equiv size fault tval ; fetch
+    ~ reading: these compare the same outputs with the official fetch, but for the boot ROM, which Sail does not let execute (rom)
+a sail step_equiv other
+    = other instructions retire with the next PC of the specification
+    < sail jump_equiv next_pc ; jump
+    < sail arith_equiv next_pc ; arith
+    < sail prefetch_equiv retire ; prefetch
+    ~ reading
+a sail step_equiv data_access
+    = the abstract data access gives the fault, cause and address of the specification
+    < sail access_equiv same_fault cause tval ; access
+    < sail fpaccess_equiv same_fault cause tval ; fpaccess
+    < sail atomic_equiv same_fault cause tval ; atomic
+    < sail cbo_equiv same_fault cause ; cbo
+    ~ reading
+a sail step_equiv float
+    = a legal floating-point instruction retires with any flags, and FS becomes dirty if it writes an f register
+    < sail fp_equiv legal next_pc fcsr status same ; fp
+    < sail fpaccess_equiv same_fault cause tval ; fpaccess
+    ~ reading
+a sail step_equiv inv_in
+    = the state before the step is legal
+    < sail step_equiv inv_out ; step
+    < coreall rv64gc_refine thm_csrs thm_pc ; core induction, glue: after reset the specification is in a state that ../sail allows before a step, glue: every cycle of the core keeps the specification in such a state
+    | join event_on thm_state thm_flags thm_read thm_low ; spec_on: nothing depends on bits 63 to 56 of mhpmevent
+    ~ same for Sail's side: inv_out is the same condition after the step, and reset.py shows it for the first state.  For the specification inside the core: glue.py, by induction from reset.  One part of Ok is not kept there: mhpmevent holds bits 63:56 as software wrote them, and Ok wants 0.  event_on.sv shows that these bits change nothing but what a read of that register gives, see "left sail event_high"
+c sail step_equiv no_ssip
+    = the platform raises no supervisor software interrupt
+    ~ Wally has no such input
+a sail step_equiv wait_in
+    = a hart waits only after WFI, not in user mode
+    < sail step_equiv wait_out wait_ret ; step
+    ~ same: a waiting step keeps it.  That a WFI starts to wait with nextPC = PC + 4 is Sail's own step
+
+####################################################################################################
+# join: the small proofs of this directory
+####################################################################################################
+
+a join page_on asm_mode
+    = satp.MODE is Sv39, Sv48 or Sv57
+    ~ the case: with Bare no page table is read
+a join second_on asm_even
+    = PC is even
+    ~ the case.  The core has it as inv_pcE, and glue.py keeps it for the specification
+a join second_on asm_first
+    = both copies get the same first translation, but for the address if it has a fault
+    ~ the question itself
+c join mul_refine first_reset
+    = the run starts in reset
+    ~ weaker than R1
+a join mul_refine pick_product
+    = the free value of mul_model.sv is the product that mul.sv loads
+    ~ choice of a model's free value
+a join pmp_on pick_function
+    = the unknown function of pmp_model.sv is pmpchecker.sv for one kind of access and the first byte of the block
+    ~ choice of a model's free value
+b join pmp_on asm_read
+    = no entry has NA4, and the low bits of each address are as csrm.sv reads them
+    < coreall rv64gc_refine inv_warl ; core induction, glue: asm_read of pmp_on.sv holds for csrm.sv
+    ~ solver: glue.py proves the statement itself for the registers that pmpchecker gets in the core, in every state that has the assertions of the core
+a join pmp_two pick_*
+    = the unknown function has one result for one input, and the free values of pmp_any.sv are its result and a version number that changes with the registers
+    ~ choice of a model's free value.  An 8-bit version is enough, because the model compares it only with two earlier ones
+b join pmp_two asm_kind
+    = no fetch together with a data access, and no load together with CBO.ZERO
+    < mmu lsu_walk inv_kind thm_check ; lsu induction (bitwuzla), glue: asm_kind of pmp_on.sv holds in lsu_walk.sv
+    ~ solver: glue.py proves the statement itself for the inputs of the MMU in lsu_walk.sv.  In ifu.sv the three data inputs are the constant 0
+
+####################################################################################################
+# Models in the place of RTL
+####################################################################################################
+
+model cache ram_model.sv
+    = the arrays: one tracked row, arbitrary values in the others
+    < cache mem_equiv thm_track thm_all ; array dcache induction (bitwuzla)
+    ~ solver, for all three sizes, with no condition
+model cache cache_model_renamed.sv
+    = cache_model.sv beside the RTL, in the proof that the RTL refines it, and alone in fencei_refine.sv
+    < cache dcache_refine thm_model_commit thm_model_stall thm_model_miss thm_model_access thm_model_rw thm_model_adr thm_model_data ; dcache induction
+    < cache icache_refine thm_model_commit thm_model_stall thm_model_miss thm_model_access thm_model_rw thm_model_adr thm_model_data ; icache induction
+    ~ see coreall cache_model.sv
+model coreall fpu_model2.sv
+    = the FPU: what it does with an instruction is an unknown function of the word, frm and the operands
+    < fpu model2_equiv thm_ctl thm_data thm_div thm_regs ; model2 induction (bitwuzla)
+    | fpu pipe_equiv thm_f thm_i thm_c thm_flags ; pipe.addmul.any induction (bitwuzla)
+    ~ solver: the model beside fpu.sv, in cycles with reset = 0, with controller.sv and hazard.sv of the RTL and every other input free in every cycle: LSUStallM, IFUStallF, TrapM, ExternalStall.  So it holds for the stalls and flushes of a page-table walk, and the FPU asks nothing of the core.  coreall proves the cycles with reset = 1 and those next to them again with any outputs of its models
+model coreall fregfile_model.sv
+    = the floating-point register file
+    < fpu fregfile_equiv thm_read ; fregfile induction (bitwuzla)
+    ~ solver
+model coreall cache_model.sv
+    = both caches
+    < cache dcache_refine thm_model_commit thm_model_stall thm_model_miss thm_model_access thm_model_rw thm_model_adr thm_model_data ; dcache induction
+    < cache icache_refine thm_model_commit thm_model_stall thm_model_miss thm_model_access thm_model_rw thm_model_adr thm_model_data ; icache induction
+    ~ solver, up to the first uncached store to the tracked doubleword (AliasEver), and under R1 to R10 and U1 to U5.  In the core no such store exists: without PBMT the type of an address never changes, and TypeLost stops the run.  For the instruction cache thm_model_data needs InvalidateCache = 0.  With InvalidateCache = 1 FlushStage is 1 (req_invflush; or FlushW = TrapM, and then FlushD in hazard.sv), and there the model allows any data
+model mmu cache_model.sv
+    = both caches in lsu_walk.sv and ifu_walk.sv
+    < cache dcache_refine thm_model_commit thm_model_stall thm_model_miss thm_model_access thm_model_rw thm_model_adr thm_model_data ; dcache induction
+    < cache icache_refine thm_model_commit thm_model_stall thm_model_miss thm_model_access thm_model_rw thm_model_adr thm_model_data ; icache induction
+    ~ solver, up to the first uncached store to the tracked doubleword (AliasEver).  Since version 6 lsu_walk.sv stops there too (req_alias), and ifu_walk.sv says nothing about data
+model coreall tlb_on_model.sv
+    = both TLBs
+    < mmu tlb_refine thm_on thm_on_translate ; dtlb_on induction (bitwuzla), itlb_on induction (bitwuzla)
+    | mmu tlb_refine thm_same thm_fill thm_flush thm_emptied thm_miss thm_canonical thm_noaccess thm_off thm_faultonly ; dtlb induction (bitwuzla)
+    ~ solver: the model beside tlb.sv, all outputs in every cycle outside reset, for both sizes.  Under T1 to T4 (one text, tlb_rules and entry_rules) and T5, where the core stops too.  Before version 7 the model promised too much with TLBFlush, with no access and with an address that is not canonical
+model mmu tlb_on_model.sv
+    = both TLBs in lsu_walk.sv and ifu_walk.sv
+    < mmu tlb_refine thm_on thm_on_translate ; dtlb_on induction (bitwuzla), itlb_on induction (bitwuzla)
+    | mmu tlb_refine thm_same thm_fill thm_flush thm_emptied thm_miss thm_canonical thm_noaccess thm_off thm_faultonly ; dtlb induction (bitwuzla)
+    ~ solver: as in the core's entry.  The walks stop at T5 too
+model mmu tlb_model.sv
+    = both TLBs with translation off, beside the RTL
+    < mmu off_equiv side[*].thm_control side[*].thm_padr side[*].thm_translate ; off induction (bitwuzla)
+    ~ solver
+model mmu pmp_model.sv
+    = PMP checker in M mode without a locked entry, for the older core proof
+    < mmu off_equiv thm_pmp ; off induction (bitwuzla)
+    ~ solver
+model mmu pmp_any.sv
+    = pmpchecker.sv is some function of the 64-byte block, the kind of access, the privilege and the registers
+    < mmu pmp_any_refine thm_same ; pmp_any induction (bitwuzla)
+    | join pmp_two thm_walk ; pmp model: pmp_any.sv induction
+    | mmu off_equiv thm_pmpblock ; off induction (bitwuzla)
+    ~ solver, two proofs of its own: pmp_any here and pmp_on.sh.  It fails for a fetch and a data access at once, which no user makes (pmp_rules)
+model mmu bpred_any.sv
+    = the branch predictor: any prediction, and BPRedirectD = 0
+    ~ solver: the step "model: BPRedirectD is 0 with the predictor of rv64gc" of check.sh here, on bpred.sv with config/rv64gc.  It fails with BP_STATIC.  The rest allows everything
+model mmu core_ctl.sv
+    = the harness has registers in the place of ifu.sv and of the results that E can forward: they stay while M or W stalls.  DivBusyE = 0
+    < units mdu_equiv busy ; mdu busy
+    < fpu model2_equiv thm_wd ; model2 induction (bitwuzla)
+    ~ solver: glue.py asks each stage register of the RTL whether it can change in a stall.  The lines marked "copy" are compared as text by build_core.sh
+model mmu pma_stubs.sv
+    = the TLB and the PMP checker around pmachecker.sv in mmu.sv
+    ~ solver: small.sh runs it beside pmpchecker.sv for one kind of access, and beside any answer of a TLB
+model coreall bpred_models.sv
+    = btb, gshare and RASPredictor: any prediction, a new one in every cycle
+    ~ allows everything, so there is nothing to prove: models.sh checks it as above.  bpred.sv itself is the RTL
+model coreall pmp_model.sv
+    = pmpchecker.sv is one uninterpreted function of the block, the privilege and the registers
+    < coreall pmp_equiv thm_x thm_w thm_r thm_free ; pmpchecker is one function of the block, the privilege and the registers
+    ~ solver, without NA4 (asm_na4)
+model coreall regfile_model.sv
+    = the integer register file
+    < coreall regfile_equiv $* ; regfile LATCH_BASED=1 induction
+    ~ solver.  rv64gc has LATCH_BASED as in config.vh; both forms are proved
+model coreall mul_model.sv
+    = the multiplier: a new, free product in a cycle with reset or ~StallM, and otherwise the old one
+    < join mul_refine thm_product ; model: mul.sv induction
+    < units mul_equiv step4_thm step5_hold ; timing step4_thm, timing step5_hold
+    | coreall rv64gc_refine thm_mul ; core induction
+    ~ solver: the model file itself beside mul.sv.  step5_hold says the same without the model.  The units prove the product of the operands taken in E (step4_thm), and thm_mul that they are Rs1 and Rs2
+model coreall unit_models.sv
+    = zbc, zbkx, zknde64 and zknh64: any result, a new one in every cycle
+    | units int_equiv units.step5_select step4_result ; clmul step5_
+    | coreall rv64gc_refine thm_unit ; core induction
+    ~ allows everything, so there is nothing to prove: models.sh checks that every bit of every output is free and that the outputs are those of the RTL modules.  thm_unit has the operands.  RevA of zbc is not in it; int_equiv.sv has the RTL from the operands to the result
+model why cache_model.sv fpu_model2.sv fregfile_model.sv pmp_model.sv regfile_model.sv mul_model.sv unit_models.sv bpred_models.sv
+    = the same models as in the core
+    < cache dcache_refine thm_model_commit thm_model_stall thm_model_miss thm_model_access thm_model_rw thm_model_adr thm_model_data ; dcache induction
+    < cache icache_refine thm_model_commit thm_model_stall thm_model_miss thm_model_access thm_model_rw thm_model_adr thm_model_data ; icache induction
+    < fpu model2_equiv thm_ctl thm_data thm_div thm_regs ; model2 induction (bitwuzla)
+    < fpu fregfile_equiv thm_read ; fregfile induction (bitwuzla)
+    < coreall pmp_equiv thm_x thm_w thm_r thm_free ; pmpchecker is one function of the block, the privilege and the registers
+    < coreall regfile_equiv $* ; regfile LATCH_BASED=1 induction
+    < join mul_refine thm_product ; model: mul.sv induction
+    ~ same: same.py finds the same files in both builds, so the entries of coreall say what each needs.  In the cycle of an exclusion its own claims do not say that the caches get legal requests: order.sh shows it, or that the claims hold for any answer
+model why tlb_on_model.sv
+    = tlb_on_model.sv of ../mmu with one more rule: until an entry with a memory type is written, no answer has one
+    < mmu tlb_refine thm_on thm_on_translate ; dtlb_on induction (bitwuzla), itlb_on induction (bitwuzla)
+    < why tlb_pbmt thm_typed ; tlb_pbmt0 induction, tlb_pbmt1 induction
+    ~ solver: tlb_pbmt.sv has the rule for tlb.sv with any inputs, with 32 entries and with and without FLUSH_ASID.  patch.py makes the file
+model fpu fpu_model_renamed.sv
+    = ../fpu/fpu_model.sv beside the RTL
+    < fpu model_equiv thm_ctl thm_data thm_div ; model induction (bitwuzla)
+    ~ solver
+model fpu fpu_model2_renamed.sv
+    = ../fpu/fpu_model2.sv beside the RTL
+    < fpu model2_equiv thm_ctl thm_data thm_div thm_regs ; model2 induction (bitwuzla)
+    ~ solver.  coreall uses the model
+model fpu fregfile_model.sv
+    = the floating-point register file
+    < fpu fregfile_equiv thm_read ; fregfile induction (bitwuzla)
+    ~ solver
+model fpu fma_any.sv
+    = the multiplier-adder: any result, a function of its inputs by same_function
+    ~ solver: any.py for the outputs, and small.sh: fma.sv has no flip-flop, latch or memory, so equal inputs give equal results
+model fpu fregfile_any.sv fregfile_free.sv regfile_any.sv
+    = register files: any value.  fregfile_any.sv gives one value for one register in one cycle
+    ~ solver: any.py for the last two, and small.sh runs the first beside fregfile_model.sv
+model units regfile_any.sv fregfile_any.sv
+    = register files: any value
+    ~ allows everything
+model sail pmp_free.sv
+    = PMP: any answer, where it does not matter
+    ~ allows everything
+model sail pmp_lines.sv
+    = PMP: the answers for the two blocks of the access, any answer for others
+    < sail pmp_equiv thm_perms ; pmp
+    ~ solver: small.sh runs it beside any function of the block and the privilege.  The same answers go to Sail
+model sail pmp_model.sv
+    = the core's pmp_model.sv with PMP_REAL, that is with pmpchecker.sv
+    < sail pmp_equiv thm_fault thm_cause ; pmp
+    ~ the RTL itself
+
+file cache any.sv bus_env.sv cache_env.sv dcache_refine.sv icache_refine.sv fencei_refine.sv ebu_refine.sv manager_check.sv
+    ~ harnesses, and the requirements
+file mmu any.sv bus_env.sv cache_env.sv core_rules.sv walk_rules.sv csrm_probe.sv hit_equiv.sv hptw_refine.sv ifu_walk.sv join_equiv.sv lsu_walk.sv off_equiv.sv tlb_refine.sv unit.sv
+    ~ harnesses, and the rules.  csrm_probe.sv has the RTL's csrm.sv
+file join spec_on.sv rv64gc_spec.sv rv64gc_priv.sv rv64gc_fpspec.sv walk_spec.sv tlb_leaf.sv
+    ~ spec_on.sv has two copies of the specifications of the core and of ../mmu beside each other
+model join pmp_model.sv
+    = the core's pmp_model.sv with PMP_REAL, that is with pmpchecker.sv
+    ~ the RTL itself.  spec_on.sv is about any PMP registers
+file join any.sv pmp_on.sv pmp_core.sv pmp_walk.sv
+    ~ made by pmp_on.sh here: pmp_model.sv of the core and pmp_any.sv of ../mmu with other module names, beside pmpchecker.sv
+file mmu tlb_on.sv tlb_twin.sv
+    ~ made by build.sh there: tlb_on_model.sv beside tlb.sv, and tlb.sv for a second lookup in the same entries
+file mmu bus_time.sv pmp_any_refine.sv walk_rank.sv
+    ~ harnesses, and the bound of a walk
+file mmu tlb_leaf.sv tlb_page.sv walk_spec.sv
+    ~ specifications: tlb_refine.sv, hit_equiv.sv and hptw_refine.sv compare the RTL with them, and walk_equiv.sv compares walk_spec.sv with Sail
+file coreall any.sv bus_env.sv cache_env.sv fp_class.sv fregfile_shim.sv regfile_shim.sv rv64gc_refine.sv mode_rule.sv
+    ~ harness, the class of an FP instruction, and the requirements of the caches.  build.sh sets translation.svh into rv64gc_refine.sv
+file why any.sv bus_env.sv cache_env.sv fp_class.sv fregfile_shim.sv regfile_shim.sv rv64gc_refine.sv mode_rule.sv rv64gc_spec.sv rv64gc_priv.sv rv64gc_fpspec.sv tlb_leaf.sv tlb_page.sv tlb_pbmt.sv
+    ~ harness and specifications.  patch.py makes the copy of the harness: it stops if ../coreall is not the text that coreall.sha256 names, and it changes the requirements of the caches only by "not in the cycle of an exclusion"
+file coreall rv64gc_spec.sv rv64gc_priv.sv rv64gc_fpspec.sv tlb_leaf.sv tlb_page.sv
+    ~ specifications.  ../sail compares the first three with Sail, and same.py finds the same files there
+file units aes_free.sv decompress_equiv.sv idiv_equiv.sv idiv_final.sv idiv_fpu.sv idiv_pre.sv idiv_result.sv idiv_sail.sv idiv_start.sv int_equiv.sv mdu_equiv.sv mdu_lemmas.sv mdu_result.sv mul_case.sv mul_equiv.sv mul_product.sv mul_result.sv mul_ring.sv mul_sail.sv sdiv_lemma.sv spec.sv srt_stage.sv srt_step.sv unit.sv
+    ~ harnesses, lemmas that are proved there, and exports of Sail
+file fpu any.sv commit_equiv.sv coverage.sv fp_class.sv fpu_env.sv fregfile_shim.sv model2_equiv.sv model_equiv.sv pipe_equiv.sv regs_equiv.sv single_equiv.sv spec.sv wrap.sv
+    ~ harnesses, and exports of Sail.  fpu_env.sv has the RTL's controller.sv and hazard.sv
+file sail arith_equiv.sv rv64gc_priv.sv rv64gc_spec.sv rv64gc_fpspec.sv spec.sv unit.sv
+    ~ harnesses, the core's specification, and exports of Sail
+
+####################################################################################################
+# What a contract leaves to another proof in words only
+####################################################################################################
+
+left mmu own_access
+    = the result and the memory effect of the program's own load, store, AMO or CBO, after a walk too.  ../mmu says only that an access with a miss or a fault never starts (thm_noaccess)
+    < coreall rv64gc_refine thm_regs thm_mem thm_once thm_known thm_resv ; core induction
+    ~ the walker and lsu.sv are in the core design, so its theorems are about runs with walks.  cov_walkl reaches a load after a walk with its data, cov_walku a store after a walk that sets D, cov_fwalk a floating-point load and store after a walk
+left mmu whose_translation
+    = the address and the CSRs that a TLB or the walker had when it answered are those of the instruction that retires.  The core takes the answers T1M, T2M, D1M, D2M as they are
+    < coreall rv64gc_refine thm_ask_f1 thm_ask_f2 thm_ask_d1 thm_ask_d2 thm_seen_i thm_seen_d thm_seen_w ; core induction
+    | coreall rv64gc_refine thm_offset thm_offsetf ; core induction
+    ~ solver.  translation.sh has three changes of the RTL that these claims find
+left mmu pma_rest
+    = an access with a TLB miss, a page fault, or an update of A or D: which fault is reported, and that no access starts
+    < mmu pma_equiv thm_miss thm_page thm_nopage thm_access thm_tlb ; pma_equiv
+    < mmu lsu_walk thm_ownfault ; lsu induction (bitwuzla)
+    < mmu ifu_walk thm_request ; ifu induction (bitwuzla)
+    | coreall rv64gc_refine thm_trap thm_mtrap thm_strap ; core induction
+    ~ solver.  Up to version 6 pma_equiv.sv left these cases out, and no theorem said that no DATA access starts.  glue.py proves the same on the whole core: with a miss, an update or a fault, no request goes to the data cache and the data bus is idle
+left mmu fences
+    = section 6 is about flushes of the TLB.  That SFENCE.VMA and SINVAL.VMA flush both TLBs, with the global entries if rs2 = x0, and that no instruction fetched before SFENCE.VMA or SFENCE.INVAL.IR retires after it
+    < coreall rv64gc_refine thm_fenced thm_ask_f1 ; core induction
+    | mmu core_ctl thm_which ; core induction (bitwuzla)
+    ~ solver.  join_equiv.sv has Fence and TLBFlush as one signal of the RTL, not the instruction that retires
+left mmu walk_memory
+    = a walk reads Val of the cache model or the bus.  That this is the memory of the program
+    < coreall rv64gc_refine thm_mem ; core induction
+    < mmu lsu_walk thm_read ; lsu induction (bitwuzla)
+    ~ reading: Val is the same signal in both proofs.  thm_mem holds in every cycle, so also in those of a walk
+left coreall walk_update
+    = the core's specification takes the entry with new A and D bits from the walker (SpecMem <= PTE).  That it is the right one, at the right address
+    < mmu hptw_refine thm_write ; hptw induction (bitwuzla)
+    < mmu lsu_walk thm_write ; lsu induction (bitwuzla)
+    ~ reading: the same signals
+left mmu pmp_choices
+    = the specification of the core makes the same choices as Wally for pmpcfg with W = 1 and R = 0, and for NA4
+    < coreall rv64gc_refine thm_pmp ; core induction
+    ~ ../sail lists both as legal differences of the specification from Sail
+left mmu memory_map
+    = the specification has Wally's memory map and not that of sail.json
+    < coreall rv64gc_refine thm_trap thm_xfer ; core induction
+    ~ ../sail states both maps in access_equiv.sv and lists the differences
+left mmu walk_time
+    = how long a walk takes, and how often one instruction walks, so that an instruction with translation ends
+    < coreall rv64gc_refine thm_progress thm_bare thm_falls thm_trapwaits thm_waits thm_commit ; core induction
+    < mmu lsu_walk thm_walktime ; lsu induction (bitwuzla)
+    ~ solver, under E, for every satp and with floating point.  thm_progress bounds the cycles since the last instruction that count: HREADY = 1, ExternalStall = 0, and no WFI of the specification that waits.  thm_waits says that the RTL waits exactly then, thm_commit that a count ends only with an instruction of the specification at its PC, thm_falls that the measure goes down in each cycle that counts, and thm_trapwaits that only ExternalStall holds a trap back.  No bound holds with ExternalStall = 1 in each cycle of a walk fault (LostFault): the access walks and faults without end, and ../RTL_PROBLEMS.md describes such a run of the RTL
+left coreall exclusions
+    = why a run stops: each exclusion of asm_scope comes only for the reason in ../coreall/README.md
+    < why rv64gc_refine thm_why_withdrawn thm_why_gone thm_why_lostfault thm_why_spilllost thm_why_nostall thm_why_walkmoves thm_why_modemix thm_why_wfilimit thm_why_typelost thm_why_entry ; scope induction
+    ~ solver.  The claims are about the cycle in which the first exclusion comes.  For Withdrawn and LostFault ExternalStall was 1 in the cycle before, for SpillLost it is 1 in the same cycle.  thm_why_entry is about the entry that a walk reads, so it needs the data of the cache model, and its requirements in the cycles before
+left coreall good_program
+    = a program that keeps the conditions of asm_program never reaches an exclusion, so all claims of ../coreall hold in its whole run
+    < why rv64gc_refine thm_why_none ; program induction
+    ~ solver, by induction from reset
+left coreall ad_moment
+    = Sail sets A and D in the step of the instruction.  Wally sets them when it walks, so memory can change between two instructions: A for a fetch or an access that is flushed later, and A and D for an access that then does not retire
+    < mmu hptw_refine thm_write ; hptw induction (bitwuzla)
+    | coreall rv64gc_refine thm_mem ; core induction
+    ~ a legal choice, and not a step of Sail: the specification takes the entry in the cycle in which the walker writes it (SpecMem <= PTE).  The ISA lets A be set by speculation, and lets a trap come between the update and its access.  So the claim about memory is: between two instructions it changes only by such updates
+left cache alias
+    = the core has to exclude an uncached store to the tracked doubleword
+    < coreall rv64gc_refine thm_xfer ; core induction
+    ~ solver: alias.sh.  TypeLost stops the run
+left cache value
+    = the core compares Val with the memory of its specification, and shows that each uncached access happens once with the right address, size and data
+    < coreall rv64gc_refine thm_mem thm_once thm_xfer thm_strb thm_wdata ; core induction
+    ~ same signals
+left cache fencei
+    = FENCE.I leaves M only when both caches are done, and the fetches behind it are new
+    < coreall rv64gc_refine thm_clean thm_instr ; core induction
+    | cache fencei_refine thm_* ; fencei induction
+    ~ SpecStale is 0 from the FENCE.I on, and then thm_instr has no exception.  Before it, the core claims nothing about a changed doubleword, and fencei_refine.sv says that each halfword is a value that memory had
+left cache memory
+    = B1: a burst returns what was last written.  No DMA, no second hart
+    ~ a condition on the memory (class c)
+left units operands
+    = a unit gets the operands and the operation of the instruction that retires, and Funct3M stays that of the divide
+    < coreall rv64gc_refine thm_mul thm_div thm_unit thm_ops ; core induction
+    ~ DivGivenM and MulGivenM compare A, B, the operation, W64 and Funct3M
+left units fp_off
+    = a compressed floating-point load or store with FS = 0 is illegal, and mtval gets the 16-bit word
+    < coreall rv64gc_refine thm_trap thm_mtrap thm_strap ; core induction
+    ~ RawTvalM has the 16 bits.  cov_fpoff reaches the case
+left fpu integer_side
+    = the integer operands of a floating-point instruction, its address, its access in the LSU, and fflags and FS in the CSRs
+    < coreall rv64gc_refine thm_fpop thm_fregs thm_regs thm_env thm_csrs thm_mem thm_once thm_xfer thm_strb thm_wdata thm_trap thm_mtrap thm_pc ; core induction
+    < fpu commit_equiv thm_* ; commit induction (bitwuzla)
+    ~ solver, with translation off and on.  Covers from reset: a floating-point load and store through a walk (cov_fwalk), their page faults (cov_fpage), two pages (cov_fcross), a divide in E behind a data walk (cov_fdivw) and during a fetch walk (cov_fdivwalk), a fetch walk behind an instruction whose flags are not written yet (cov_fflagwalk)
+left fpu acl2_rtl
+    = the ACL2 theorems are about the RTL as VL reads it, and pipe_equiv.sv about the RTL as yosys-slang reads it
+    ~ solver: ../reading/check.sh compares one cycle of the whole FPU, every register and output, with certificates.  The next five entries are what is left to a person
+left fpu acl2_run
+    = the run of the ACL2 theorems (reset, one instruction alone, no stall but those of the divider) is the run b of pipe_equiv.sv, for the same operands, word and frm
+    ~ PAPER: the table in ../fpu/CONTRACT.md, input by input.  No tool reads both statements
+left reading induction
+    = the comparison of one cycle holds for whole runs: a net that ACL2 proves to be 0 or 1 in some cycle has that value in the netlist of yosys-slang
+    ~ PAPER: ACL2 starts with X in every register, and X covers any value; each cycle keeps the covering (../reading/README.md, Claim).  known.py shows that the claim is not empty: no bit is always X
+left reading sv_translation
+    = the AIGER file that ../reading/step.lsp writes is one cycle of the design in the certified book
+    ~ PAPER: SV's translation and its AIGER writer are run here, outside of a theorem, and step.lsp says which phases of the clock make a cycle.  acl2.sh checks that the design is the one in the book.  The controls that change the RTL for ACL2 are found
+left reading product
+    = both readings multiply the same two unsigned 53-bit nets in the FMA
+    ~ PAPER: a comparison of text by a script (acl2.sh, product.py), as the product is cut in the solver's comparison
+left reading pairing
+    = pair.py puts the same bits side by side, and solve.py asks the right question
+    ~ PAPER: read, and tested by 14 changes of the RTL that are found in the signal where they belong
+left sail walk_answers
+    = FetchT1, FetchT2, DataT1 and DataT2 are answers of walk_spec.sv for the page tables in memory
+    < coreall rv64gc_refine thm_ask_f1 thm_ask_f2 thm_ask_d1 thm_ask_d2 thm_seen_i thm_seen_d thm_seen_w thm_fenced thm_known thm_mem ; core induction
+    < mmu join_equiv thm_address thm_fault ; join induction (bitwuzla)
+    < mmu hptw_refine thm_read ; hptw induction (bitwuzla)
+    < mmu lsu_walk thm_read ; lsu induction (bitwuzla)
+    ~ PAPER: each link is a theorem, and no theorem has all of them.  In words: the TLBs and the walker get the address and the CSRs of the instruction that retires, with no fence since; a walk reads the entries that walk_spec.sv asks for, and they are the program's memory; and a hit gives what walk_spec.sv gave for the walk that filled the entry.  The moment: for a data access that walks itself, the tables of now.  For a TLB hit and for every fetch, the tables of some moment since the last fence that covers the page.  So it is Sail's answer, for the tables of now, only if software changes them with the fence that the ISA asks for
+left sail page_type
+    = every page that an access or a fetch uses has the memory type PMA: the stand-in for the walk in ../sail/extract.py always answers PBMT_PMA
+    < why rv64gc_refine thm_why_typelost ; scope induction
+    ~ PAPER: the run of the core stops at any lookup that gives another type (TypeLost), so nothing is claimed from there on, and thm_why_typelost says that a walk then read an entry with a type.  step_equiv.sv allows menvcfg.PBMTE = 1
+left sail event_high
+    = bits 63:56 of mhpmevent3 to 31: Wally keeps what software writes, and the state of ../sail has 0 there
+    < join event_on thm_state thm_flags thm_read thm_low ; spec_on: nothing depends on bits 63 to 56 of mhpmevent
+    ~ the ISA leaves mhpmevent to the implementation, so both are legal.  ../sail lists it in its README.md, for the step that writes the register.  Later steps start from 0 there; event_on.sv closes that: the bits change nothing but a read of the same register
+left sail interrupts
+    = when an interrupt is taken.  Sail takes it at once
+    < coreall rv64gc_refine thm_intok thm_intnow thm_waited thm_wfi ; core induction
+    ~ thm_intnow lists where an enabled interrupt may wait: a claim of the core, not of Sail
+left sail peripherals
+    = the values that the registers of the peripherals return
+    ~ OPEN: no proof has src/uncore.  thm_once and thm_xfer end at the bus
