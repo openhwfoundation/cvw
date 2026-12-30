@@ -6,6 +6,8 @@
 # SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../common/clean_env.sh" MUTANTS
+case ${MUTANTS:-0} in 0 | 1) ;; *) echo "check.sh: MUTANTS is 0 or 1"; exit 1 ;; esac
 certify=$here/../common/certify.sh
 read -ra classes <<< "$(python3 "$here/sail/extract.py" --classes)"
 
@@ -29,8 +31,7 @@ out=$(realpath -m "$2")
 jobs=$3
 cd "$here"
 mkdir -p "$out"
-export LIMIT=${LIMIT:-7200}         # seconds for each task
-unset REUSE SOLVER DEFINES DEPTH   # settings of ../rv32imc/sail/lib.sh and mutants.sh
+export LIMIT=7200                  # seconds for each task
 rm -rf "$out"/{cert,sail,decode,mutants} "$out"/sby* "$out"/*.{il,smt2}   # so that no step can use an old result
 failed=0
 step() { # name, log file, command
@@ -40,10 +41,7 @@ step() { # name, log file, command
 }
 
 . ../common/sby.sh
-
-# one sby for each task: in a common one, LIMIT counts from the start of the first, and one that reaches it can stop the others.
-# -d, not --prefix: with --prefix they share a status database, which sby -f deletes even if another sby has just opened it
-solve() { printf '%s\n' "$@" | OUT=$out xargs -P "$jobs" -I{} sby -f -j 1 -d "$out/sby_{}" rv32e.sby {} >> "$out/sby.log" 2>&1 || failed=1; }
+solve() { sby_solve "$here/rv32e.sby" "$out" "$jobs" "$@"; }
 
 # rv32e.sby has the steps that need a solver.  The export of the whole decoder takes longest, so it runs beside the others.
 echo "== The RTL refines rv32e_spec"

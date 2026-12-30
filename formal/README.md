@@ -25,6 +25,7 @@ With `MUTANTS=1` and 4 jobs, on a machine that was busy with other work, `rv32e`
 The tools take 2.6 GB.
 `formal-wally` prints PASS or FAIL for each step and exits with an error if any step fails.
 A missing tool, or a step that gives no result, is a failure.
+`MUTANTS` is the only variable of your environment that changes what a run does. The scripts below have other settings, for work on one part by hand, and `formal-wally` and every `check.sh` clear them.
 
 The installer pins OSS CAD Suite 2026-11-16 (Yosys with yosys-slang, SymbiYosys, yosys-smtbmc, Bitwuzla, Yices and cvc5), Sail 0.20.3 with its z3, CaDiCaL 2.1.3, `cake_lpr` at commit 2f20b14, and sail-riscv 0.17.1, both its source and its released simulator.
 
@@ -34,6 +35,7 @@ The report is `formal/work/report.md` unless `--report` names another file.
 Check these in it:
 
 - The result of every step. "Proof checked by cake_lpr" means that CaDiCaL solved the step a second time and `cake_lpr` accepted its proof.
+- Whether the planted bugs were checked too, which needs `MUTANTS=1`.
 - The RTL commit, and whether `src`, `config` or `formal` differ from it.
 - The assumptions. Every one in the elaborated designs is listed, with the designs that have it. One that `assumptions.txt` does not expect is a failure, also if it is inside `src/`. A change in what an expected one says fails too, but not a change in the signals that it uses.
 - The tool versions.
@@ -46,13 +48,14 @@ Add a directory `formal/<config>` with a `README.md`, which says what is proved,
 
 - `check.sh --steps` prints the name of every step, one per line, without colons.
 - `check.sh <sail-riscv checkout> <output directory> <jobs>` runs every step from source, with the tools on `PATH`, and never uses results of an earlier run.
+- It sources `common/clean_env.sh` before anything else, so that no variable in the caller's environment can choose what is proved.
 - For each step it prints one line: `PASS <step>`, `CHECKED <step>` if `cake_lpr` accepted a proof of it, or `FAIL <step>: <reason>`.
 - For each assumption in the elaborated designs it prints `ASSUME <file>:<line>: <text>`, and it fails if `assumptions.txt` does not list it. `common/assumptions.py` does both.
 - It has the stock simulator validate every Sail configuration that it uses, because Sail's export does not.
 - It exits 0 only if every step passed.
 
 `formal-wally` finds the directory by its `check.sh`.
-`common/` has what any configuration can use: `certify.sh` solves a k-induction proof again with CaDiCaL and checks it with `cake_lpr`, `induct.py` writes the CNF for it, `assumptions.py` finds the assumptions in the elaborated designs, and `sail_sv.py` repairs the SystemVerilog that Sail generates.
+`common/` has what any configuration can use: `certify.sh` solves a k-induction proof again with CaDiCaL and checks it with `cake_lpr`, `induct.py` writes the CNF for it, `assumptions.py` finds the assumptions in the elaborated designs, `sby.sh` runs SymbiYosys and reports its results, `clean_env.sh` clears the environment, and `sail_sv.py` repairs the SystemVerilog that Sail generates.
 
 ## Patches
 

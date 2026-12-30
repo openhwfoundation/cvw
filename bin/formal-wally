@@ -43,6 +43,10 @@ TOOLS = {
 }
 
 
+# The variables of the caller that a check.sh gets.  Any other could be a setting that makes it prove less, or something else.
+KEEP = ["PATH", "HOME", "USER", "TMPDIR", "LANG", "LC_ALL", "TERM", "MUTANTS"]
+
+
 def git(directory: Path, *args: str) -> str | None:
     """Return the output of a git command, or None if it fails."""
     result = subprocess.run(["git", "-C", str(directory), *args], capture_output=True, text=True)
@@ -92,14 +96,14 @@ def source_state() -> list[str]:
 class Check:
     """The results of one configuration."""
 
-    def __init__(self, config: str):
+    def __init__(self, config: str, env: dict[str, str]):
         self.config = config
         self.script = ROOT / "formal" / config / "check.sh"
         self.out = self.script.parent / "work"
         self.results: dict[str, tuple[str, str]] = {}  # step: (PASS, CHECKED or FAIL, reason)
         self.assumptions: list[str] = []
         self.seconds = 0.0
-        listing = subprocess.run([self.script, "--steps"], capture_output=True, text=True)
+        listing = subprocess.run([self.script, "--steps"], capture_output=True, text=True, env=env)
         self.steps = listing.stdout.splitlines()
         if listing.returncode != 0 or not self.steps:
             self.record("FAIL", "list of steps", "check.sh --steps failed")
@@ -186,7 +190,10 @@ def main():
         sys.exit(f"{RED}Error: --jobs must be at least 1{NC}")
 
     prefix = args.tools.resolve()
-    env = os.environ | {"PATH": f"{prefix / 'bin'}:{os.environ['PATH']}"}
+    env = {name: os.environ[name] for name in KEEP if name in os.environ}
+    env["PATH"] = f"{prefix / 'bin'}:{env['PATH']}"
+    if env.setdefault("MUTANTS", "0") not in ("0", "1"):
+        sys.exit(f"{RED}Error: MUTANTS is 0 or 1{NC}")
     args.report.parent.mkdir(parents=True, exist_ok=True)
     args.report.unlink(missing_ok=True)  # an old report must not survive a run that is stopped
 
@@ -200,7 +207,7 @@ def main():
     checks = []
     try:
         for config in configs:
-            check = Check(config)
+            check = Check(config, env)
             checks.append(check)
             if missing:
                 check.finish(f"not run, because the tools prefix lacks {', '.join(missing)}")
@@ -217,6 +224,7 @@ def main():
         "",
         f"- Date: {date}",
         f"- Run time: {seconds:.0f} seconds with {args.jobs} jobs",
+        f"- Planted bugs: {'checked too' if env['MUTANTS'] == '1' else 'not checked; MUTANTS=1 does that'}",
         *source,
         "",
         *(line for check in checks for line in check.report()),

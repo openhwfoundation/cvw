@@ -4,8 +4,9 @@
 # Exits 0 only if every step passes.  LIMIT is the time limit in seconds of each solver run (default 1800).
 # SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 set -euo pipefail
-export PYTHONDONTWRITEBYTECODE=1
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../../common/clean_env.sh" LIMIT
+export PYTHONDONTWRITEBYTECODE=1
 model=$(realpath "$1")
 out=$(realpath -m "$2")
 export JOBS=${3:-4}
