@@ -64,6 +64,8 @@ strict: expect fail
 import os
 output("core_theorem: depth " + os.environ.get("DEPTH", "11"))
 output("timeout " + os.environ.get("LIMIT", "7200"))
+if "SRC" in os.environ:                            # a mutant needs no waveform, which can take the solver 20 minutes
+    output("vcd off")
 --pycode-end--
 
 [engines]

@@ -20,6 +20,8 @@ depth 1
 --pycode-begin--
 import os
 output("timeout " + os.environ.get("LIMIT", "7200"))
+if "SPEC" in os.environ:                           # a mutant needs no waveform, which can take the solver long
+    output("vcd off")
 --pycode-end--
 
 [engines]
