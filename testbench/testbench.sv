@@ -70,6 +70,7 @@ module testbench;
 
   logic        clk;
   logic        reset_ext, reset;
+  logic        WarmReset, WarmResetStall, WarmResetPass;
   logic        ResetMem;
 
   // Variables that can be overwritten with $value$plusargs at start of simulation
@@ -266,7 +267,7 @@ module testbench;
     endcase
   end // always_comb
   // fsm output control logic
-  assign reset_ext = CurrState == STATE_TESTBENCH_RESET | CurrState == STATE_INIT_TEST |
+  assign reset_ext = WarmReset | CurrState == STATE_TESTBENCH_RESET | CurrState == STATE_INIT_TEST |
                      CurrState == STATE_RESET_MEMORIES | CurrState == STATE_RESET_MEMORIES2 |
                      CurrState == STATE_LOAD_MEMORIES | CurrState ==STATE_RESET_TEST;
   // this initialization is very expensive, only do it for coremark.
@@ -361,9 +362,10 @@ module testbench;
         `ifdef USE_TREK_DV
           $display("Breker test is done.");
         `else
-          if (TohostValue == 1) $display("%s succeeded.  Brilliant!!!", elffilename);
+          if (TohostValue == 1 && WarmResetPass) $display("%s succeeded.  Brilliant!!!", elffilename);
           else begin
             if (TohostValue == 0) $display("  Error on test %s: halted without reporting a result to tohost", elffilename);
+            else if (TohostValue == 1) $display("  Error on test %s: did not exercise all directed reset cases", elffilename);
             else $display("  Error on test %s: tohost = %0d (test exit code %0d)", elffilename, TohostValue, TohostValue >> 1);
             $display("%s failed. :(", elffilename);
             totalerrors = totalerrors + 1;
@@ -593,8 +595,34 @@ module testbench;
                                  {StallLength, StallDelay} <= InstrM[31:20];
       else if (StallDelay != 0)  StallDelay <= StallDelay - 1;
       else if (StallLength != 0) StallLength <= StallLength - 1;
-    assign ExternalStall = (StallDelay == 0) & (StallLength != 0);
+    assign ExternalStall = WarmResetStall | ((StallDelay == 0) & (StallLength != 0));
   end
+
+  if (P.XLEN == 32 && P.BUS_SUPPORTED && P.ICACHE_SUPPORTED && P.DCACHE_SUPPORTED && !RVVI_SYNTH_SUPPORTED)
+    begin : warmresettest
+      logic Clear, Running, InstrRetired, IAccess, IFetch, DFetch, DWriteback;
+
+      assign Clear = TestBenchReset || SelectTest;
+      assign Running = CurrState == STATE_RUN_TEST;
+      assign InstrRetired = dut.core.InstrValidM && !dut.core.StallW && !dut.core.FlushW;
+      assign IAccess = dut.core.ifu.bus.icache.icache.cachefsm.CurrState == dut.core.ifu.bus.icache.icache.cachefsm.STATE_ACCESS;
+      assign IFetch = dut.core.ifu.bus.icache.icache.cachefsm.CurrState == dut.core.ifu.bus.icache.icache.cachefsm.STATE_FETCH;
+      assign DFetch = dut.core.lsu.bus.dcache.dcache.cachefsm.CurrState == dut.core.lsu.bus.dcache.dcache.cachefsm.STATE_FETCH;
+      assign DWriteback = dut.core.lsu.bus.dcache.dcache.cachefsm.CurrState == dut.core.lsu.bus.dcache.dcache.cachefsm.STATE_WRITEBACK;
+
+      warmresetinjector injector(.clk, .reset, .Clear, .Running, .EndTest, .ElfFilename(elffilename),
+        .InstrM, .InstrRetired, .IAccess, .IFetch, .DFetch, .DWriteback,
+        .IHit(dut.core.ifu.bus.icache.icache.cachefsm.Hit),
+        .IMiss(dut.core.ifu.bus.icache.icache.cachefsm.AnyMiss),
+        .IStall(dut.core.ifu.bus.icache.icache.cachefsm.Stall),
+        .IStallConditions(dut.core.ifu.bus.icache.icache.cachefsm.StallConditions),
+        .IInvalidate(dut.core.ifu.bus.icache.icache.cachefsm.InvalidateCache),
+        .IResetDelay(dut.core.ifu.bus.icache.icache.cachefsm.resetDelay),
+        .HRESETn, .DBeatCntReset(dut.core.lsu.bus.dcache.ahbcacheinterface.AHBBuscachefsm.BeatCntReset),
+        .WarmReset, .WarmResetStall, .WarmResetPass);
+    end else begin
+      assign {WarmReset, WarmResetStall, WarmResetPass} = 3'b001;
+    end
 
   // Track names of instructions
   string InstrFName, InstrDName, InstrEName, InstrMName, InstrWName;
