@@ -21,7 +21,8 @@ declare -A quiet=([csr]=guided [wfi]=guided [div]=guided [user]=user)           
 tasks=()
 for group in "${covers[@]}"; do tasks+=("${quiet[$group]:-cover}_$group"); done
 echo "== core.sby has a task for each step.  The results come when all are done"
-sby_solve "$here/core.sby" "$out" "$JOBS" core "${tasks[@]}" STRICT_MINSTRET STRICT_INT spec{,_cover} regfile{1,0} mem_{bitwuzla,yices,z3,cover} div{,_cover}
+sby_solve "$here/core.sby" "$out" "$JOBS" core "${tasks[@]}" STRICT_MINSTRET STRICT_INT spec{,_cover} regfile{1,0} mem_bitwuzla div{,_cover}
+sby_solve "$here/core.sby" "$out" "$JOBS" mem_{yices,z3,cover}              # read the netlist of mem_bitwuzla
 
 echo "== Specification against rv32e_spec, which rv32e/check.sh proves equal to the Sail model"
 sby_pass "specification against rv32e_spec proof" "$out/sby_spec"

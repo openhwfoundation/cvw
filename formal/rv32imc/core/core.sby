@@ -1,6 +1,7 @@
 # core.sby: the solver steps of the rv32imc core proof.  check.sh runs them and reports their results, and mutants.sh runs core_theorem and core.
 # Run it in this directory.  To run one step by hand: sby -f -d /tmp/regfile1 core.sby regfile1
-# Variables: LIMIT, seconds for each task.  For mutants.sh: SRC, another src directory; GUIDE and DEPTH of core_theorem
+# The mem_ tasks after mem_bitwuzla also need OUT=<output directory of check.sh>, where they read its netlist.
+# Variables: OUT; LIMIT, seconds for each task.  For mutants.sh: SRC, another src directory; GUIDE and DEPTH of core_theorem
 # SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 [tasks]
 core prove once
@@ -116,7 +117,10 @@ memory_map
 chformal -lower
 clk2fflogic
 {finish}""")
-elif task.startswith("mem"):                      # the RTL memories behave as rom_model.sv and ram_model.sv allow
+elif task.startswith("mem") and task != "mem_bitwuzla":
+    # the same netlist, because it takes 8 GB to build
+    output("read_rtlil " + os.path.abspath(os.environ.get("OUT", "../work/core")) + "/sby_mem_bitwuzla/model/design_prep.il")
+elif task == "mem_bitwuzla":                      # the RTL memories behave as rom_model.sv and ram_model.sv allow
     # the contents are arbitrary, not the zeros that SystemVerilog gives a bit array, so $meminit goes
     output(f"""read_slang --top mem_equiv {include} {src}/generic/mem/rom1p1r.sv {src}/generic/mem/ram1p1rwbe.sv {src}/generic/flop/flopen.sv {here}/mem_equiv.sv
 hierarchy -top mem_equiv
