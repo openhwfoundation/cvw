@@ -388,7 +388,7 @@
           "mem_type": "IOMemory",
           "cacheable": true,
           "coherent": false,
-          "executable": false,
+          "executable": true,
           "readable": true,
           "writable": false,
           "read_idempotent": true,

@@ -35,20 +35,22 @@ module pmachecker import cvw::*; #(parameter cvw_t P) (
   localparam logic [2:0]       AHBWSIZE = 3'($clog2(P.AHBW/8)); // bus width as an access size
 
   logic                        PMAAccessFault, PMADataAccessFault;
-  logic                        AccessRW, AccessRWXC, AccessRX;
+  logic                        CBMAccessM, AccessRWC, AccessRWXC, AccessRXC;
   logic [12:0]                 SelRegions;
   logic                        AtomicAllowed;
   logic                        CacheableRegion, IdempotentRegion;
   logic                        SelExtIO, SelExtMem;
 
   // Determine what type of access is being made
-  assign AccessRW  = ReadAccessM | WriteAccessM; // exclusion-tag: pma-access-rw
+  // cbo.inval/clean/flush are permitted wherever loads or stores are; cbo.zero only in RAM and external memory
+  assign CBMAccessM = |CMOpM[2:0];
+  assign AccessRWC  = ReadAccessM | WriteAccessM | CBMAccessM; // exclusion-tag: pma-access-rwc
   assign AccessRWXC = ReadAccessM | WriteAccessM | ExecuteAccessF | (|CMOpM);
-  assign AccessRX  = ReadAccessM | ExecuteAccessF; // exclusion-tag: pma-access-rx
+  assign AccessRXC  = ReadAccessM | ExecuteAccessF | CBMAccessM; // exclusion-tag: pma-access-rxc
 
   // Determine which region of physical memory (if any) is being accessed
   // SelRegions: 0 none, 1 DTIM, 2 IROM, 3 EXT_MEM, 4 BOOTROM, 5 UNCORE_RAM, 6 CLINT, 7 GPIO, 8 UART, 9 PLIC, 10 SDC, 11 SPI, 12 PWM
-  adrdecs #(P) adrdecs(PhysicalAddress, AccessRW, AccessRX, AccessRWXC, Size[1:0], SelRegions);
+  adrdecs #(P) adrdecs(PhysicalAddress, AccessRWC, ExecuteAccessF, AccessRXC, AccessRWXC, CBMAccessM, Size[1:0], SelRegions);
 
   // Optional I/O window inside EXT_MEM (e.g. control registers of an external
   // peripheral): still decoded and routed as EXT_MEM, but not cacheable, not

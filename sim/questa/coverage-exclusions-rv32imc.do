@@ -139,6 +139,8 @@ coverage exclude -scope /core/ieu/dp/ext -linerange [TagLine ${SRC}/ieu/extend.s
 coverage exclude -scope /core/ieu/c -linerange [TagLine ${SRC}/ieu/controller.sv cmo-decode] -item b 1
 ExcludeRows $DMMU/pmachecker e {ExecuteAccessF_1 |CMOpM_1}
 ExcludeRows $DMMU/pmachecker e {|CMOpM_1} [TagLine ${SRC}/mmu/pmachecker.sv pma-store-fault]
+ExcludeRows $DMMU/pmachecker e {CBMAccessM_1} [TagLine ${SRC}/mmu/pmachecker.sv pma-access-rwc]
+ExcludeRows $DMMU/pmachecker e {CBMAccessM_1} [TagLine ${SRC}/mmu/pmachecker.sv pma-access-rxc]
 
 ######################################################################################################
 # NOS: no supervisor mode (S_SUPPORTED = 0)
@@ -274,9 +276,9 @@ coverage exclude -scope $CNT/cntr\[1\] -linerange [TagLine ${SRC}/privileged/csr
 # AtomicAccessM = 0, ExecuteAccessF = 1 and Size = word.  So it never makes a read, write, atomic or CMO
 # check, never raises a load/store or misaligned data fault, and selects only regions whose access type
 # includes execute.  Fetch addresses are halfword aligned (VAdr[0] = 0).
-ExcludeRows $IMMU/pmachecker e {ReadAccessM_1 WriteAccessM_1} [TagLine ${SRC}/mmu/pmachecker.sv pma-access-rw]
+ExcludeRows $IMMU/pmachecker e {ReadAccessM_1 WriteAccessM_1 CBMAccessM_1} [TagLine ${SRC}/mmu/pmachecker.sv pma-access-rwc]
 ExcludeRows $IMMU/pmachecker e {ReadAccessM_0 ReadAccessM_1 WriteAccessM_0 WriteAccessM_1 ExecuteAccessF_0 |CMOpM_0 |CMOpM_1}
-ExcludeRows $IMMU/pmachecker e {ReadAccessM_0 ReadAccessM_1 ExecuteAccessF_0} [TagLine ${SRC}/mmu/pmachecker.sv pma-access-rx]
+ExcludeRows $IMMU/pmachecker e {ReadAccessM_0 ReadAccessM_1 ExecuteAccessF_0 CBMAccessM_*} [TagLine ${SRC}/mmu/pmachecker.sv pma-access-rxc]
 ExcludeRows $IMMU/pmachecker e {AccessRWXC_0 AtomicAccessM_1 AtomicAllowed_0 AtomicAllowed_1}
 ExcludeRows $IMMU/pmachecker e {ExecuteAccessF_0} [TagLine ${SRC}/mmu/pmachecker.sv pma-instr-fault]
 ExcludeRows $IMMU/pmachecker e {WriteAccessM_0 WriteAccessM_1 ReadAccessM_1 PMADataAccessFault_0 PMADataAccessFault_1}
@@ -292,7 +294,7 @@ foreach tag {mmu-size-byte mmu-size-half mmu-size-double} {
 }
 # The DMMU checks only loads and stores: lsu.sv ties its ExecuteAccessF = 0, so it never makes an execute
 # check or raises an instruction access fault.
-ExcludeRows $DMMU/pmachecker e {ExecuteAccessF_1} [TagLine ${SRC}/mmu/pmachecker.sv pma-access-rx]
+ExcludeRows $DMMU/pmachecker e {ExecuteAccessF_1} [TagLine ${SRC}/mmu/pmachecker.sv pma-access-rxc]
 ExcludeRows $DMMU/pmachecker e {ExecuteAccessF_1 PMAAccessFault_0 PMAAccessFault_1}
 ExcludeRows $DMMU e {PMAInstrAccessFaultF_1 TLBMiss_0 TLBMiss_1}
 
@@ -308,8 +310,8 @@ foreach mmu [list $IMMU $DMMU] {
     }
 }
 ExcludeRows $DMMU/pmachecker/adrdecs/uartdec e {Supported_0}
-# In the IMMU the read/write-only regions (DTIM and peripherals) see AccessValid = AccessRW = 0, so only
-# their AccessValid_0 row can be reached.  The IROM sees AccessValid = AccessRX = 1 and a word access, which
+# In the IMMU the read/write-only regions (DTIM and peripherals) see AccessValid = AccessRWC = 0, so only
+# their AccessValid_0 row can be reached.  The IROM sees AccessValid = ExecuteAccessF = 1 and a word access, which
 # its size mask admits.  The SD card region is unsupported and read/write only, so even its Supported_0 row
 # needs AccessValid = 1.  The UART admits only byte accesses, and fetches are words, so its Sel is
 # constant 0 and none of its rows can be reached.
@@ -317,13 +319,14 @@ foreach dec {dtimdec clintdec gpiodec plicdec spidec pwmdec} {
     ExcludeRows $IMMU/pmachecker/adrdecs/$dec e {Match_0 Match_1 Supported_1 AccessValid_1 SizeValid_0 SizeValid_1}
 }
 ExcludeRows $IMMU/pmachecker/adrdecs/iromdec e {AccessValid_0 SizeValid_0}
+# The IROM is execute-only, so in the DMMU its AccessValid is always 0 and it is never selected.
+ExcludeRows $DMMU/pmachecker/adrdecs/iromdec e {Match_0 Match_1 Supported_1 AccessValid_1 SizeValid_0 SizeValid_1}
 ExcludeRows $IMMU/pmachecker/adrdecs/sdcdec e {Supported_0}
 ExcludeRows $IMMU/pmachecker/adrdecs/uartdec e {Match_0 Match_1 Supported_0 Supported_1 AccessValid_0 AccessValid_1 SizeValid_0 SizeValid_1}
 # The external memory, boot ROM and uncore RAM regions are absent (SelRegions[3], [4], [5] = 0), and there is no
 # EXT_IO window (EXT_IO_SUPPORTED = 0, SelExtIO = 0), so SelExtMem = SelRegions[3] & ~SelExtIO is 0 too.  The DTIM
-# and IROM share one address range, so a load or store that selects the IROM always selects the DTIM too
-# (DMMU SelRegions[2] alone never happens), and the IMMU never selects the read/write-only DTIM
-# (IMMU SelRegions[1] = 0).
+# and IROM share one address range, but the DMMU never selects the execute-only IROM (DMMU SelRegions[2] = 0),
+# and the IMMU never selects the read/write-only DTIM (IMMU SelRegions[1] = 0).
 foreach mmu [list $IMMU $DMMU] {
     ExcludeRows $mmu/pmachecker e [list SelExtMem_1 {SelRegions\[4\]_1} {SelRegions\[5\]_1}] [TagLine ${SRC}/mmu/pmachecker.sv unused-cacheable]
 }
