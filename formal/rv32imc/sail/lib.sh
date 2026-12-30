@@ -32,13 +32,17 @@ run_sail() { # with the variables of export_sv
 ROOTS="hartSupports_measure currentlyEnabled_measure eq_string eq_bool eq_unit eq_int eq_bits eq_bit neq_bool neq_int neq_bits and_bool or_bool \
 bitvector_update plain_vector_update bitvector_access plain_vector_access bitvector_length vector_length add_bits sub_bits add_atom sub_atom"
 
+# unit <name> <property file>: one compilation unit, so that the property file can use Sail's types
+unit() {
+  printf '`include "%s"\n' "$out/$1/spec.sv" "$2" > "$out/$1/unit.sv"
+}
+
 # build <name> <top> <files...>: make $out/<name>/design.smt2.  The last file is the property file.
 build() {
   local name=$1 top=$2 dir=$out/$1
   shift 2
   rm -f "$dir/design.smt2" "$dir/design.il" "$dir/proof.log" "$dir/cover.log"      # never prove an old design after a failed build
-  # one compilation unit, so that the property file can use Sail's types
-  printf '`include "%s"\n' "$dir/spec.sv" "${!#}" > "$dir/unit.sv"
+  unit "$name" "${!#}"
   cat > "$dir/build.ys" << EOF
 read_slang --top $top $(cat "$dir/tops") $DEFINES -I $dir -I $root/config/$config -I $root/config/shared -I $(sail --dir)/lib/sv $root/src/cvw.sv ${*:1:$#-1} $dir/unit.sv
 # wrap.py explains __box
@@ -85,13 +89,13 @@ prove() {
   report $status "sail $1 covers" "$dir/cover.log"
 }
 
-# certificate <name>: solve it again with CaDiCaL, and check that proof with the verified checker cake_lpr.
+# certificate <name> [design]: solve it again with CaDiCaL, and check that proof with the verified checker cake_lpr.
 # The steps are those of ../../common/certify.sh.  A design without state needs only its first formula: no assertion fails in one cycle.
 certificate() {
-  local cert=$out/$1/cert status=0
+  local cert=$out/$1/cert design=${2:-$out/$1/design.il} status=0
   rm -f "$cert".*
   cat > "$cert.ys" << EOF
-read_rtlil $out/$1/design.il
+read_rtlil $design
 chformal -cover -remove
 dffunmap
 techmap

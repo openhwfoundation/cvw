@@ -29,6 +29,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 # Each tool that install-tools.sh puts in <prefix>/bin, and the arguments that print its version
 TOOLS = {
+    "sby": ["--version"],
     "yosys": ["--version"],
     "yosys-smtbmc": None,  # part of yosys
     "bitwuzla": ["--version"],

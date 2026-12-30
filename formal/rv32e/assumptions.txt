@@ -1,16 +1,18 @@
 # What each elaborated design of the rv32e proof may assume.  ../common/assumptions.py explains the format.
-refine.il
+# design_prep.il is the netlist from which sby makes the model for the solver, and certify.sh the one for CaDiCaL.
+sby_core*/model/design_prep.il
   formal/rv32e/rv32e_refine.sv: always_comb if (~Started) start_in_reset: assume (reset);
-regfile?.il
-sail/*/equiv.il
+sby_regfile?/model/design_prep.il
+sby_sail_*/model/design_prep.il
   formal/rv32e/sail/sail_equiv.sv: always_comb pc_aligned: assume (PC[1:0] == 2'b00);
-sail/*/samples.il
+sby_samples_*/model/design_prep.il
   formal/rv32e/sail/samples_equiv.sv: always_comb pc_aligned: assume (PC[1:0] == 2'b00);
-decode/enabled/design.il
+sby_enabled*/model/design_prep.il
   formal/rv32imc/sail/enabled_equiv.sv: known: assume (Ext <= Ext.last()); // the encoding has unused values
-decode/decode/design.il
+sby_decode*/model/design_prep.il
   formal/rv32e/sail/rv32e_decode_equiv.sv: always_comb vtype: assume (~in_vtype.bits[5]);
-# lib.sh writes these before it joins the modules, and no solver gets them
-skip decode/*/modules.il
+# sby makes design_prep.il from design.il, and rv32e.sby writes modules.il before it joins the modules.  No solver gets them.
+skip sby_*/model/design.il
+skip sby_*/src/modules.il
 # MUTANTS=1
 skip mutants/*

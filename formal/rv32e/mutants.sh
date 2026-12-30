@@ -23,22 +23,24 @@ while IFS='|' read -r name file kind change; do
     sed -i -E "$change" "$d/src/$file"
     if cmp -s "$d/src/$file" "$src/$file"; then report 1 "$name: the change does not apply"; continue; fi
   fi
-  if ! "$here/build.sh" "$d" "$d/src" > "$d/build.txt" 2>&1; then report 1 "$name: does not build, see $d/build.log"; continue; fi
+  depth=$steps; [ "$name" != unchanged ] || depth=$control
+  [ "$kind" != ASSUME ] || depth=1
+  (cd "$here" && SRC=$d/src DEPTH=$depth sby -f --prefix "$d/sby" rv32e.sby core_theorem) > "$d/sby.log" 2>&1
+  sby=$d/sby_core_theorem
   rm -rf "$d/src"
+  if [ ! -f "$sby/model/design_prep.il" ]; then report 1 "$name: does not build, see $d/sby.log"; continue; fi
   if [ "$kind" = ASSUME ]; then
-    if "$here/../common/assumptions.py" "$here/assumptions.txt" "$d" "$d/refine.il" > "$d/assumptions.log"; then report 1 "$name: assumptions.py does not see it"
+    if "$here/../common/assumptions.py" "$here/assumptions.txt" "$d" "$sby/model/design_prep.il" > "$d/assumptions.log"; then report 1 "$name: assumptions.py does not see it"
     else report 0 "$name: $(grep -m1 -o "assume at .*/$file:[0-9]*" "$d/assumptions.log" | sed 's/at .*src/at src/')"; fi
     continue
   fi
-  depth=$steps; [ "$name" != unchanged ] || depth=$control
-  yosys-smtbmc --noprogress -s bitwuzla --presat -t $depth "$d/theorem.smt2" > "$d/bmc.log" 2>&1
-  claim=$(grep -m1 -o 'Assert failed in rv32e_refine: .*' "$d/bmc.log" | sed 's/.*: //')
-  step=$(grep -o 'Checking assertions in step [0-9]*' "$d/bmc.log" | tail -1 | grep -o '[0-9]*$')
+  claim=$(grep -m1 -o 'Assert failed in rv32e_refine: .*' "$sby/logfile.txt" | sed 's/.*: //')
+  step=$(grep -o 'Checking assertions in step [0-9]*' "$sby/logfile.txt" | tail -1 | grep -o '[0-9]*$')
   if [ "$name" = unchanged ]; then
-    if grep -q 'Status: PASSED' "$d/bmc.log"; then echo "CONTROL: the unchanged RTL breaks nothing in the first $control cycles"
-    else report 1 "$name: the unchanged RTL fails, or there is no answer, see $d/bmc.log"; fi
+    if grep -qs '^PASS 0 ' "$sby/status"; then echo "CONTROL: the unchanged RTL breaks nothing in the first $control cycles"
+    else report 1 "$name: the unchanged RTL fails, or there is no answer, see $sby/logfile.txt"; fi
   elif [ -n "$claim" ]; then report 0 "$name: a program breaks $claim in step $step"
-  else report 1 "$name: nothing found up to step ${step:-0}, see $d/bmc.log"; fi
+  else report 1 "$name: nothing found up to step ${step:-0}, see $sby/logfile.txt"; fi
 done <<'LIST'
 unchanged|||
 fetch_byte|ifu/ifu.sv||s/assign IFUHSIZE = AHBWSIZE;/assign IFUHSIZE = 3'b000;/

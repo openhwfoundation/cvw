@@ -49,14 +49,14 @@ checkout sail-riscv-0.17.1 https://github.com/riscv/sail-riscv \
   23337e32c831e3cb569f5c3ffd7e3bfea1c62524 0.17.1
 
 # The OSS CAD Suite scripts find their files from their own path, so they need wrappers instead of links
-for tool in yosys yosys-smtbmc bitwuzla yices-smt2 cvc5; do
+for tool in sby yosys yosys-smtbmc bitwuzla yices-smt2 cvc5; do
   printf '#!/bin/sh\nexec "%s" "$@"\n' "$prefix/oss-cad-suite-20261116/bin/$tool" > "$prefix/bin/$tool"
   chmod +x "$prefix/bin/$tool"
 done
 ln -sfn ../sail-0.20.3/bin/sail ../sail-0.20.3/bin/z3 ../cadical-2.1.3/build/cadical ../cake_lpr-2f20b14/cake_lpr \
   ../sail-riscv-sim-0.17.1/bin/sail_riscv_sim "$prefix/bin/"
 ln -sfn sail-riscv-0.17.1 "$prefix/sail-riscv"
-for tool in yosys yosys-smtbmc bitwuzla yices-smt2 cvc5 sail z3 cadical cake_lpr sail_riscv_sim; do
+for tool in sby yosys yosys-smtbmc bitwuzla yices-smt2 cvc5 sail z3 cadical cake_lpr sail_riscv_sim; do
   [ -x "$prefix/bin/$tool" ] || { echo "install-tools.sh: $tool is missing from $prefix/bin" >&2; exit 1; }
 done
 

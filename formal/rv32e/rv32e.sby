@@ -1,0 +1,109 @@
+# rv32e.sby: the solver steps of the rv32e proof.  check.sh exports the Sail model first, and then reports their results.
+# Run it in this directory.  To run one step by hand: OUT=<output directory of check.sh> sby -f --prefix /tmp/sby rv32e.sby core
+# Variables: OUT; SRC, another src directory; LIMIT, seconds for each task; DEPTH, cycles of core_theorem for mutants.sh
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+[tasks]
+core prove
+core_cover cover
+regfile1 prove regfile
+regfile0 prove regfile
+--pycode-begin--
+import glob, os
+# the classes that sail.sh has exported; check.sh knows all, and fails if one has no result
+classes = [f.split("/")[-2] for f in sorted(glob.glob(os.environ.get("OUT", "work") + "/sail/*/samples.svh"))]
+for name in [p + c for c in classes for p in ("sail_", "samples_")] + ["enabled", "decode"]:
+    output(f"{name} bmc once")
+    output(f"{name}_cover cover once")
+if "DEPTH" in os.environ:                          # mutants.sh
+    output("core_theorem bmc")
+--pycode-end--
+
+[options]
+# solve exactly the model that the script makes, and not one that sby has changed again
+skip_prep on
+prove: mode prove
+bmc: mode bmc
+cover: mode cover
+cover: vcd off
+core: depth 1
+core_cover: depth 40
+regfile: depth 6
+once: depth 1
+--pycode-begin--
+import os
+if "DEPTH" in os.environ:
+    output("core_theorem: depth " + os.environ["DEPTH"])
+if "LIMIT" in os.environ:
+    output("timeout " + os.environ["LIMIT"])
+--pycode-end--
+
+[engines]
+smtbmc bitwuzla
+
+[script]
+plugin -i slang
+--pycode-begin--
+import os
+here = os.getcwd()
+root = os.path.dirname(os.path.dirname(here))
+src = os.path.abspath(os.environ.get("SRC", root + "/src"))
+out = os.path.abspath(os.environ.get("OUT", "work"))
+lib = out + "/sail/lib"                            # sail.sh links the SystemVerilog library of Sail here
+tidy = """setundef -undriven -anyseq
+setundef -anyseq
+"""
+# opt can leave undefined bits, which write_smt2 would read as 0; make them arbitrary too
+finish = tidy + "opt -full\n" + tidy + "opt_clean\ncheck -assert"
+part, _, rest = (task or "").partition("_")       # sby also reads this file without a task
+if part == "core":
+    files = sorted(os.path.join(d, f) for d, _, names in os.walk(src) for f in names if f.endswith(".sv"))
+    # models replace the register file, and the memories named after their size are macros
+    unused = lambda f: f.endswith(("/cvw.sv", "/ieu/regfile.sv")) or "/generic/mem/" in f and "x" in os.path.basename(f).partition("_")[2]
+    output(f"""read_slang --top rv32e_refine -I {root}/config/rv32e -I {root}/config/shared {src}/cvw.sv {" ".join(f for f in files if not unused(f))} {here}/regfile_model.sv {here}/regfile_shim.sv {here}/rv32e_spec.sv {here}/rv32e_refine.sv
+prep -top rv32e_refine -flatten
+select -assert-none t:*dlatch*
+select -assert-none t:*ff* r:CLK_POLARITY=0 %i
+async2sync
+chformal -lower
+{finish}""")
+    if rest == "theorem":                          # without the helper invariants, to look for real failures from reset
+        output("delete t:*assert* n:*inv_* %i\nselect -assert-min 1 t:*assert* n:*thm_* %i")
+elif part in ("regfile1", "regfile0"):
+    output(f"""read_slang --top regfile_equiv -G LATCH_BASED={part[-1]} {src}/ieu/regfile.sv {src}/generic/clockgate.sv {here}/regfile_model.sv {here}/regfile_equiv.sv
+prep -top regfile_equiv -flatten
+memory_map
+chformal -lower
+clk2fflogic
+{finish}""")
+elif part in ("sail", "samples"):
+    name = rest.partition("_")[0]
+    top, files = ("sail_equiv", f'-G CLASS="{name}" {here}/rv32e_spec.sv') if part == "sail" else ("samples_equiv", "")
+    # setundef comes before any opt, so that every reader of an undriven in_* signal sees the same arbitrary value
+    output(f"""read_slang --top {top} -I {out}/sail/{name} -I {lib} {out}/sail/{name}/spec.sv {out}/sail/{name}/wrap.sv {files} {here}/sail/{top}.sv
+hierarchy -check -top {top}
+proc
+flatten
+select -assert-none t:*dlatch* t:*ff*
+{tidy}chformal -lower
+{finish}""")
+elif part in ("enabled", "decode"):
+    dir = f"{out}/decode/{part}"
+    tops = open(dir + "/tops").read().strip() if os.path.exists(dir + "/tops") else ""
+    top = "enabled_equiv" if part == "enabled" else "rv32e_decode_equiv"
+    # ../rv32imc/sail/wrap.py explains __box.  opt runs on each module once, before the copies.
+    # An input that is added to rv32e_spec must not stay unconnected.
+    output(f"""read_slang --top {top} -Werror=unconnected-input-port {tops} -I {dir} -I {root}/config/rv32e -I {root}/config/shared -I {lib} {src}/cvw.sv {here}/rv32e_spec.sv {dir}/unit.sv
+delete =A:blackbox
+write_rtlil modules.il
+design -reset
+exec -- sed -i s/__box//g modules.il
+read_rtlil modules.il
+hierarchy -check -top {top}
+proc
+select -assert-none t:$*dlatch* t:$*ff*
+{tidy}opt -full
+flatten
+opt_clean -purge
+chformal -lower
+{finish}""")
+--pycode-end--

@@ -18,6 +18,7 @@ are the files that may have some, and those in any other file fail.
 "skip <pattern>" is for other files.  Each of the other patterns has to match a file unless designs are named.
 
 Some *.smt2 files that the solvers get have no *.il file of the same name, for example a build with only some of the assertions.
+(For sby, design_prep.il belongs to design_smt2.smt2.)
 Each of their assumptions has to be in one that has.  Those have to have as many assumptions as their *.il file.
 
 Prints one ASSUME line for each assumption, and the reason for each failure.  Exits 0 only if everything is as listed.
@@ -153,7 +154,7 @@ if len(sys.argv) == 3:
     known: set[str] = set()  # assumptions of the *.smt2 files that have an *.il file
     alone: dict[str, list[str]] = {}  # those of the others
     for path in sorted(out.rglob("*.smt2")):
-        design = path.with_suffix(".il")
+        design = path.with_name("design_prep.il") if path.name == "design_smt2.smt2" else path.with_suffix(".il")  # names that sby gives
         name = str(design.relative_to(out))
         if any(fnmatch.fnmatchcase(name, pattern) for pattern in skipped):
             continue

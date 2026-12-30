@@ -38,6 +38,7 @@ A read returns memory only in the byte lanes that its size and address name, and
 | The extraction agrees with the complete Sail model on samples | `sail/samples.py`, `samples_equiv.sv` | A comparison with runs of the stock simulator. This is a test and not a proof |
 
 Bitwuzla decides every step of the proof.
+SymbiYosys runs it: `rv32e.sby` has a task for each design, and `check.sh` reports their results.
 `../common/certify.sh` then turns each one into CNF, solves it again with CaDiCaL, and checks CaDiCaL's proof with `cake_lpr`, a proof checker that is itself formally verified.
 
 ### Inventory of the encodings

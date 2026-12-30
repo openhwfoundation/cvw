@@ -26,7 +26,7 @@ The tools take 2.6 GB.
 `formal-wally` prints PASS or FAIL for each step and exits with an error if any step fails.
 A missing tool, or a step that gives no result, is a failure.
 
-The installer pins OSS CAD Suite 2026-11-16 (Yosys with yosys-slang, yosys-smtbmc, Bitwuzla, Yices and cvc5), Sail 0.20.3 with its z3, CaDiCaL 2.1.3, `cake_lpr` at commit 2f20b14, and sail-riscv 0.17.1, both its source and its released simulator.
+The installer pins OSS CAD Suite 2026-11-16 (Yosys with yosys-slang, SymbiYosys, yosys-smtbmc, Bitwuzla, Yices and cvc5), Sail 0.20.3 with its z3, CaDiCaL 2.1.3, `cake_lpr` at commit 2f20b14, and sail-riscv 0.17.1, both its source and its released simulator.
 
 ## Reading the report
 
