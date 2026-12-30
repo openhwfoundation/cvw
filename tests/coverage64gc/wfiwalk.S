@@ -14,8 +14,9 @@
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 // Sv39, S mode, mstatus.TW = 1.  The wfi is three instructions before the end of its page, so the fetch of the next
-// page misses in the ITLB when the wfi gets to the M stage.  cbo.flush makes the walk read memory.  A machine
-// timer interrupt ends the wait before the time limit.  Checks: the code behind the wfi ran (index 1), not before the deadline (index 2).
+// page misses in the ITLB when the wfi gets to the M stage.  Its PTE is flushed, and is in another D$ line than the
+// PTE of the page of the wfi, so the walk reads memory.  A machine timer interrupt ends the wait before the time limit.
+// Checks: the code behind the wfi ran (index 1), not before the deadline (index 2).
 
 #include "WALLY-init-lib.h"
 #include "WALLY-selfcheck.h"
@@ -40,8 +41,8 @@ main:
     csrs menvcfg, t0                            // permit cbo.flush in S mode
     SETPTE pt_root, 1, pt_l1, PTR
     SETPTE pt_l1, 0, pt_l0, PTR
-    SETPTE pt_l0, 0, firstpage, RX              // VA 0x40000000
-    SETPTE pt_l0, 1, secondpage, RX             // VA 0x40001000
+    SETPTE pt_l0, 7, firstpage, RX              // VA 0x40007000
+    SETPTE pt_l0, 8, secondpage, RX             // VA 0x40008000
     la t0, pt_root
     srli t0, t0, 12
     li t1, 8 << 60                              // Sv39, ASID 0
@@ -53,8 +54,8 @@ main:
     ecall                                       // to S mode
 
     li s0, 4                                    // repeat with the code in the I$
-    li s2, 0x40000FF0
-    la s3, pt_l0 + 8
+    li s2, 0x40007FF0
+    la s3, pt_l0 + 8*8
     li s4, MTIME
     li s5, MTIMECMP
     li s8, 0x111
@@ -81,13 +82,13 @@ loop:
 .option norvc
 .align 12                                       // before norelax, so that the linker keeps the alignment
 .option norelax
-firstpage:                                      // mapped at VA 0x40000000
+firstpage:                                      // mapped at VA 0x40007000
     .org firstpage + 0xFF0
     nop
     wfi
     nop                                         // the interrupt handler skips this one
     nop
-secondpage:                                     // mapped at VA 0x40001000
+secondpage:                                     // mapped at VA 0x40008000
     li a0, 0x111
     ret
     .org firstpage + 0x2000
