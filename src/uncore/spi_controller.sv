@@ -155,7 +155,8 @@ module spi_controller (
       // If Phase == 1, then we want to trigger as soon as NextState == TRANSMIT
       // Otherwise, only trigger the clock when the CurrState is TRANSMIT.
       // We never want to trigger the clock if the NextState is NOT TRANSMIT
-      if (TransmitStart & ~DelayState) begin
+      // Between frames, SPICLK follows a change of polarity at once, so the next frame starts from the new inactive level
+      if ((TransmitStart & ~DelayState) | (~Transmitting & ~SCLKenable)) begin
         SPICLK <= SckMode[1];
       end else if (SCLKenable) begin
         SPICLK <= (NextState == TRANSMIT) & (~Phase & Transmitting | Phase) ? ~SPICLK : SckMode[1];
