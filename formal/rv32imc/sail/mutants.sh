@@ -2,24 +2,22 @@
 # mutants.sh: sourced by check.sh.  Each mutant is one change to a scratch copy of the specification; the named proof must then
 # fail on an assertion.  The Sail exports do not change.  A mutant counts only if the proof of the unchanged specification passed.
 # SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
-clean=$core
+clean=$here/../core
 while IFS='|' read -r name part file expr; do
   [ "$MUTANTS" = 1 ] || [[ " $MUTANTS " == *" $name "* ]] || continue
   [ -f "$out/$part/spec.sv" ] || { echo "SKIP mutant $name: there is no export for $part"; continue; }
-  grep -q "Status: PASSED" "$out/$part/proof.log" 2> /dev/null || { echo "FAIL mutant $name: the unchanged proof of $part has not passed"; failed=1; continue; }
-  core=$out/mutants/$name/core
-  rm -rf "$core"; mkdir -p "$core" "$out/m_$name"
-  cp "$clean/rv32imc_spec.sv" "$clean/rv32imc_priv.sv" "$core"
-  sed -i -E "$expr" "$core/$file"
-  if cmp -s "$core/$file" "$clean/$file"; then echo "FAIL mutant $name: the change does not apply"; failed=1; continue; fi
-  cp "$out/$part/spec.sv" "$out/$part/tops" "$out/$part"/*.svh "$out/m_$name" 2> /dev/null
-  # shellcheck disable=SC2046
-  if ! build "m_$name" ${part}_equiv $(sources $part) "$here/${part}_equiv.sv"; then echo "FAIL mutant $name: does not build"; failed=1; continue; fi
-  timeout "$limit" yosys-smtbmc -s "$solver" --presat -t 1 "$out/m_$name/design.smt2" > "$out/m_$name/proof.log" 2>&1 < /dev/null
-  broken=$(grep -o 'Assert failed in .*' "$out/m_$name/proof.log" | sed 's/.*: //' | sort -u | tr '\n' ' ')
+  grep -qs '^PASS 0 ' "$out/sby_$part/status" || { echo "FAIL mutant $name: the unchanged proof of $part has not passed"; failed=1; continue; }
+  spec=$out/mutants/$name sby=$out/m_$name
+  rm -rf "$spec"; mkdir -p "$spec"
+  cp "$clean/rv32imc_spec.sv" "$clean/rv32imc_priv.sv" "$spec"
+  sed -i -E "$expr" "$spec/$file"
+  if cmp -s "$spec/$file" "$clean/$file"; then echo "FAIL mutant $name: the change does not apply"; failed=1; continue; fi
+  (cd "$here" && OUT=$out SPEC=$spec sby -f -d "$sby" sail.sby $part) > "$sby.txt" 2>&1 < /dev/null
+  if [ ! -s "$sby/model/design_prep.il" ]; then echo "FAIL mutant $name: does not build, see $sby.txt"; failed=1; continue; fi
+  broken=$(grep -o 'Assert failed in .*' "$sby/logfile.txt" | sed 's/.*: //' | sort -u | tr '\n' ' ')
   if [ -n "$broken" ]; then echo "CAUGHT mutant $name in $part: $broken"
-  else echo "FAIL mutant $name is not caught: see $out/m_$name/proof.log"; failed=1; fi
-  rm -f "$out/m_$name/spec.sv" "$out/m_$name/design.smt2" "$out/m_$name"/*.il
+  else echo "FAIL mutant $name is not caught: see $sby/logfile.txt"; failed=1; fi
+  rm -rf "$sby/model" "$sby/src"
 done << 'LIST'
 branch_f3|decode|rv32imc_spec.sv|s/Legal = F3 != 3'b010 & F3 != 3'b011/Legal = F3 != 3'b010/
 mul_f7|decode|rv32imc_spec.sv|s/MulDiv = F7 == 7'b0000001/MulDiv = F7[5:0] == 6'b000001/
@@ -53,4 +51,3 @@ store_half|access|rv32imc_spec.sv|s/4'b0011 << MemAdr/4'b0001 << MemAdr/
 fault_second|fetch|rv32imc_spec.sv|s/ . \(~Compressed & ~InRange\(PC \+ 32'd2, P.IROM_BASE, P.IROM_RANGE\)\)//
 fault_adr|fetch|rv32imc_spec.sv|s/P.IROM_RANGE\) \? PC \+ 32'd2 : PC;/P.IROM_RANGE) ? PC : PC;/
 LIST
-core=$clean

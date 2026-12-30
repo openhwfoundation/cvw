@@ -1,0 +1,76 @@
+# sail.sby: the solver steps that compare rv32imc_priv.sv and rv32imc_spec.sv with Sail.  check.sh exports the Sail model first,
+# and then reports their results.
+# Run it in this directory.  To run one step by hand: OUT=<output directory of check.sh> sby -f -d /tmp/jump sail.sby jump
+# Variables: OUT; LIMIT, seconds for each task; SPEC, another directory of the specification, for mutants.sh
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+[tasks]
+--pycode-begin--
+for part in "decode enabled jump arith muldiv step access fetch chain".split():
+    output(part + " bmc")
+    output(part + "_cover cover")
+--pycode-end--
+
+[options]
+# solve exactly the model that the script makes, and not one that sby has changed again
+skip_prep on
+bmc: mode bmc
+cover: mode cover
+cover: vcd off
+depth 1
+--pycode-begin--
+import os
+output("timeout " + os.environ.get("LIMIT", "7200"))
+--pycode-end--
+
+[engines]
+smtbmc bitwuzla
+
+[script]
+plugin -i slang
+--pycode-begin--
+import os
+here = os.getcwd()
+root = os.path.abspath("../../..")
+out = os.path.abspath(os.environ.get("OUT", "work"))
+spec = os.path.abspath(os.environ.get("SPEC", "../core"))
+units = os.path.abspath("../units")
+tidy = """setundef -undriven -anyseq
+setundef -anyseq
+"""
+part, _, cover = (task or "").partition("_")     # sby also reads this file without a task
+if cover:                                          # the netlist of the proof, because that of step needs 7 GB to build
+    output(f"read_rtlil {out}/sby_{part}/model/design_prep.il")
+elif part:
+    dir = f"{out}/{part}"
+    tops = open(dir + "/tops").read().strip()
+    files = [f"{root}/src/ifu/decompress.sv", f"{spec}/rv32imc_spec.sv"]
+    if part in ("decode", "step"):
+        files.append(f"{spec}/rv32imc_priv.sv")
+    elif part == "muldiv":
+        files += [f"{units}/mul_product.sv", f"{units}/mdu_result.sv"]
+    elif part == "chain":
+        files = [f"{spec}/rv32imc_priv.sv"]
+    elif part == "enabled":
+        files = []
+    # in arith the results of these cells become arbitrary, which only makes the proof harder
+    free = "delete */t:$mul */t:$div */t:$mod\n" if part == "arith" else ""
+    # wrap.py explains __box.  setundef comes before any opt, so that every reader of an undriven in_* signal sees the same arbitrary value.
+    # opt runs on each module once, before the copies.  It can leave undefined bits, which write_smt2 would read as 0; make them arbitrary too.
+    # An input that is added to rv32imc_priv or rv32imc_spec must not stay unconnected.
+    output(f"""read_slang --top {part}_equiv -Werror=unconnected-input-port {tops} -I {dir} -I {root}/config/rv32imc -I {root}/config/shared -I {out}/lib {root}/src/cvw.sv {" ".join(files)} {dir}/unit.sv
+delete =A:blackbox
+write_rtlil modules.il
+design -reset
+exec -- sed -i s/__box//g modules.il
+read_rtlil modules.il
+hierarchy -check -top {part}_equiv
+proc
+select -assert-none t:$*dlatch* t:$*ff*
+{free}{tidy}opt -full
+flatten
+opt_clean -purge
+chformal -lower
+opt -full
+{tidy}opt_clean
+check -assert""")
+--pycode-end--

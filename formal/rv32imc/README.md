@@ -145,3 +145,7 @@ It starts from nothing, runs `core`, `units` and `sail`, and succeeds only if ev
 The run took about 45 minutes with 10 jobs on a shared machine, and `step` in `sail` alone needs about 8 GB of memory.
 `MUTANTS=1 formal-wally rv32imc` also checks that broken RTL and broken specifications are caught, and takes hours more: all of it took 9 hours with 4 jobs on a busy machine.
 Each directory also has its own `check.sh` and a README with the details.
+
+SymbiYosys runs the solver steps of `core` and `sail`, from `core/core.sby` and `sail/sail.sby`.
+`units` calls Yosys and the solvers from scripts instead, because most of its proofs are ladders: each step assumes what the steps before it have proved.
+One short function in `units/lib.sh` builds all of them, where SymbiYosys would need a generated task for each step and solver, and a wrapper around its solver call for the uninterpreted functions of `units/uf.v`.

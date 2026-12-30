@@ -2,28 +2,30 @@
 # The READMEs of the three parts say why each one holds.
 
 # core
-core/refine.il
+core/sby_core*/model/design_prep.il
   formal/rv32imc/core/rv32imc_refine.sv: always_comb if (~Started) start_in_reset: assume (reset);
-core/regfile/regfile?.il
-core/spec/spec.il
-core/mem/mem.il
-core/div/div.il
+core/sby_regfile?/model/design_prep.il
+core/sby_spec*/model/design_prep.il
+core/sby_mem_*/model/design_prep.il
+core/sby_div*/model/design_prep.il
   formal/rv32imc/core/div_equiv.sv: always_comb if (~Started) start_in_reset: assume (reset);
+core/sby_cover_*/model/design_prep.il
+  formal/rv32imc/core/rv32imc_refine.sv: always_comb if (~Started) start_in_reset: assume (reset);
 # known problem 1, whose build has no guide
-core/STRICT_MINSTRET/refine.il
+core/sby_STRICT_MINSTRET/model/design_prep.il
   formal/rv32imc/core/rv32imc_refine.sv: always_comb if (~Started) start_in_reset: assume (reset);
 # searches for a program from reset, which a guide narrows.  No proof uses these designs.
-core/STRICT_INT/refine.il
+core/sby_STRICT_INT/model/design_prep.il
   formal/rv32imc/core/rv32imc_refine.sv: always_comb if (~Started) start_in_reset: assume (reset);
   formal/rv32imc/core/rv32imc_refine.sv: always_comb guide_reset: assume (reset == (Age != 2'd3) & HREADY);
   formal/rv32imc/core/rv32imc_refine.sv: always_comb if (ValidM & ~FaultM & Program[Commits] != ANY) guide_program: assume (RawM == Program[Commits] | (GUIDE == 10 & Commits > 3'd1 & RawM == NOP));
-core/cover/guided/refine.il
+core/sby_guided_*/model/design_prep.il
   formal/rv32imc/core/rv32imc_refine.sv: always_comb if (~Started) start_in_reset: assume (reset);
   formal/rv32imc/core/rv32imc_refine.sv: always_comb guide_reset: assume (reset == (Age != 2'd3) & HREADY);
   formal/rv32imc/core/rv32imc_refine.sv: if (GUIDE != 10) begin : nostall always_comb guide_nostall: assume (~ExternalStall); end
   formal/rv32imc/core/rv32imc_refine.sv: if (GUIDE == 1) begin : system always_comb if (ValidM & Commits < 3'd2) guide_system: assume (RawM[6:0] == 7'b1110011 | RawM[6:0] == 7'b0110011); end
   formal/rv32imc/core/rv32imc_refine.sv: always_comb if (ValidM & ~FaultM & Program[Commits] != ANY) guide_program: assume (RawM == Program[Commits] | (GUIDE == 10 & Commits > 3'd1 & RawM == NOP));
-core/cover/user/refine.il
+core/sby_user_*/model/design_prep.il
   formal/rv32imc/core/rv32imc_refine.sv: always_comb if (~Started) start_in_reset: assume (reset);
   formal/rv32imc/core/rv32imc_refine.sv: always_comb guide_reset: assume (reset == (Age != 2'd3) & HREADY);
   formal/rv32imc/core/rv32imc_refine.sv: if (GUIDE != 10) begin : nostall always_comb guide_nostall: assume (~ExternalStall); end
@@ -50,38 +52,40 @@ units/sail/sail_*/*.il
   formal/rv32imc/units/decompress_equiv.sv: pc_even: assume (~PC0);
 
 # sail
-sail/access/design.il
+sail/sby_access*/model/design_prep.il
   formal/rv32imc/sail/access_equiv.sv: data_word: assume ((Load | Store) & ~Illegal & Instr[1:0] == 2'b11);
   formal/rv32imc/sail/access_equiv.sv: machine_or_user: assume (in_cur_privilege == Machine | in_cur_privilege == User);
   formal/rv32imc/sail/access_equiv.sv: csrs: assume (in_misa.bits == 32'h40101104 & (in_mstatus.bits & ~64'h221888) == 0 & in_mstatus.bits[12] == in_mstatus.bits[11] & in_menvcfg.bits == 0);
   formal/rv32imc/sail/access_equiv.sv: window: assume (in_w_base == {MemAdr[31:2], 2'b00});
-sail/arith/design.il
+sail/sby_arith*/model/design_prep.il
   formal/rv32imc/sail/arith_equiv.sv: always_comb pc_even: assume (~PC[0]);
   formal/rv32imc/sail/arith_equiv.sv: always_comb misa: assume (in_misa.bits == 32'h40101104);
-sail/chain/design.il
+sail/sby_chain*/model/design_prep.il
   formal/rv32imc/sail/chain_equiv.sv: inv: assume ((S.Priv == 2'b11 | S.Priv == 2'b00) & in_misa.bits == 32'h40101104 & in_mcounteren.bits == {25'b0, S.CounterEn} & (in_mstatus.bits & ~64'h221888) == 0);
-sail/decode/design.il
+sail/sby_decode*/model/design_prep.il
   formal/rv32imc/sail/decode_equiv.sv: always_comb misa: assume (in_misa.bits == 32'h40101104);
   formal/rv32imc/sail/decode_equiv.sv: always_comb vtype: assume (~in_vtype.bits[5]);
-sail/enabled/design.il
+sail/sby_enabled*/model/design_prep.il
   formal/rv32imc/sail/enabled_equiv.sv: known: assume (Ext <= Ext.last()); // the encoding has unused values
-sail/fetch/design.il
+sail/sby_fetch*/model/design_prep.il
   formal/rv32imc/sail/fetch_equiv.sv: pc_even: assume (~PC[0]);
   formal/rv32imc/sail/fetch_equiv.sv: window: assume (in_w_base == PC);
   formal/rv32imc/sail/fetch_equiv.sv: csrs: assume (in_misa.bits == 32'h40101104 & (in_mstatus.bits & ~64'h221888) == 0 & in_mstatus.bits[12] == in_mstatus.bits[11] & (in_cur_privilege == Machine | in_cur_privilege == User));
-sail/jump/design.il
+sail/sby_jump*/model/design_prep.il
   formal/rv32imc/sail/jump_equiv.sv: always_comb pc_even: assume (~PC[0]);
   formal/rv32imc/sail/jump_equiv.sv: always_comb misa: assume (in_misa.bits == 32'h40101104);
-sail/muldiv/design.il
-sail/step/design.il
+sail/sby_muldiv*/model/design_prep.il
+sail/sby_step*/model/design_prep.il
   formal/rv32imc/sail/step_equiv.sv: fetch_size: assume (in_w_rvc == (Word[1:0] != 2'b11));
   formal/rv32imc/sail/step_equiv.sv: fetch_fault: assume (in_w_fault == FetchFault & in_w_adr == FetchFaultAdr);
   formal/rv32imc/sail/step_equiv.sv: other: assume (in_w_other == (~FetchFault & ~Illegal & ~Sys & ~Csr & ~Load & ~Store) & in_w_next == ExecNextPC);
   formal/rv32imc/sail/step_equiv.sv: data_access: assume (in_w_misaligned == Misaligned & in_w_access == AccessFault & in_w_data_adr == MemAdr);
   formal/rv32imc/sail/step_equiv.sv: inv_in: assume (OkIn & ~PC[0] & in_written_trigger_index.tag == ZNONEZIZ8IZCETDATAZ5Z9ZK & in_minstretcfg.bits == 0);
   formal/rv32imc/sail/step_equiv.sv: if (Waiting) wait_in: assume (~FetchFault & Word == 32'h10500073 & in_nextPC == PC + 32'd4);
-# lib.sh writes these before it joins the modules, and no solver gets them
-skip sail/*/modules.il
+# sby makes design_prep.il from design.il, and sail.sby writes modules.il before it joins the modules.  No solver gets them.
+skip core/sby_*/model/design.il
+skip sail/sby_*/model/design.il
+skip sail/sby_*/src/modules.il
 # MUTANTS=1
 skip core/mutants/*
 skip unit-mutants/*

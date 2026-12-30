@@ -96,6 +96,6 @@ It prints PASS or FAIL for each step, and CHECKED for a certificate that `cake_l
 
 ## Not covered
 
-- That a finished division is not started again while the core stalls: `../core/div.sh` proves that (`thm_done`).
+- That a finished division is not started again while the core stalls: the task `div` of `../core/core.sby` proves that (`thm_done`).
 - RV64, other values of `IDIV_BITSPERCYCLE`, and other extensions.
 - That the core gives the units the right operands and uses their results: `../core` proves that.

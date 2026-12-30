@@ -55,7 +55,7 @@ Times on a shared 16-core machine (2026-12-26), one part at a time, with the cer
 - `extract.py` and `decode.py` copy the model and make it small enough to export. Their headers list every change.
 - `wrap.py` repairs the SystemVerilog that Sail writes. Its header lists every change.
 - `*_equiv.sv` hold the theorems.
-- Bitwuzla proves each one. Then CaDiCaL solves it again, and the verified checker `cake_lpr` checks CaDiCaL's proof. The designs have no state, so one formula is the whole theorem.
+- Bitwuzla proves each one, with a task of `sail.sby` for each part. Then CaDiCaL solves it again, and the verified checker `cake_lpr` checks CaDiCaL's proof. The designs have no state, so one formula is the whole theorem.
 - In `arith`, the results of Sail's 128-bit multiply and divide are replaced by arbitrary values. Nothing compared there depends on them, and this can only make a proof fail.
 - The decoder has more than 400 clauses, and the time of Sail's export grows exponentially with them. So each clause becomes a decoder of its own, and the first that matches wins, as in Sail.
 - Functions that only other extensions use are replaced by `assert(false)`. That is not trusted: the proof fails if one is reached.

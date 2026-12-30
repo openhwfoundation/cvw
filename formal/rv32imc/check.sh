@@ -6,10 +6,12 @@
 # SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../common/clean_env.sh" MUTANTS
+case ${MUTANTS:-0} in 0 | 1) ;; *) echo "check.sh: MUTANTS is 0 or 1"; exit 1 ;; esac
 if [ "${1:-}" = --steps ]; then cat "$here/steps.txt"; exit; fi
 
 [ $# = 3 ] || { echo "usage: check.sh --steps | check.sh <sail-riscv 0.17.1 checkout> <output directory> <jobs>"; exit 1; }
-for tool in yosys yosys-smtbmc bitwuzla yices-smt2 z3 cvc5 sail sail_riscv_sim cadical cake_lpr python3; do
+for tool in sby yosys yosys-smtbmc bitwuzla yices-smt2 z3 cvc5 sail sail_riscv_sim cadical cake_lpr python3; do
   command -v $tool > /dev/null || { echo "check.sh: $tool is not on PATH"; exit 1; }
 done
 sail=$(realpath "$1")
@@ -17,8 +19,6 @@ out=$(realpath -m "$2")
 jobs=$3
 mkdir -p "$out"
 rm -rf "$out"/{core,units,unit-mutants,sail}    # so that no step can use an old result
-# Settings of the parts that would leave something out or use something again
-unset ONLY REUSE EXPORT CLASSES SOLVER DEFINES DEFS GROUPS_ LIMIT
 export MUTANTS=${MUTANTS:-0} PYTHONDONTWRITEBYTECODE=1
 failed=0
 

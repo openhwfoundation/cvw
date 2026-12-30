@@ -2,11 +2,7 @@
 # lib.sh: steps shared by check.sh and ../../rv32e/sail/decode.sh.  Needs $here, which is this directory, $out and $root.
 # SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 limit="${LIMIT:-7200}"             # seconds for each command
-solver="${SOLVER:-bitwuzla}"
-config="${config:-rv32imc}"             # directory of config.vh
 table="${table:-$here/table.sail}"
-DEFINES="${DEFINES:-}"          # Verilog macros for the property files
-declare -A free=([arith]='t:\$mul t:\$div t:\$mod')      # cells whose results become arbitrary, which only makes a proof harder
 
 report() { # exit status, name, log
   if [ "$1" = 0 ]; then echo "PASS $2"; else echo "FAIL $2: see $3"; failed=1; fi
@@ -37,62 +33,10 @@ unit() {
   printf '`include "%s"\n' "$out/$1/spec.sv" "$2" > "$out/$1/unit.sv"
 }
 
-# build <name> <top> <files...>: make $out/<name>/design.smt2.  The last file is the property file.
-build() {
-  local name=$1 top=$2 dir=$out/$1
-  shift 2
-  rm -f "$dir/design.smt2" "$dir/design.il" "$dir/proof.log" "$dir/cover.log"      # never prove an old design after a failed build
-  unit "$name" "${!#}"
-  cat > "$dir/build.ys" << EOF
-read_slang --top $top $(cat "$dir/tops") $DEFINES -I $dir -I $root/config/$config -I $root/config/shared -I $(sail --dir)/lib/sv $root/src/cvw.sv ${*:1:$#-1} $dir/unit.sv
-# wrap.py explains __box
-delete =A:blackbox
-write_rtlil $dir/modules.il
-design -reset
-exec -- sed -i s/__box//g $dir/modules.il
-read_rtlil $dir/modules.il
-hierarchy -check -top $top
-proc
-select -assert-none t:\$*dlatch* t:\$*ff*
-${free[${top%_equiv}]:+delete */${free[${top%_equiv}]// / *\/}}
-# before any opt, so that every reader of an undriven in_* signal sees the same arbitrary value
-setundef -undriven -anyseq
-setundef -anyseq
-# each module once, before the copies
-opt -full
-flatten
-opt_clean -purge
-chformal -lower
-opt -full
-# opt can leave undefined bits, which write_smt2 would read as 0; make them arbitrary too
-setundef -undriven -anyseq
-setundef -anyseq
-opt_clean
-check -assert
-write_rtlil $dir/design.il
-dffunmap
-write_smt2 -wires $dir/design.smt2
-EOF
-  timeout "$limit" yosys -q -m slang -l "$dir/build.log" "$dir/build.ys" > "$dir/build.out" 2>&1 < /dev/null && [ -f "$dir/design.smt2" ] &&
-    ! grep -q unconnected-input-port "$dir/build.out"            # an input added to rv32imc_priv or rv32imc_spec
-}
-
-# prove <name>: every assertion holds, and every cover is reached
-prove() {
-  local dir=$out/$1 status=0
-  timeout "$limit" yosys-smtbmc -s "$solver" --presat -t 1 --dump-vcd "$dir/bug.vcd" "$dir/design.smt2" > "$dir/proof.log" 2>&1 || true
-  grep -q "Status: PASSED" "$dir/proof.log" || status=1
-  report $status "sail $1" "$dir/proof.log"
-  status=0
-  timeout "$limit" yosys-smtbmc -s "$solver" -c -t 1 "$dir/design.smt2" > "$dir/cover.log" 2>&1 || true
-  grep -q "Status: PASSED" "$dir/cover.log" || status=1
-  report $status "sail $1 covers" "$dir/cover.log"
-}
-
-# certificate <name> [design]: solve it again with CaDiCaL, and check that proof with the verified checker cake_lpr.
+# certificate <name> <design>: solve it again with CaDiCaL, and check that proof with the verified checker cake_lpr.
 # The steps are those of ../../common/certify.sh.  A design without state needs only its first formula: no assertion fails in one cycle.
 certificate() {
-  local cert=$out/$1/cert design=${2:-$out/$1/design.il} status=0
+  local cert=$out/$1/cert design=$2 status=0
   rm -f "$cert".*
   cat > "$cert.ys" << EOF
 read_rtlil $design

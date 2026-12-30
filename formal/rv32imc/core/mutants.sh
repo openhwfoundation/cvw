@@ -13,38 +13,41 @@ root=$(cd "$here/../../.." && pwd)
 work=$(mkdir -p "$1" && cd "$1" && pwd); shift
 only=" $* "
 fail=0 reset=0 induction=0 missed=0
-smt() { timeout "$1" yosys-smtbmc -s bitwuzla --presat "${@:2}"; }
-broken() { grep -o 'Assert failed in rv32imc_refine: .*' "$1" | sed 's/.*: //' | sort -u; }
+run() { # task of core.sby, output directory, limit in s
+  (cd "$here" && SRC=$d/src LIMIT=$3 sby -f -d "$2" core.sby "$1") > "$2.txt" 2>&1
+  [ -s "$2/model/design_prep.il" ]                          # otherwise the change does not build
+}
+broken() { grep -o 'Assert failed in rv32imc_refine: .*' "$1/logfile.txt" | sed 's/.*: //' | sort -u; }
 while IFS='|' read -r name file guide expr; do
   [ "$only" != "  " ] && [[ "$only" != *" $name "* ]] && continue
   d=$work/$name
   rm -rf "$d"; mkdir -p "$d"; cp -r "$root/src" "$d/src"
   sed -i -E "$expr" "$d/src/$file"
   if cmp -s "$d/src/$file" "$root/src/$file"; then echo "ERROR $name: the change does not apply"; fail=1; continue; fi
-  if ! "$here/build.sh" "$d/out" "$d/src" > "$d/build.txt" 2>&1; then echo "ERROR $name: does not build"; fail=1; continue; fi
+  # the search from reset; a guide narrows it to programs of one kind, which are still real programs
+  steps=11 number=
+  if [[ "$guide" =~ ^[0-9]+$ ]]; then steps=34 number=$guide; fi
+  [ "$guide" != ASSUME ] || steps=1
+  mkdir "$d/core"
+  search=$d/core/sby_core_theorem
+  if ! GUIDE=$number DEPTH=$steps run core_theorem "$search" "${BMCTIME:-1200}"; then echo "ERROR $name: does not build"; fail=1; continue; fi
   if [ "$guide" = ASSUME ]; then
-    mv "$d/out" "$d/core"; rm -rf "$d/src"
-    if "$here/../../common/assumptions.py" "$here/../assumptions.txt" "$d" "$d/core/refine.il" > "$d/assumptions.log"; then echo "MISSED $name"; missed=$((missed + 1)); fail=1
+    rm -rf "$d/src"
+    if "$here/../../common/assumptions.py" "$here/../assumptions.txt" "$d" "$search/model/design_prep.il" > "$d/assumptions.log"; then echo "MISSED $name"; missed=$((missed + 1)); fail=1
     else echo "ASSUMED $name: $(grep -m1 -o "assume at .*/$file:[0-9]*" "$d/assumptions.log" | sed 's/at .*src/at src/')"; fi
     continue
   fi
-  # the search from reset; a guide narrows it to programs of one kind, which are still real programs
-  search=$d/out steps=11
-  if [[ "$guide" =~ ^[0-9]+$ ]]; then
-    search=$d/guided steps=34
-    if ! DEFS=-DGUIDE=$guide "$here/build.sh" "$search" "$d/src" >> "$d/build.txt" 2>&1; then echo "ERROR $name: guided build"; fail=1; continue; fi
-  fi
+  claim=$(broken "$search" | head -1)
+  step=$(grep -o 'Checking assertions in step [0-9]*' "$search/logfile.txt" | tail -1 | grep -o '[0-9]*$')
+  if [ -n "$claim" ]; then echo "RESET $name: a program breaks $claim in step $step"; reset=$((reset + 1)); rm -rf "$d/src"; continue; fi
+  full=$d/core/sby_core
+  run core "$full" 1800
   rm -rf "$d/src"
-  smt "${BMCTIME:-1200}" -t $steps "$search/theorem.smt2" > "$d/bmc.log" 2>&1
-  claim=$(broken "$d/bmc.log" | head -1)
-  step=$(grep -o 'Checking assertions in step [0-9]*' "$d/bmc.log" | tail -1 | grep -o '[0-9]*$')
-  if [ -n "$claim" ]; then echo "RESET $name: a program breaks $claim in step $step"; reset=$((reset + 1)); continue; fi
-  smt 1800 -i -t 1 "$d/out/refine.smt2" > "$d/ind.log" 2>&1
-  claims=$(broken "$d/ind.log" | tr '\n' ' ')
+  claims=$(broken "$full" | tr '\n' ' ')
   if [ -n "$claims" ]; then
     kind=helper; [[ "$claims" == *thm_* ]] && kind=theorem
     echo "INDUCTION $name: $kind, $claims; nothing found from reset up to step ${step:-0}"; induction=$((induction + 1))
-  elif ! grep -q 'Status: PASSED' "$d/ind.log"; then echo "ERROR $name: the induction gave no answer"; fail=1
+  elif ! grep -qs '^PASS 0 ' "$full/status"; then echo "ERROR $name: the induction gave no answer"; fail=1
   elif [ "$guide" = UNITS ]; then echo "MISSED $name: as expected; ../units catches it"
   else echo "MISSED $name"; missed=$((missed + 1)); fail=1; fi
 done <<'LIST'

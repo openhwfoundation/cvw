@@ -7,8 +7,9 @@
 # Exits 0 only if every step that ran passes.  README.md lists the tools, and what is assumed and trusted.
 # SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 set -uo pipefail
-export PYTHONDONTWRITEBYTECODE=1
 here=$(cd "$(dirname "$0")" && pwd)
+. "$here/../../common/clean_env.sh" ONLY REUSE MUTANTS LIMIT
+export PYTHONDONTWRITEBYTECODE=1
 root=$(cd "$here/../../.." && pwd)
 model=$(cd "$1" && pwd)
 mkdir -p "$2"
@@ -16,19 +17,7 @@ out=$(cd "$2" && pwd)
 jobs=${3:-4}
 failed=0
 . "$here/lib.sh"
-core=$here/../core units=$here/../units
-
-# sources <part>: the design files of each proof, with the specification from $core
-sources() {
-  case $1 in
-    decode) echo "$root/src/ifu/decompress.sv $core/rv32imc_spec.sv $core/rv32imc_priv.sv" ;;
-    muldiv) echo "$root/src/ifu/decompress.sv $core/rv32imc_spec.sv $units/mul_product.sv $units/mdu_result.sv" ;;
-    step) echo "$root/src/ifu/decompress.sv $core/rv32imc_spec.sv $core/rv32imc_priv.sv" ;;
-    enabled) ;;
-    chain) echo "$core/rv32imc_priv.sv" ;;
-    *) echo "$root/src/ifu/decompress.sv $core/rv32imc_spec.sv" ;;
-  esac
-}
+. "$here/../../common/sby.sh"
 declare -A text=(
   [decode]="which of all 2^32 words are legal, and the M, CSR, load and store classes"
   [enabled]="table.sail, which extensions are enabled"
@@ -50,6 +39,7 @@ only=" ${ONLY:-decode enabled jump arith muldiv reset step access fetch chain} "
 sail_riscv_sim --config "$root/config/rv32imc/act/sail.json" --validate-config > "$out/configuration.log" 2>&1 &&
   sail_riscv_sim --config "$out/sail.json" --validate-config >> "$out/configuration.log" 2>&1
 report $? "sail configuration" "$out/configuration.log"
+ln -sfn "$(sail --dir)/lib/sv" "$out/lib"                   # for sail.sby
 run() { # part
   local part=$1 start=$SECONDS exported
   if [ $part = reset ]; then
@@ -66,10 +56,12 @@ run() { # part
       export_sv $part "$out/project/$part" "${top[$part]}"
   fi || { report 1 "sail $part" "$out/$part/sail.log"; return; }
   exported=$((SECONDS - start))
-  # shellcheck disable=SC2046
-  build $part ${part}_equiv $(sources $part) "$here/${part}_equiv.sv" || { report 1 "sail $part" "$out/$part/build.out"; return; }
-  prove $part
-  certificate $part
+  unit $part "$here/${part}_equiv.sv"
+  sby_solve "$here/sail.sby" "$out" 1 $part
+  sby_solve "$here/sail.sby" "$out" 1 ${part}_cover          # reads the netlist of the proof
+  sby_pass "sail $part" "$out/sby_$part"
+  sby_pass "sail $part covers" "$out/sby_${part}_cover"
+  certificate $part "$out/sby_$part/model/design_prep.il"
   echo "     $part: Sail export $exported s, everything $((SECONDS - start)) s"
 }
 # step takes longest, so it starts first

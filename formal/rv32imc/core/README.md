@@ -38,6 +38,8 @@ The work was done in stages, and the final files prove all of them at once:
 
 ## How it fits together
 
+SymbiYosys runs the solvers: `core.sby` has a task for each design and each group of covers, and `check.sh` reports their results.
+
 | Step | Files | Method |
 |---|---|---|
 | The core refines `rv32imc_spec` and `rv32imc_priv` | `rv32imc_refine.sv` | One-step induction |
@@ -54,7 +56,7 @@ The values come from the proofs in `../units`, whose theorems are `step4_thm` an
 
 - **Multiplier.** `ProdM` is a function only of `ForwardedSrcAE`, `ForwardedSrcBE` and `Funct3E` in the last cycle with `reset | ~StallM`, unless `FlushM` was high in that cycle. `thm_mulflush` proves that it was low for every instruction that uses the product. It is the 64-bit product with the signs that `Funct3E` names, for all four multiply instructions. It holds while `StallM` is high.
 - **Divider.** The operands and `DivSignedE` are captured in the cycle that starts a division. When the division finishes, `QuotM` and `RemM` are the RISC-V quotient and remainder of those operands, including division by zero and overflow, and they hold until the next division starts.
-- **Divider control**, proved here by `div.sh`. `DivBusyE` rises in the cycle the division starts and stays high for 0 to 16 more cycles. `FlushE & ~StallM` or reset abandons the division. The result waits while `StallM` is high.
+- **Divider control**, proved here by the task `div`. `DivBusyE` rises in the cycle the division starts and stays high for 0 to 16 more cycles. `FlushE & ~StallM` or reset abandons the division. The result waits while `StallM` is high.
 
 ### Link to Sail
 

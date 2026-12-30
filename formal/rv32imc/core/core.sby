@@ -1,0 +1,165 @@
+# core.sby: the solver steps of the rv32imc core proof.  check.sh runs them and reports their results, and mutants.sh runs core_theorem and core.
+# Run it in this directory.  To run one step by hand: sby -f -d /tmp/regfile1 core.sby regfile1
+# Variables: LIMIT, seconds for each task.  For mutants.sh: SRC, another src directory; GUIDE and DEPTH of core_theorem
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+[tasks]
+core prove once
+core_theorem bmc
+# the covers in groups; the deepest are searched in a quiet environment, which only leaves out runs
+cover_alu cover
+cover_branch cover
+cover_muldiv cover
+cover_bus cover
+cover_tim cover
+cover_trap cover
+cover_int cover
+cover_fetch cover
+cover_misc cover
+guided_csr cover
+guided_wfi cover
+guided_div cover
+user_user cover
+# the known problems of the RTL, which README.md describes
+STRICT_MINSTRET bmc strict
+STRICT_INT bmc strict
+spec bmc once
+spec_cover cover once
+regfile1 prove regfile
+regfile0 prove regfile
+mem_bitwuzla prove mem
+mem_yices prove mem
+mem_z3 prove mem
+mem_cover cover
+div prove once
+div_cover cover
+
+[options]
+# solve exactly the model that the script makes, and not one that sby has changed again
+skip_prep on
+prove: mode prove
+bmc: mode bmc
+cover: mode cover
+cover: vcd off
+once: depth 1
+regfile: depth 6
+mem: depth 3
+mem_cover: depth 8
+div_cover: depth 24
+cover_alu: depth 12
+cover_branch: depth 12
+cover_muldiv: depth 14
+cover_tim: depth 14
+cover_bus: depth 16
+cover_misc: depth 16
+cover_trap: depth 18
+cover_fetch: depth 20
+guided_csr: depth 20
+cover_int: depth 22
+guided_wfi: depth 30
+guided_div: depth 32
+user_user: depth 45
+strict: depth 20
+strict: expect fail
+--pycode-begin--
+import os
+output("core_theorem: depth " + os.environ.get("DEPTH", "11"))
+output("timeout " + os.environ.get("LIMIT", "7200"))
+--pycode-end--
+
+[engines]
+--pycode-begin--
+output("smtbmc " + {"mem_yices": "yices", "mem_z3": "z3"}.get(task, "bitwuzla"))
+--pycode-end--
+
+[script]
+plugin -i slang
+--pycode-begin--
+import os
+here = os.getcwd()
+root = os.path.abspath("../../..")
+rv32e = os.path.abspath("../../rv32e")
+src = os.path.abspath(os.environ.get("SRC", root + "/src"))
+include = f"-I {root}/config/rv32imc -I {root}/config/shared {src}/cvw.sv"
+tidy = """setundef -undriven -anyseq
+setundef -anyseq
+"""
+# opt can leave undefined bits, which write_smt2 would read as 0; make them arbitrary too
+finish = tidy + "opt -full\n" + tidy + "opt_clean\ncheck -assert"
+covers = {
+    "alu": "*.cov_op *.cov_opimm *.cov_srai *.cov_subsra",
+    "branch": "*.cov_brt *.cov_brn",
+    "muldiv": "*.cov_muldiv",
+    "bus": "*.cov_*bus cov_ldwait cov_stwait cov_alustal cov_ldstall cov_ststall",
+    "tim": "*.cov_*tim",
+    "trap": "*.cov_trap",
+    "int": "*.cov_int cov_vector cov_withdrawn",
+    "fetch": "cov_half cov_spill cov_fault2 cov_target cov_wrong cov_comp cov_undef cov_five",
+    "misc": "cov_lui cov_auipc cov_jal cov_jalr cov_fence cov_stld",
+    "csr": "cov_mret cov_intuser cov_csrw",
+    "wfi": "cov_wfi cov_wfiint cov_late",
+    "div": "cov_div17",
+    "user": "cov_user cov_userctr cov_handler",
+}
+sources = sorted(os.path.join(d, f) for d, _, names in os.walk(src) for f in names if f.endswith(".sv"))
+task = task or ""                                 # sby also reads this file without a task
+if task.startswith("spec"):
+    output(f"""read_slang --top spec_equiv {include} {src}/ifu/decompress.sv {rv32e}/rv32e_spec.sv {here}/rv32imc_spec.sv {here}/spec_equiv.sv
+prep -top spec_equiv -flatten
+chformal -lower
+{tidy}opt_clean""")
+elif task.startswith("regfile"):                  # the 32-entry regfile.sv is equivalent to regfile_model.sv
+    output(f"""read_slang --top regfile_equiv -G LATCH_BASED={task[-1]} {src}/ieu/regfile.sv {src}/generic/clockgate.sv {rv32e}/regfile_model.sv {here}/regfile_equiv.sv
+prep -top regfile_equiv -flatten
+memory_map
+chformal -lower
+clk2fflogic
+{finish}""")
+elif task.startswith("mem"):                      # the RTL memories behave as rom_model.sv and ram_model.sv allow
+    # the contents are arbitrary, not the zeros that SystemVerilog gives a bit array, so $meminit goes
+    output(f"""read_slang --top mem_equiv {include} {src}/generic/mem/rom1p1r.sv {src}/generic/mem/ram1p1rwbe.sv {src}/generic/flop/flopen.sv {here}/mem_equiv.sv
+hierarchy -top mem_equiv
+proc
+flatten
+opt_clean
+delete t:$meminit*
+memory_collect
+chformal -lower
+{tidy}opt_clean""")
+elif task in ("div", "div_cover"):                # the states and timing of div.sv are among those that div_model.sv allows
+    generic = [f for f in sources if os.path.dirname(f) in (src + "/generic", src + "/generic/flop")]
+    output(f"""read_slang --top div_equiv {include} {src}/mdu/div.sv {src}/mdu/divstep.sv {" ".join(generic)} {here}/div_equiv.sv
+prep -top div_equiv -flatten
+memory_map
+async2sync
+chformal -lower
+{finish}""")
+elif task:
+    # models replace these files, and the memories named after their size are macros
+    replaced = ("/cvw.sv", "/ieu/regfile.sv", "/mdu/mul.sv", "/mdu/div.sv", "/rom1p1r.sv", "/ram1p1rwbe.sv")
+    unused = lambda f: f.endswith(replaced) or "/rvvi/" in f or "/generic/mem/" in f and "x" in os.path.basename(f).partition("_")[2]
+    models = [f"{rv32e}/regfile_model.sv", f"{rv32e}/regfile_shim.sv"] + [f"{here}/{m}.sv" for m in ("any", "rom_model", "ram_model", "mul_model", "div_model")]
+    kind, _, group = task.partition("_")
+    # GUIDE of rv32imc_refine.sv narrows the runs
+    guide = {"guided": 1, "user": 2}.get(kind) or {"STRICT_INT": 10, "core_theorem": os.environ.get("GUIDE")}.get(task)
+    defines = (f"-D{task} " if kind == "STRICT" else "") + (f"-DGUIDE={guide} " if guide else "")
+    output(f"""read_slang --allow-genblk-reference --top rv32imc_refine {include} {" ".join(f for f in sources if not unused(f))} {" ".join(models)} {defines}{here}/rv32imc_priv.sv {here}/rv32imc_spec.sv {here}/rv32imc_refine.sv
+hierarchy -check -top rv32imc_refine
+setundef -undriven -anyseq
+prep -top rv32imc_refine -flatten
+memory_map
+select -assert-none t:*dlatch*
+select -assert-none t:*ff* r:CLK_POLARITY=0 %i
+select -assert-none t:$mem*
+async2sync
+chformal -lower
+{finish}""")
+    if group in covers:                            # the assertions play no part here and are dropped for speed
+        output(f"""chformal -assert -remove
+select -set keep {" ".join("n:" + name for name in covers[group].split())}
+delete t:$cover @keep %d
+select -assert-min 1 t:$cover
+opt_clean -purge""")
+    elif task != "core":                           # without the helper invariants, to look for real failures from reset
+        output("""delete t:*assert* n:*inv_* %i
+select -assert-min 1 t:*assert* n:*thm_* %i""")
+--pycode-end--
