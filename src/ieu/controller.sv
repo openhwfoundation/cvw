@@ -128,8 +128,10 @@ module controller import cvw::*; #(parameter cvw_t P) (
   logic        IllegalERegAdrD;                // RV32E attempts to write upper 16 registers
   logic [1:0]  AtomicE;                        // Atomic instruction
   logic        FenceD, FenceE;                 // Fence instruction
-  logic        SFenceVmaD;                     // sfence.vma or sinval.vma instruction
-  logic        HFenceD;                        // hfence.vvma, hfence.gvma, hinval.vvma, or hinval.gvma instruction
+  logic        SFenceVmaD;                     // sfence.vma instruction
+  logic        SInvalVmaD;                     // sinval.vma instruction
+  logic        HFenceD;                        // hfence.vvma or hfence.gvma instruction
+  logic        HInvalD;                        // hinval.vvma or hinval.gvma instruction
   logic        SFenceInvalIrD;                 // sfence.inval.ir instruction
   logic        IntDivM;                        // Integer divide instruction
   logic        RegWriteM;                      // Instruction writes a register (needed for Hazard unit)
@@ -346,14 +348,15 @@ module controller import cvw::*; #(parameter cvw_t P) (
 
   assign CSRZeroSrcD = (Rs1D == 0);                                     // Is a CSR instruction using zero as the source?
   assign CSRWriteD = CSRReadD & !(CSRZeroSrcD & InstrD[13]);            // Don't write if setting or clearing zeros
+  assign SFenceVmaD = PrivilegedD & (InstrD[31:25] == 7'b0001001);
   // sinval.vma invalidates TLB entries at once, as sfence.vma does, so it must also flush the fetches behind it
-  assign SFenceVmaD = PrivilegedD & ((InstrD[31:25] == 7'b0001001) | P.SVINVAL_SUPPORTED & (InstrD[31:25] == 7'b0001011));
+  assign SInvalVmaD = P.SVINVAL_SUPPORTED & PrivilegedD & (InstrD[31:25] == 7'b0001011);
   // hfence.vvma, hfence.gvma, hinval.vvma, and hinval.gvma flush the same TLBs, so they need the same flush
-  assign HFenceD = P.H_SUPPORTED & PrivilegedD & ((InstrD[31:25] == 7'b0010001) | (InstrD[31:25] == 7'b0110001) |
-                   P.SVINVAL_SUPPORTED & ((InstrD[31:25] == 7'b0010011) | (InstrD[31:25] == 7'b0110011)));
+  assign HFenceD = P.H_SUPPORTED & PrivilegedD & ((InstrD[31:25] == 7'b0010001) | (InstrD[31:25] == 7'b0110001));
+  assign HInvalD = P.H_SUPPORTED & P.SVINVAL_SUPPORTED & PrivilegedD & ((InstrD[31:25] == 7'b0010011) | (InstrD[31:25] == 7'b0110011));
   // sfence.inval.ir orders earlier sinval.vma before later fetches, so refetch the instructions after it
   assign SFenceInvalIrD = P.SVINVAL_SUPPORTED & PrivilegedD & (InstrD[31:20] == 12'b000110000001);
-  assign FenceD = SFenceVmaD | HFenceD | SFenceInvalIrD | FenceXD; // possible sfence.vma, hfence, sfence.inval.ir, or fence.i
+  assign FenceD = SFenceVmaD | SInvalVmaD | HFenceD | HInvalD | SFenceInvalIrD | FenceXD; // possible sfence, sinval, hfence, hinval, or fence.i
 
   // ALU Decoding is lazy, only using func7[5] to distinguish add/sub and srl/sra
   assign sltuD = (Funct3D == 3'b011);
