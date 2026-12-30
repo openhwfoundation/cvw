@@ -43,7 +43,7 @@ module privileged import cvw::*; #(parameter cvw_t P) (
   input  logic              InstrValidM,                                    // Current instruction is valid (not flushed)
   input  logic              CommittedM, CommittedF,                         // current instruction is using bus; don't interrupt
   input  logic              ExternalStall,                                  // external stall: hold off interrupts until it ends
-  output logic              IntSquashM,                                     // interrupt pending: squash the memory access in M
+  output logic              IntSquashM,                                     // interrupt or exception waiting: squash the memory access in M
   input  logic              PrivilegedM,                                    // privileged instruction
   // processor events for performance counter logging
   input  logic              FRegWriteM,                                     // instruction will write floating-point registers

@@ -21,7 +21,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   input  logic                     StallM, FlushM, StallW, FlushW,
   input  logic                     CommittedF,                           // IFU fetch in flight: the walker holds a fault until the trap
   input  logic                     ExternalStall,                        // external stall: the walker holds a fault until it ends
-  input  logic                     IntSquashM,                           // interrupt pending: squash the access before it starts
+  input  logic                     IntSquashM,                           // interrupt or exception waiting: squash the access before it starts
   output logic                     LSUStallM,                            // LSU stalls pipeline during a multicycle operation
   // connected to cpu (controls)
   input  logic [1:0]               MemRWE,                               // Read/Write control
@@ -191,7 +191,8 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   /////////////////////////////////////////////////////////////////////////////////////////////
 
   if (P.VIRTMEM_SUPPORTED) begin : hptw
-    hptw #(P) hptw(.clk, .reset, .MemRWM, .AtomicM, .ITLBMissOrUpdateAF, .ITLBWriteF,
+    hptw #(P) hptw(.clk, .reset, .MemRWM, .AtomicM, .ITLBWriteF,
+      .ITLBMissOrUpdateAF(ITLBMissOrUpdateAF & ~IntSquashM),    // no walk for the fetch while a trap waits: the trap would flush it
       .DTLBMissOrUpdateDAM, .DTLBWriteM,
       .FlushW, .CommittedF, .ExternalStall, .DCacheBusStallM, .MemAccessInFlightM, .MemAccessDoneM, .SATP_REGW, .PCSpillF,
       .STATUS_MXR, .STATUS_SUM, .STATUS_MPRV, .STATUS_MPP, .ENVCFG_ADUE, .ENVCFG_PBMTE, .PrivilegeModeW,
