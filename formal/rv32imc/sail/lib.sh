@@ -1,8 +1,10 @@
 # shellcheck shell=bash
-# lib.sh: steps shared by check.sh.  Needs $here, $out and $root.
+# lib.sh: steps shared by check.sh and ../../rv32e/sail/decode.sh.  Needs $here, which is this directory, $out and $root.
 # SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 limit="${LIMIT:-7200}"             # seconds for each command
 solver="${SOLVER:-bitwuzla}"
+config="${config:-rv32imc}"             # directory of config.vh
+table="${table:-$here/table.sail}"
 DEFINES="${DEFINES:-}"          # Verilog macros for the property files
 declare -A free=([arith]='t:\$mul t:\$div t:\$mod')      # cells whose results become arbitrary, which only makes a proof harder
 
@@ -38,7 +40,7 @@ build() {
   # one compilation unit, so that the property file can use Sail's types
   printf '`include "%s"\n' "$dir/spec.sv" "${!#}" > "$dir/unit.sv"
   cat > "$dir/build.ys" << EOF
-read_slang --top $top $(cat "$dir/tops") $DEFINES -I $dir -I $root/config/rv32imc -I $root/config/shared -I $(sail --dir)/lib/sv $root/src/cvw.sv ${*:1:$#-1} $dir/unit.sv
+read_slang --top $top $(cat "$dir/tops") $DEFINES -I $dir -I $root/config/$config -I $root/config/shared -I $(sail --dir)/lib/sv $root/src/cvw.sv ${*:1:$#-1} $dir/unit.sv
 # wrap.py explains __box
 delete =A:blackbox
 write_rtlil $dir/modules.il
@@ -116,5 +118,5 @@ EOF
 
 # export_decode <project>: which clauses of the official decoder match a word
 export_decode() {
-  python3 "$here/decode.py" "$model" "$1" > "$out/decode.extract.txt" && export_sv decode "$1" wally_decode && cp "$1/clauses.svh" "$out/decode"
+  python3 "$here/decode.py" "$model" "$1" "$table" > "$out/decode.extract.txt" && export_sv decode "$1" wally_decode && cp "$1/clauses.svh" "$out/decode"
 }

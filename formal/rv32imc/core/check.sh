@@ -33,8 +33,6 @@ for latch in 1 0; do "$certify" "$out/regfile/regfile$latch.il" 1 "$out/cert/reg
 echo "== The core refines rv32imc_spec and rv32imc_priv"
 rm -f "$out/refine.il" "$out/refine.smt2" "$out/theorem.smt2"
 step "core build" "$out/build.txt" ./build.sh "$out"
-only_reset() { [ "$(grep -c 'cell \$assume' "$1")" = 1 ] && grep -q 'assume (reset)' rv32imc_refine.sv; }
-step "core assumes only reset in the first cycle" "$out/assume.txt" only_reset "$out/refine.il"
 step "core first cycle" "$out/base.log" smt -t 1 "$out/refine.smt2"
 step "core induction" "$out/induction.log" timeout 3600 yosys-smtbmc -s bitwuzla --presat -i -t 1 "$out/refine.smt2"
 "$certify" "$out/refine.il" 1 "$out/cert/core" || failed=1

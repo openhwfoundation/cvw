@@ -38,6 +38,9 @@ archive oss-cad-suite-20261116 \
 archive sail-0.20.3 \
   https://github.com/rems-project/sail/releases/download/0.20.3-binary/sail-Linux-x86_64.tar.gz \
   8d7cd75624ece407d7001ad32905a13ae111d5cc1a055404f21510e113207e3f
+archive sail-riscv-sim-0.17.1 \
+  https://github.com/riscv/sail-riscv/releases/download/0.17.1/sail-riscv-Linux-x86_64.tar.gz \
+  840cc6e51834ad9ef2906bb96f948aee6d5e18ddbe6d40fc30310c58b9d8893d
 checkout cadical-2.1.3 https://github.com/arminbiere/cadical \
   f13d74439a5b5c963ac5b02d05ce93a8098018b8 rel-2.1.3 './configure && make -j "$(nproc)"'
 checkout cake_lpr-2f20b14 https://github.com/tanyongkiam/cake_lpr \
@@ -50,9 +53,10 @@ for tool in yosys yosys-smtbmc bitwuzla yices-smt2 cvc5; do
   printf '#!/bin/sh\nexec "%s" "$@"\n' "$prefix/oss-cad-suite-20261116/bin/$tool" > "$prefix/bin/$tool"
   chmod +x "$prefix/bin/$tool"
 done
-ln -sfn ../sail-0.20.3/bin/sail ../sail-0.20.3/bin/z3 ../cadical-2.1.3/build/cadical ../cake_lpr-2f20b14/cake_lpr "$prefix/bin/"
+ln -sfn ../sail-0.20.3/bin/sail ../sail-0.20.3/bin/z3 ../cadical-2.1.3/build/cadical ../cake_lpr-2f20b14/cake_lpr \
+  ../sail-riscv-sim-0.17.1/bin/sail_riscv_sim "$prefix/bin/"
 ln -sfn sail-riscv-0.17.1 "$prefix/sail-riscv"
-for tool in yosys yosys-smtbmc bitwuzla yices-smt2 cvc5 sail z3 cadical cake_lpr; do
+for tool in yosys yosys-smtbmc bitwuzla yices-smt2 cvc5 sail z3 cadical cake_lpr sail_riscv_sim; do
   [ -x "$prefix/bin/$tool" ] || { echo "install-tools.sh: $tool is missing from $prefix/bin" >&2; exit 1; }
 done
 

@@ -5,6 +5,7 @@
 #   RESET      a program from reset breaks a theorem, so the change is certainly caught
 #   INDUCTION  only the induction fails.  That may start from a state that no program reaches; "helper" means that no theorem failed
 #   MISSED     everything passes.  Exit code 1, except for the change that only ../units can see
+#   ASSUMED    the change adds an assumption to the RTL, which no program can show.  ../../common/assumptions.py sees it
 # SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 set -uo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -21,6 +22,12 @@ while IFS='|' read -r name file guide expr; do
   sed -i -E "$expr" "$d/src/$file"
   if cmp -s "$d/src/$file" "$root/src/$file"; then echo "ERROR $name: the change does not apply"; fail=1; continue; fi
   if ! "$here/build.sh" "$d/out" "$d/src" > "$d/build.txt" 2>&1; then echo "ERROR $name: does not build"; fail=1; continue; fi
+  if [ "$guide" = ASSUME ]; then
+    mv "$d/out" "$d/core"; rm -rf "$d/src"
+    if "$here/../../common/assumptions.py" "$here/../assumptions.txt" "$d" "$d/core/refine.il" > "$d/assumptions.log"; then echo "MISSED $name"; missed=$((missed + 1)); fail=1
+    else echo "ASSUMED $name: $(grep -m1 -o "assume at .*/$file:[0-9]*" "$d/assumptions.log" | sed 's/at .*src/at src/')"; fi
+    continue
+  fi
   # the search from reset; a guide narrows it to programs of one kind, which are still real programs
   search=$d/out steps=11
   if [[ "$guide" =~ ^[0-9]+$ ]]; then
@@ -65,6 +72,9 @@ int_order|privileged/trap.sv|6|s/if \(ValidIntsM\[3\]\)  /if (ValidIntsM[3] \& ~
 wfi_timeout|privileged/privdec.sv||s/STATUS_TW & PrivilegeModeW != P.M_MODE/STATUS_TW/
 mul_flush|mdu/mdu.sv||s/\.FlushM, \.ForwardedSrcAE/.FlushM(1'b1), .ForwardedSrcAE/
 wfi_stuck|wally/wallypipelinedcore.sv|9|s/\.FPUStallD, \.ExternalStall,/.FPUStallD, .ExternalStall(ExternalStall | (InstrValidE \& ~InstrValidM \& ifu.InstrE == 32'h10500073 \& ~priv.priv.ppr.InstrAccessFaultE)),/
+load_word|lsu/lsu.sv||s/assign LSUHSIZE = LSUSizeM;/assign LSUHSIZE = MemRWM[1] ? 3'b010 : LSUSizeM;/
+load_byte|lsu/lsu.sv||s/assign LSUHSIZE = LSUSizeM;/assign LSUHSIZE = MemRWM[1] ? 3'b000 : LSUSizeM;/
+assume_nostall|hazard/hazard.sv|ASSUME|s/^endmodule/  always_comb assume (!ExternalStall);\nendmodule/
 htrans_seq|ebu/ebu.sv||s/LSUSelect \? LSUHTRANSOut/LSUSelect ? {2{LSUHTRANSOut[1]}}/
 hburst|ebu/ebu.sv||s/LSUSelect \? LSUHBURSTOut/LSUSelect ? 3'b011/
 hmastlock|ebu/ebu.sv||s/assign HMASTLOCK = 1'b0/assign HMASTLOCK = 1'b1/

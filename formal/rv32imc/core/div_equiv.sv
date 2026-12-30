@@ -41,7 +41,7 @@ module div_equiv (
     Busy <= (State == BUSY) ? Busy + 6'd1 : 6'd1;
     if (reset | dut.DivStartE) Finished <= 1'b0; else if (State == DONE) Finished <= 1'b1;
   end
-  always_comb if (~Started) assume (reset);
+  always_comb if (~Started) start_in_reset: assume (reset);
 
   always_comb if (Started) begin
     if (ResetQ | FlushQ & ~StallQ) thm_flush: assert (State == IDLE);

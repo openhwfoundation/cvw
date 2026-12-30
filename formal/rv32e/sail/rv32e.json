@@ -12,7 +12,7 @@
       "value": "0xFFFF_FFFF"
     },
     "hpmcounter_width_bits": 64,
-    "hpmevent_width_bits": 56,
+    "hpmevent_width_bits": 32,
     "hpmcounter_increments_in_self_hpmevent_write": false,
     "scounteren_writable_bits": {
       "len": 32,
@@ -108,8 +108,8 @@
       "rv32zdinx_odd_register": "Zdinx_Illegal"
     },
     "mstatus": {
-      "fs_legal_states": "ExtContext_FourState",
-      "vs_legal_states": "ExtContext_FourState"
+      "fs_legal_states": "ExtContext_Off",
+      "vs_legal_states": "ExtContext_Off"
     },
     "envcfg": {
       "menvcfg_legal_cbie": "CBIE_AllowFlushAndInval",
@@ -119,7 +119,7 @@
     "privileged_isa_version": "Privileged_ISA_1_13"
   },
   "memory": {
-    "physaddr_bits": 34,
+    "physaddr_bits": 32,
     "invalid_physical_address": {
       "None": null
     },
@@ -136,7 +136,7 @@
     "misaligned": {
       "exceptions": {
         "load_store": {
-          "None": null
+          "Some": "AlignmentException"
         },
         "vector": {
           "None": null
@@ -160,87 +160,11 @@
       {
         "base": {
           "len": 64,
-          "value": "0x1000"
+          "value": "0x0"
         },
         "size": {
           "len": 64,
-          "value": "0x1000"
-        },
-        "attributes": {
-          "mem_type": "IOMemory",
-          "cacheable": true,
-          "coherent": false,
-          "executable": false,
-          "readable": true,
-          "writable": false,
-          "read_idempotent": true,
-          "write_idempotent": true,
-          "misaligned_exceptions": {
-            "load_store": {
-              "None": null
-            },
-            "vector": {
-              "None": null
-            },
-            "amo": "AccessFault",
-            "lrsc": "AccessFault"
-          },
-          "atomic_support": "AMONone",
-          "misaligned_atomicity_granule_size_exp": 0,
-          "vector_misaligned_atomicity_granule_size_exp": 0,
-          "reservability": "RsrvNone",
-          "supports_cbo_zero": false,
-          "supports_pte_read": false,
-          "supports_pte_write": false
-        },
-        "include_in_device_tree": false
-      },
-      {
-        "base": {
-          "len": 64,
-          "value": "0x2000000"
-        },
-        "size": {
-          "len": 64,
-          "value": "0x10000000"
-        },
-        "attributes": {
-          "mem_type": "IOMemory",
-          "cacheable": false,
-          "coherent": true,
-          "executable": false,
-          "readable": true,
-          "writable": true,
-          "read_idempotent": false,
-          "write_idempotent": false,
-          "misaligned_exceptions": {
-            "load_store": {
-              "None": null
-            },
-            "vector": {
-              "None": null
-            },
-            "amo": "AccessFault",
-            "lrsc": "AccessFault"
-          },
-          "atomic_support": "AMONone",
-          "misaligned_atomicity_granule_size_exp": 0,
-          "vector_misaligned_atomicity_granule_size_exp": 0,
-          "reservability": "RsrvNone",
-          "supports_cbo_zero": false,
-          "supports_pte_read": false,
-          "supports_pte_write": false
-        },
-        "include_in_device_tree": false
-      },
-      {
-        "base": {
-          "len": 64,
-          "value": "0x80000000"
-        },
-        "size": {
-          "len": 64,
-          "value": "0x80000000"
+          "value": "0x1_0000_0000"
         },
         "attributes": {
           "mem_type": "MainMemory",
@@ -299,12 +223,12 @@
       }
     },
     "clint": {
-      "supported": true,
+      "supported": false,
       "base": 33554432,
       "size": 49152
     },
     "simple_interrupt_generator": {
-      "supported": true,
+      "supported": false,
       "base": 201326592
     },
     "clock_frequency": 1000000000,
@@ -358,7 +282,7 @@
       "mutable_misa": true
     },
     "V": {
-      "support_level": "Float_single",
+      "support_level": "Disabled",
       "mutable_misa": true,
       "vlen_exp": 7,
       "elen_exp": 5,

@@ -46,6 +46,10 @@ declare -A project=([enabled]=enabled [chain]=whole [jump]=jump [arith]=arith [s
 only=" ${ONLY:-decode enabled jump arith muldiv reset step access fetch chain} "
 
 "$here/config.py" "$root/config/rv32imc/act/sail.json" "$out/sail.json" || exit 1
+# the unmodified simulator has to accept both; the export does not check them
+sail_riscv_sim --config "$root/config/rv32imc/act/sail.json" --validate-config > "$out/configuration.log" 2>&1 &&
+  sail_riscv_sim --config "$out/sail.json" --validate-config >> "$out/configuration.log" 2>&1
+report $? "sail configuration" "$out/configuration.log"
 run() { # part
   local part=$1 start=$SECONDS exported
   if [ $part = reset ]; then

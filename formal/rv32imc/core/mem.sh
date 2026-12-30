@@ -16,6 +16,7 @@ yosys -q -l "$1/mem.log" -m slang -p "
   chformal -lower
   setundef -undriven -anyseq; setundef -anyseq; opt_clean
   stat
+  write_rtlil $1/mem.il
   write_smt2 -wires $1/mem.smt2"
 for solver in bitwuzla yices z3; do
   for mode in base induction cover; do

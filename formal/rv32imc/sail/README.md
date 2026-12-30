@@ -86,7 +86,7 @@ Times on a shared 16-core machine (2026-12-26), one part at a time, with the cer
    - `memory.sail`: memory is one arbitrary word
    - `top.sail`, `jump.sail`, `arith.sail`, `access.sail`: they call the official functions
 6. **Changes to official text in `extract.py`:** the list of memory regions is unrolled, an access is not split (an assertion checks that it would not be), `translateAddr` keeps only the case without translation (asserted), large functions are divided, the LR/SC reservation is an input, and messages and event reports are dropped.
-7. **Two changes to the configuration in `config.py`:** `num_triggers` is 1 instead of 0, because Sail cannot export an empty vector, and the memory regions are copied to separate names. The host interface (HTIF) is off.
+7. **Two changes to the configuration in `config.py`**, which the stock simulator still accepts: `num_triggers` is 1 instead of 0, because Sail cannot export an empty vector, and the memory regions are copied to separate names. The host interface (HTIF) is off.
 8. **For `reset`, Sail's interpreter** instead of the export. It is one run, of a function without inputs.
 
 ## Where Wally and Sail make different legal choices

@@ -38,6 +38,7 @@ TOOLS = {
     "z3": ["--version"],
     "cadical": ["--version"],
     "cake_lpr": None,  # has no version option
+    "sail_riscv_sim": ["--version"],
 }
 
 
@@ -159,7 +160,7 @@ class Check:
         for step, (result, reason) in self.results.items():
             text = {"PASS": "PASS", "CHECKED": "PASS, proof checked by cake_lpr"}.get(result, f"**FAIL**: {reason}")
             lines.append(f"| {step} | {text} |".replace("\n", " "))
-        lines += ["", "Assumptions in the proof files:", ""]
+        lines += ["", "Assumptions in the elaborated designs:", ""]
         lines += [f"- `{assumption}`" for assumption in self.assumptions] or ["- none reported"]
         return [*lines, ""]
 

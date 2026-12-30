@@ -14,15 +14,17 @@ For any program, from a reset that lasts at least two cycles, until known proble
 - Instructions retire in program order, each from the right address, and each is what the instruction memory holds there.
 - After every instruction, x1–x31, data memory, the privilege mode, the program counter and the CSRs match the specification.
 - Every exception is taken with the right cause, `mtval`, `mepc` and handler address. A trapping instruction has no other effect.
-- Each load or store to a peripheral makes exactly one bus transfer, with the right address, size, direction, strobes and data. Nothing else makes one.
+- Each load or store to a peripheral makes exactly one bus transfer, with the right address, size, direction, strobes and data. Nothing else makes one. A read returns arbitrary data in the byte lanes that its size and address do not name, as AHB allows.
+- Instructions come from the IROM port and never from the bus. So the size of a fetch, which `../../rv32e` checks, does not occur here.
 - An interrupt is taken only if it is pending and enabled. An enabled one is taken in place of the next instruction, except after a completed bus access or a WFI that has waited. Those retire first. If the next instruction raises an exception in the same cycle, the core may take the exception first.
 - WFI retires only when an interrupt is pending in `mip & mie`, and does not wait longer than that. It gives up with an illegal-instruction trap only in user mode with `mstatus.TW` = 1, after exactly 2^16 waiting cycles.
-- An instruction other than WFI retires or traps within 29 cycles in which the bus is ready and `ExternalStall` is low.
+- An instruction other than WFI retires or traps within 29 cycles in which the bus is ready and `ExternalStall` is low. Nothing is claimed if they never are.
 - Every transfer is a single one: `HBURST` and `HMASTLOCK` are 0, `HTRANS` is IDLE or NONSEQ, and `HPROT` is 0011 (privileged data access, in user mode too). `HRESETn` is the inverse of `reset`.
 - `mcycle` counts clock cycles. `mhpmcounter3`–`6` change only by a write to them, or by one when enabled.
-- `ExternalStall` holds the pipeline.
+- `ExternalStall` keeps every instruction from retiring and raises the stall signals. Bus transfers and flushes go on.
 
-`HREADY`, `HRDATA`, `HRESP`, `ExternalStall`, the interrupt inputs and `MTIME_CLINT` are arbitrary in every cycle, and reset may return at any time.
+`HREADY`, `HRDATA`, `HRESP`, `ExternalStall`, the interrupt inputs and `MTIME_CLINT` are arbitrary in every cycle.
+Reset may return at any time, and the claims start again after it, with the memories as they then are. They keep the data of a store that had written but not yet retired.
 The core ignores `HRESP`: a bus error is not reported to the program.
 
 The work was done in stages, and the final files prove all of them at once:
@@ -89,7 +91,7 @@ On a scratch copy of the RTL with problem 1 corrected, the first cycle and the i
 
 ## Assumptions
 
-- The run starts with reset high. This is the only `assume` in the proof, and `check.sh` checks that; `div_equiv.sv` has the same one. Those under `GUIDE` only narrow the searches from reset for covers, mutants and known problem 2, to short directed programs. No proof is built with them.
+- The run starts with reset high. This is the only assumption in the elaborated design, also counting `src/`, and `../check.sh` checks that against `../assumptions.txt`; `div_equiv.sv` has the same one. Those under `GUIDE` only narrow the searches from reset for covers, mutants and known problem 2, to short directed programs. No proof is built with them.
 - Nothing is claimed until reset has been high for two cycles in a row. After a one-cycle reset the core can run a wrong first instruction if a fetch was in its second half.
 - On paper: the proof tracks one arbitrary halfword of the IROM and one arbitrary word of the DTIM, so it holds for every one; and replacing the memories, register file, multiplier and divider by their models is sound.
 - On paper: `mem_equiv.sv` and `div_equiv.sv` prove the properties that `rom_model.sv`, `ram_model.sv` and `div_model.sv` promise, but do not instantiate those models. That the two lists are the same must be read. `regfile_equiv.sv` does instantiate its model.
@@ -114,12 +116,13 @@ MUTANTS=1 ./check.sh <output directory>   # also check that changes to the RTL a
 
 The core induction takes about one minute of solver time on an idle machine; the covers and the known problems take most of the rest.
 
-`mutants.sh` makes one change at a time to a scratch copy of the RTL, 34 in all, and gives each one of three results:
+`mutants.sh` makes one change at a time to a scratch copy of the RTL, 37 in all, and gives each one of four results:
 
 | Result | Meaning | Changes |
 |---|---|---|
-| RESET | A program from reset breaks a theorem | 31 |
+| RESET | A program from reset breaks a theorem | 33 |
 | INDUCTION | Only the induction fails | 2: `tw_never` and `wfi_timeout`. Both break the theorem on the 2^16-cycle limit, which no search from reset can reach |
+| ASSUMED | The change adds an `assume` to `hazard.sv`, which no program can show. `../../common/assumptions.py` sees it | 1: `assume_nostall` |
 | MISSED | Everything passes | 1: `decomp_shared`, because the specification uses the same `decompress.sv`. `../units` catches it |
 
 Changes to the values that `mul.sv` and `div.sv` compute are not visible here either; `../units` covers them.

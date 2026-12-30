@@ -42,16 +42,18 @@ module rv32e_refine (
   // The run starts in reset.  Reset may also be asserted again at any time.
   logic Started = 1'b0;
   always_ff @(posedge clk) Started <= 1'b1;
-  always_comb if (~Started) assume (reset);
+  always_comb if (~Started) start_in_reset: assume (reset);
 
   ///////////////////////////////////////////
-  // Memory seen on the bus: one arbitrary word, A
+  // Memory seen on the bus: one arbitrary word, A.  A read gets data only in the byte lanes that its size and address name.
+  // AHB lets a subordinate drive anything on the others.
   ///////////////////////////////////////////
   logic [31:2] A;
   logic [31:0] BusMem, BusMemNext;             // word A
   logic        DphValid, DphWrite, DphFetch;   // transfer in its data phase
   logic [33:0] DphAdr;
   logic [2:0]  DphSize;
+  logic [3:0]  DphLanes;
 
   always_ff @(posedge clk) if (~Started) A <= AnyAdr;
 
@@ -61,8 +63,10 @@ module rv32e_refine (
   always_ff @(posedge clk)
     if (HREADY) {DphWrite, DphFetch, DphAdr, DphSize} <= {HWRITE, ~HPROT[0], HADDR, HSIZE};
 
-  assign HRDATA = (HREADY & DphValid & ~DphWrite & DphAdr == {2'b00, A, DphAdr[1:0]}) ? BusMem : AnyData;
+  assign DphLanes = (DphSize == 3'd0 ? 4'b0001 : DphSize == 3'd1 ? 4'b0011 : 4'b1111) << DphAdr[1:0];
   for (genvar b = 0; b < 4; b++) begin : busmem
+    assign HRDATA[8*b+:8] = (HREADY & DphValid & ~DphWrite & DphAdr == {2'b00, A, DphAdr[1:0]} & DphLanes[b]) ?
+                            BusMem[8*b+:8] : AnyData[8*b+:8];
     assign BusMemNext[8*b+:8] = (HREADY & DphValid & DphWrite & DphAdr == {2'b00, A, DphAdr[1:0]} & HWSTRB[b]) ?
                                 HWDATA[8*b+:8] : BusMem[8*b+:8];
   end
@@ -106,6 +110,7 @@ module rv32e_refine (
   logic [1:0]  MemSizeM;
   logic [3:0]  StoreStrbM;
   logic        AtAM;               // M accesses word A
+  logic [31:0] BytesM;             // mask of the bytes that M accesses
 
   assign Rs1M = InstrM[18:15] == 0 ? '0 : SpecRF[InstrM[18:15]];
   assign Rs2M = InstrM[23:20] == 0 ? '0 : SpecRF[InstrM[23:20]];
@@ -113,6 +118,7 @@ module rv32e_refine (
     .Defined(DefM), .NextPC(NextPCM), .Taken(TakenM), .RdWrite(RdWriteM), .Rd(RdM), .RdVal(RdValM), .UsesRs1(UsesRs1M), .UsesRs2(UsesRs2M),
     .Load(LoadM), .Store(StoreM), .MemAdr(MemAdrM), .MemSize(MemSizeM), .StoreStrb(StoreStrbM), .StoreWord(StoreWordM));
   assign AtAM = MemAdrM[31:2] == A;
+  assign BytesM = {{8{StoreStrbM[3]}}, {8{StoreStrbM[2]}}, {8{StoreStrbM[1]}}, {8{StoreStrbM[0]}}};  // right for loads too
   for (genvar b = 0; b < 4; b++) begin : specmem
     assign SpecMemStored[8*b+:8] = (StoreM & AtAM & StoreStrbM[b]) ? StoreWordM[8*b+:8] : SpecMem[8*b+:8];
   end
@@ -152,7 +158,7 @@ module rv32e_refine (
         thm_once:  assert (Transfers == {1'b0, LoadM | StoreM});
         // memory matches
         thm_mem:   assert (BusMem == SpecMemStored);
-        thm_load:  assert (~(LoadM & AtAM) | LoadWord == SpecMem);
+        thm_load:  assert (~(LoadM & AtAM) | ((LoadWord ^ SpecMem) & BytesM) == '0);
       end
     end
     // data transfers start only for the instruction in M, with its address, size and direction
@@ -160,7 +166,24 @@ module rv32e_refine (
       thm_xfer: assert (ValidM & (~DefM | ((LoadM | StoreM) & HWRITE == StoreM & HADDR == {2'b00, MemAdrM} & HSIZE == {1'b0, MemSizeM})));
     end
     if (DphValid & DphWrite & DefM) begin
-      thm_strb: assert (HWSTRB == StoreStrbM);
+      thm_strb:  assert (HWSTRB == StoreStrbM);
+      thm_wdata: assert (((HWDATA ^ StoreWordM) & BytesM) == '0);
+    end
+  end
+
+  // Holds for any program, also after it has done something undefined
+  logic        HeldQ;              // the address phase of the previous cycle has to be repeated
+  logic [44:0] Control, ControlQ;
+  assign Control = {HADDR, HTRANS, HWRITE, HSIZE, HPROT, HMASTLOCK};
+  always_ff @(posedge clk) {HeldQ, ControlQ} <= {HTRANS[1] & ~HREADY & ~reset, Control};
+  always_comb begin
+    thm_hresetn: assert (HRESETn == ~reset);
+    thm_single:  assert (HBURST == 3'b000 & ~HMASTLOCK & ~HTRANS[0]);
+    if (~reset & HeldQ) thm_held: assert (Control == ControlQ);
+    if (~reset & HTRANS[1]) begin
+      thm_prot:  assert (HPROT[3:1] == 3'b001);
+      // each fetch reads the aligned word that holds the instruction at PCF
+      if (~HPROT[0]) thm_fetch: assert (~HWRITE & HSIZE == 3'd2 & HADDR == {2'b00, PCF[31:2], 2'b00});
     end
   end
 
@@ -221,15 +244,15 @@ module rv32e_refine (
     inv_xfers:   assert (Transfers == {1'b0, LState != ADR});
     inv_reqdly:  assert (~dut.ebu.ebu.ebufsmarb.IFUReqDelay | Arbitrate | IState == DATA | LState == DONE);
     inv_together: assert (LState != ADR | dut.MemRWM == 2'b00 | (IState != DATA & ~dut.ebu.ebu.ebufsmarb.IFUReqDelay));
-    inv_fetchrd: assert (~(DphValid & DphFetch & DphWrite));
+    if (DphValid & DphFetch) inv_fetchrd: assert (~DphWrite & DphSize == 3'd2);
     if (LState == DATA) begin
-      inv_lphase: assert (DphAdr == {2'b00, dut.lsu.IEUAdrM} & DphWrite == dut.MemRWM[0]);
+      inv_lphase: assert (DphAdr == {2'b00, dut.lsu.IEUAdrM} & DphWrite == dut.MemRWM[0] & DphSize == dut.lsu.LSUSizeM);
       inv_lwdata: assert (HWDATA == dut.lsu.LSUWriteDataM & HWSTRB == dut.lsu.ByteMaskM);
       inv_lready: assert (Arbitrate | ~dut.ebu.ebu.ebufsmarb.IFUReqDelay);
     end
     if (Arbitrate) begin
-      inv_arb:   assert (LState == DATA);
-      inv_saved: assert (dut.ebu.ebu.IFUInput.HTRANSSave == 2'b10 & ~dut.ebu.ebu.IFUInput.HWRITESave);
+      inv_arb:   assert (LState == DATA & IState == DATA & ~dut.PCSrcE);
+      inv_saved: assert (dut.ebu.ebu.IFUInput.HTRANSSave == 2'b10 & ~dut.ebu.ebu.IFUInput.HWRITESave & dut.ebu.ebu.IFUInput.HSIZESave == 3'd2);
     end
     if (IState == DATA) begin
       if (Arbitrate) inv_isaved: assert (dut.ebu.ebu.IFUInput.HADDRSave == {2'b00, PCF[31:2], 2'b00});
@@ -259,7 +282,7 @@ module rv32e_refine (
         if (LoadM | StoreM)    inv_adrM:  assert (dut.lsu.IEUAdrM == MemAdrM & dut.Funct3M == InstrM[14:12]);
         if (StoreM)            inv_dataM: assert (dut.WriteDataM == Rs2M);
         if (LoadM & LState == DONE)
-          inv_loadM: assert (dut.lsu.bus.passthrough.FetchBuffer == LoadWord & (~AtAM | LoadWord == SpecMem));
+          inv_loadM: assert (dut.lsu.bus.passthrough.FetchBuffer == LoadWord & (~AtAM | ((LoadWord ^ SpecMem) & BytesM) == '0));
       end
     end
     if (~ValidM | DefM) inv_mem: assert (BusMem == ((ValidM & LState == DONE) ? SpecMemStored : SpecMem));
@@ -297,7 +320,7 @@ module rv32e_refine (
   ///////////////////////////////////////////
   // Reachability: the theorem is not vacuous
   ///////////////////////////////////////////
-  logic       Good, WasStoreA, WasTaken;
+  logic       Good, WasStoreA, WasTaken, Waited1, Stalled1, FetchWaited1, WasBoth;
   logic [2:0] Commits;
   assign Good = Commit & ~Undefined & DefM & SpecPC[31:2] == A & ~StoredA;
   always_ff @(posedge clk)
@@ -307,6 +330,15 @@ module rv32e_refine (
       WasStoreA <= StoreM & AtAM & DefM & ~Undefined;
       WasTaken  <= TakenM & DefM & ~Undefined;
     end
+  // the instruction in M has met a wait state of its own transfer, or ExternalStall; a fetch has met a wait state
+  always_ff @(posedge clk)
+    if (reset | ~dut.StallW) {Waited1, Stalled1, WasBoth} <= '0;
+    else begin
+      WasBoth  <= WasBoth  | Arbitrate;                      // its transfer went before a fetch that started with it
+      Waited1  <= Waited1  | LState == DATA & ~HREADY;
+      Stalled1 <= Stalled1 | ValidM & ExternalStall;
+    end
+  always_ff @(posedge clk) FetchWaited1 <= ~reset & (FetchWaited1 | DphValid & DphFetch & ~HREADY);
   for (genvar f = 0; f < 8; f++) begin : cov
     always_comb begin
       if (InstrM[14:12] == f) begin
@@ -331,5 +363,12 @@ module rv32e_refine (
     cov_target:  cover (Good & WasTaken);
     cov_undef:   cover (~reset & Undefined);
     cov_five:    cover (~reset & Commits == 3'd5 & ~Undefined);
+    cov_ldwait:  cover (Good & LoadM & Waited1);
+    cov_stwait:  cover (Good & StoreM & Waited1);
+    cov_fetwait: cover (Good & RdWriteM & FetchWaited1);
+    cov_alustal: cover (Good & RdWriteM & ~LoadM & Stalled1);
+    cov_ldstall: cover (Good & LoadM & Waited1 & Stalled1);
+    cov_ststall: cover (Good & StoreM & Stalled1);
+    cov_both:    cover (Good & LoadM & WasBoth);
   end
 endmodule

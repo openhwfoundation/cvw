@@ -36,7 +36,7 @@ def single_clauses(out: pathlib.Path, names: list[str]) -> list[tuple[str, str, 
     return clauses
 
 
-def use_table(out: pathlib.Path) -> None:
+def use_table(out: pathlib.Path, table: pathlib.Path) -> None:
     """Replace the official currentlyEnabled by table.sail, which enabled_equiv.sv proves equal to it."""
     for path in out.rglob("*.sail"):
         text = path.read_text()
@@ -45,12 +45,11 @@ def use_table(out: pathlib.Path) -> None:
             sys.exit(f"clauses.py: unexpected text in {path}")
         if new != text:
             path.write_text(new)
-    table = (pathlib.Path(__file__).resolve().parent / "table.sail").read_text()
     for name, old, new in (
         ("core/extensions.sail", "scattered function currentlyEnabled\n", ""),
         ("core/extensions.sail", "termination_measure currentlyEnabled(ext) = currentlyEnabled_measure(ext)\n", ""),
         ("postlude/insts_end.sail", "end currentlyEnabled\n", ""),
-        ("postlude/insts_end.sail", "end execute\n", "end execute\n\n" + table + "\n"),
+        ("postlude/insts_end.sail", "end execute\n", "end execute\n\n" + table.read_text() + "\n"),
     ):
         text = (out / name).read_text()
         if text.count(old) != 1:

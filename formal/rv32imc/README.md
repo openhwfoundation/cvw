@@ -1,6 +1,7 @@
 # Proof that the rv32imc core does what the Sail RISC-V model says
 
 This directory proves that the RTL of `wallypipelinedcore`, in the `config/rv32imc` configuration, runs programs as the official Sail RISC-V model 0.17.1 does.
+More exactly, the core refines instructions and a step function extracted from that model, on the memory map below, between one reset and the next.
 The configuration has RV32I, M, Zca, Zicsr, Zicntr and Zihpm, machine and user mode, and no caches, virtual memory or PMP.
 The proof covers programs of any length, any bus and stall timing, and interrupts at any time.
 It does not change the RTL.
@@ -20,6 +21,8 @@ This holds until one of the events under *Where the statement stops*, and with t
 - **Loads from peripherals.** Sail is given the word that the bus returned.
 - **Interrupts.** Sail takes every pending and enabled interrupt before its next instruction. The core does too, except that it first retires a completed bus access or a WFI that has waited, and may first take an exception of that instruction. In these cases Sail is given the interrupt one step later. None of these instructions can see the difference.
 - **WFI.** Sail takes many steps to wait, and they count as one instruction. Sail also stops waiting after 200 steps. The core waits until an interrupt is pending, or in user mode with `mstatus.TW` = 1 for 2^16 cycles, so Sail is told to stop only then.
+- **Progress.** The 29 cycles count only those in which the bus is ready and `ExternalStall` is low. If one of the two holds the core forever, nothing has to retire.
+- **`ExternalStall`.** It keeps every instruction from retiring and raises the stall signals. It does not freeze the core: a bus transfer goes on, so a store can reach a peripheral during the stall, and a flush can still remove younger instructions.
 - **Legal choices.** Where the ISA allows several results and the two differ, Sail continues from the core's result. This happens when `mtvec` is written with mode 2 or 3, when `mcause` is written with an unsupported code, and in the time that WFI waits. `sail/README.md` lists them with the reasons.
 
 ### Where the statement stops
@@ -28,7 +31,7 @@ This holds until one of the events under *Where the statement stops*, and with t
 - An interrupt goes away during `ExternalStall` (known problem 2).
 - The program accesses a peripheral address that only one of the two platforms accepts, or 0x1000–0x1FFF. `sail/README.md` lists these addresses exactly.
 - The program fetches an instruction that it has stored. The core has separate instruction and data memories at the same addresses, and Sail has one memory. For the same reason, both memories must start with the same contents.
-- `reset` returns. After two cycles of it, the statement starts again.
+- `reset` returns. After two cycles of it, the statement starts again, with memory as it then is. A store can write before it retires. If reset comes between the two, its data stays in the memory or the peripheral although it never retired.
 
 ## How the pieces join
 
@@ -88,7 +91,7 @@ This is beyond the list in `../rv32e/README.md`. Items 1 to 3 of that list (tran
 1. **More changes to Sail's SystemVerilog**, in `sail/wrap.py` and `units/sail/wrap.py`. Their headers list them. In `units`, signed division uses `sdiv.svh`, which is proved equal.
 2. **Hand-written Sail** that stands in for what another part proves: `step.sail`, `data.sail`, `memory.sail`, `top.sail`, `jump.sail`, `arith.sail` and `access.sail` in `sail`, and `units/sail/step.sail`.
 3. **Changes to the official Sail text** that make the export possible. `sail/extract.py`, `sail/decode.py` and `units/sail/extract.py` list them in their headers. Where a function is left out because no program reaches it, a failing assertion takes its place, so that is not trusted.
-4. **The configuration.** `sail/config.py` prepares `config/rv32imc/act/sail.json` for the export: `num_triggers` is 1 instead of 0, although there are no triggers, and the memory regions are copied to separate names.
+4. **The configuration.** The stock simulator accepts both `config/rv32imc/act/sail.json` and the copy for the export, which `check.sh` checks. `sail/config.py` prepares `config/rv32imc/act/sail.json` for the export: `num_triggers` is 1 instead of 0, although there are no triggers, and the memory regions are copied to separate names.
 5. **Solvers and Sail's interpreter, where there is no certificate:**
    - The interpreter runs Sail's `reset()` once. It has no input.
    - Four lemmas on division in `units` rest on one solver: `step1_quot` and `step2_rem` on Bitwuzla, and `unique_result` and `width_` on cvc5. They are facts of arithmetic and do not involve the RTL. z3 and cvc5 also prove `unique_result` for integers of any size.
@@ -110,12 +113,17 @@ This is beyond the list in `../rv32e/README.md`. Items 1 to 3 of that list (tran
 
 - `reset` is high in the first cycle, and nothing is claimed until it has been high for two cycles in a row. This is the only assumption about the RTL's environment. Bus responses, stalls, interrupts and `time` are arbitrary.
 - The first program counter and the contents of memory. The core starts at 0x80000000. Sail's simulator sets its first PC and loads memory outside the model, and must do the same.
-- Every other `assume` in the proof files is in the table above, selects a case, or is a lemma that is proved by itself. Each script prints them, and the READMEs of the parts explain each one.
+- Every other assumption is in the table above, selects a case, or is a lemma that is proved by itself. The READMEs of the parts explain each one.
+
+`assumptions.txt` lists them for each elaborated design, by source file and line.
+`check.sh` compares the list with what Yosys has read, and fails if there is another one, also one inside `src/`.
+In `units`, a later step of a proof also assumes what an earlier step has proved. Those have to come from an `assert` in the source, which the comparison checks.
 
 ## What is not covered
 
 - What peripherals do, the values that they return, and everything else outside the core. The core ignores `HRESP`, so a program does not see a bus error.
 - Which events `mhpmcounter3`–`6` count, and how `time` advances.
+- Bus errors, beyond the core ignoring them, and full compliance with the AHB protocol. `core/README.md` lists what is proved about the transfers.
 - Debug, synthesis, physical timing, clock gating cells other than their model, and other configurations.
 - Errors in the Sail model. If Sail and the ISA manual differ, this proof follows Sail.
 

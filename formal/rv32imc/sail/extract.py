@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 """Build a Sail project from the official model that exports the privileged step, the jumps, arithmetic, or memory access.
 
-Usage: extract.py <sail-riscv model directory> <output directory> step|jump|arith|memory|whole|enabled <configuration>
+Usage: extract.py <sail-riscv model directory> <output directory> step|jump|arith|memory|whole|enabled <configuration> [table.sail]
 
 whole is like step, but does not divide the CSR functions.  enabled keeps the official currentlyEnabled.
 
@@ -36,6 +36,7 @@ import sys
 from clauses import single_clauses, use_table
 
 here = pathlib.Path(__file__).resolve().parent
+table = pathlib.Path(sys.argv[5]) if len(sys.argv) > 5 else here / "table.sail"
 model = pathlib.Path(sys.argv[1])
 out = pathlib.Path(sys.argv[2])
 jump = sys.argv[3] == "jump"
@@ -301,9 +302,9 @@ for path in sorted(model.rglob("*.sail")):
 (out / "wally/clauses.sail").write_text("\n".join(clauses) if official else "")
 
 if official:
-    (out / "wally/table.sail").write_text((here / "table.sail").read_text().replace("function currentlyEnabled(", "function w_table("))
+    (out / "wally/table.sail").write_text(table.read_text().replace("function currentlyEnabled(", "function w_table("))
 else:
-    use_table(out)
+    use_table(out, table)
 
 # Sail type checks every module of the project, also those that are not needed.  Drop their files.
 listed = subprocess.run(["sail", "--project", "riscv.sail_project", "wally", "--list-files"], cwd=out, capture_output=True, text=True, check=True)

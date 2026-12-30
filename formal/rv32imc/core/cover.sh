@@ -7,7 +7,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 out=$1/cover
 mkdir -p "$out"
 # groups of covers, with the depth to search; the assertions play no part here and are dropped for speed
-groups=${GROUPS_:-"alu:*.cov_op,*.cov_opimm,*.cov_srai,*.cov_subsra:12 branch:*.cov_brt,*.cov_brn:12 muldiv:*.cov_muldiv:14 bus:*.cov_*bus:14
+groups=${GROUPS_:-"alu:*.cov_op,*.cov_opimm,*.cov_srai,*.cov_subsra:12 branch:*.cov_brt,*.cov_brn:12 muldiv:*.cov_muldiv:14 bus:*.cov_*bus,cov_ldwait,cov_stwait,cov_alustal,cov_ldstall,cov_ststall:16
   tim:*.cov_*tim:14 trap:*.cov_trap:18 int:*.cov_int,cov_vector,cov_withdrawn:22 csr:cov_mret,cov_intuser,cov_csrw:20 user:cov_user,cov_userctr,cov_handler:45
   fetch:cov_half,cov_spill,cov_fault2,cov_target,cov_wrong,cov_comp,cov_undef,cov_five:20 wfi:cov_wfi,cov_wfiint,cov_late:30
   misc:cov_lui,cov_auipc,cov_jal,cov_jalr,cov_fence,cov_stld:16 div:cov_div17:32"}

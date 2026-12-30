@@ -23,7 +23,6 @@ divider control cover
 certificate div.base
 certificate div.step
 core build
-core assumes only reset in the first cycle
 core first cycle
 core induction
 certificate core.base
@@ -331,3 +330,5 @@ sail chain
 sail chain covers
 certificate sail chain
 inputs did not change during the run
+sail configuration
+assumptions

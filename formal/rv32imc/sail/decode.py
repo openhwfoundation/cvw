@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 """Build a Sail project that tells which decode clauses of the official model match an instruction word.
 
-Usage: decode.py <sail-riscv model directory> <output directory>
+Usage: decode.py <sail-riscv model directory> <output directory> <table.sail>
 
 clauses.py adds a copy of each of the more than 400 clauses.  The decoder takes the first clause that matches, and the last
 one, ILLEGAL, matches everything.  So a word is illegal exactly when no other clause matches it.  wally_decode sets one bit
@@ -37,7 +37,7 @@ prelude = prelude.replace(EXTERNAL, "val sys_enable_experimental_extensions : un
 
 listed = subprocess.run(["sail", "--project", "riscv.sail_project", "--all-modules", "--list-files"], cwd=out, capture_output=True, text=True, check=True)
 clauses = single_clauses(out, listed.stdout.split())
-use_table(out)
+use_table(out, pathlib.Path(sys.argv[3]))
 (out / "clauses.txt").write_text("".join(f"{i} {m} {f} {left}\n" for i, (m, f, left) in enumerate(clauses)))
 
 
@@ -46,7 +46,7 @@ def mask(test) -> str:
     return f"{len(clauses)}'h{sum(1 << i for i, clause in enumerate(clauses) if test(*clause)):x}"
 
 
-# The clauses of the files that extract.py keeps, by instruction.  The proof shows that no other clause ever matches.
+# The clauses of the base, M, C and CSR instructions, by instruction.  The proof shows that no other clause ever matches.
 KEPT = r"extensions/(I/base_insts|M/mext_insts|C/zca_insts|Zicsr/zicsr_insts)\.sail"
 names = sorted({left.split("(")[0] for _, name, left in clauses if re.match(KEPT, name)})
 lines = [f"localparam int NCLAUSE = {len(clauses)};", f"localparam logic [NCLAUSE-1:0] WORD = {mask(lambda m, f, left: m == 'encdec')};"]

@@ -22,6 +22,7 @@ module rv32imc_refine (
   input logic        MTimerInt, MExtInt, SExtInt, MSwInt,
   input logic [63:0] MTIME_CLINT,
   input logic [31:0] HRDATA,                               // peripherals may return anything
+  input logic [31:0] AnyData,                              // what the specification gets on byte lanes that a load does not ask for
   input logic        AnyBank, AnyHalf                      // pick the tracked halfword of instruction memory
 );
 
@@ -57,7 +58,7 @@ module rv32imc_refine (
   logic Started = 1'b0;
   logic ResetQ = 1'b0;                         // reset was also high in the previous cycle
   always_ff @(posedge clk) {Started, ResetQ} <= {1'b1, Started & reset};
-  always_comb if (~Started) assume (reset);
+  always_comb if (~Started) start_in_reset: assume (reset);
 
   ///////////////////////////////////////////
   // Memories: one arbitrary halfword IA of the IROM, one arbitrary word DA of the DTIM
@@ -80,14 +81,17 @@ module rv32imc_refine (
   endfunction
 
   ///////////////////////////////////////////
-  // Bus transfer in its data phase
+  // Bus transfer in its data phase.  Only loads and stores use the bus; instructions come from the IROM through its own port.
   ///////////////////////////////////////////
   logic        DphValid, DphWrite;
   logic [33:0] DphAdr;
+  logic [2:0]  DphSize;
+  logic [3:0]  DphLanes;                       // the byte lanes that its size and address name
   always_ff @(posedge clk)
     if (reset)       DphValid <= 1'b0;
     else if (HREADY) DphValid <= HTRANS[1];
-  always_ff @(posedge clk) if (HREADY) {DphWrite, DphAdr} <= {HWRITE, HADDR};
+  always_ff @(posedge clk) if (HREADY) {DphWrite, DphAdr, DphSize} <= {HWRITE, HADDR, HSIZE};
+  assign DphLanes = (DphSize == 3'd0 ? 4'b0001 : DphSize == 3'd1 ? 4'b0011 : 4'b1111) << DphAdr[1:0];
 
   ///////////////////////////////////////////
   // Taps
@@ -131,7 +135,8 @@ module rv32imc_refine (
   logic [31:1][31:0] SpecRF;
   logic              Undefined;    // nothing is claimed any more
   logic              UndefinedQ, InterruptQ, Withdrawn, HasWaited;
-  logic [31:0]       BusWord;      // last data word the bus returned
+  logic [31:0]       BusWord;      // last data word the bus returned, with arbitrary values in the lanes that were not asked for
+  logic [3:0]        BusLanes;     // the lanes that it did ask for
   logic [1:0]        Transfers;    // data transfers started since the last commit (saturating)
 
   logic        IllegalM, SysM, CsrM, MisalignedM, AccessFaultM, TrapM, RetM, IntEnabledM, WfiM, CsrWriteM, NormM;
@@ -230,7 +235,11 @@ module rv32imc_refine (
       if (Commit & CsrWriteM & SInstrM[31:20] == 12'hB80) SpecCycle[63:32] <= CsrNewM;
     end
 
-  always_ff @(posedge clk) if (HREADY & DphValid & ~DphWrite) BusWord <= HRDATA;
+  // AHB lets a subordinate drive anything on the other lanes, so the result of a load must not depend on them
+  always_ff @(posedge clk) if (HREADY & DphValid & ~DphWrite) BusLanes <= DphLanes;
+  for (genvar b = 0; b < 4; b++) begin : busword
+    always_ff @(posedge clk) if (HREADY & DphValid & ~DphWrite) BusWord[8*b+:8] <= DphLanes[b] ? HRDATA[8*b+:8] : AnyData[8*b+:8];
+  end
   always_ff @(posedge clk)
     if (reset | ~dut.StallW)                     Transfers <= 2'd0;
     else if (HREADY & HTRANS[1] & ~Transfers[1]) Transfers <= Transfers + 2'd1;
@@ -403,10 +412,13 @@ module rv32imc_refine (
     inv_ldph:   assert ((LState == DATA) == DphValid);
     inv_xfers:  assert (Transfers == {1'b0, LState != ADR});
     if (LState == DATA) begin
-      inv_lphase: assert (DphAdr == {2'b00, dut.lsu.IEUAdrM} & DphWrite == dut.MemRWM[0]);
+      inv_lphase: assert (DphAdr == {2'b00, dut.lsu.IEUAdrM} & DphWrite == dut.MemRWM[0] & DphSize == dut.lsu.LSUSizeM);
       inv_lwdata: assert (HWDATA == dut.lsu.LSUWriteDataM & HWSTRB == dut.lsu.ByteMaskM);
     end
-    if (LState == DONE & ~dut.MemRWM[0]) inv_lbuf: assert (dut.lsu.bus.passthrough.FetchBuffer == BusWord);
+  end
+  for (genvar b = 0; b < 4; b++) begin : lbuf
+    always_comb if (~reset & LState == DONE & ~dut.MemRWM[0] & BusLanes[b])
+      inv_lbuf: assert (dut.lsu.bus.passthrough.FetchBuffer[8*b+:8] == BusWord[8*b+:8]);
   end
 
   // bubbles have no effect
@@ -449,6 +461,7 @@ module rv32imc_refine (
         if (LoadM | StoreM)    inv_adrM:  assert (dut.lsu.IEUAdrM == MemAdrM & dut.Funct3M == InstrM[14:12]);
         if (StoreM)            inv_dataM: assert (dut.WriteDataM == Rs2M);
         if (MulDivM)           inv_mdM:   assert (dut.Funct3M == MulDivOpM & (MulDivOpM[2] ? DivOpsM & DivState == 0 : MulOpsM));
+        if (LoadM & LState == DONE) inv_lanesM: assert (BusLanes == StoreStrbM);           // which the specification gives for loads too
         if (LoadM & TIMM)      inv_timM:  assert (dut.lsu.dtim.dtim.ram.addrd == MemAdrM[22:2]);
       end
     end
@@ -522,7 +535,7 @@ module rv32imc_refine (
   ///////////////////////////////////////////
   // Reachability: the theorem is not vacuous
   ///////////////////////////////////////////
-  logic       Good, WasStoreA, WasTaken, WasWrong, WasTrap, WasWfi;
+  logic       Good, WasStoreA, WasTaken, WasWrong, WasTrap, WasWfi, Waited1, Stalled1;
   logic [2:0] Commits;
   logic [6:0] OpM;
   assign Good = Commit & ~Undefined & ~TrapM & SpecPC[31:1] == IA;
@@ -538,6 +551,13 @@ module rv32imc_refine (
         WasTaken  <= TakenM & ~Undefined;
       end
       if (ValidE & BPWrongE & ~dut.StallE & OKD) WasWrong <= 1'b1;
+    end
+  // the instruction in M has met a wait state of its own transfer, or ExternalStall
+  always_ff @(posedge clk)
+    if (reset | ~dut.StallW) {Waited1, Stalled1} <= '0;
+    else begin
+      Waited1  <= Waited1  | LState == DATA & ~HREADY;
+      Stalled1 <= Stalled1 | ValidM & ExternalStall;
     end
   for (genvar f = 0; f < 8; f++) begin : cov
     always_comb if (SInstrM[14:12] == f) begin
@@ -587,6 +607,11 @@ module rv32imc_refine (
     cov_undef:   cover (~reset & Commits != 0 & Undefined);
     cov_div17:   cover (Good & MulDivM & MulDivOpM[2] & Waited == 6'd20);                       // the longest division
     cov_five:    cover (~reset & Commits == 3'd5 & ~Undefined);
+    cov_ldwait:  cover (Good & LoadM & ~TIMM & Waited1);
+    cov_stwait:  cover (Good & StoreM & ~TIMM & Waited1);
+    cov_alustal: cover (Good & RdWriteM & ~LoadM & Stalled1);
+    cov_ldstall: cover (Good & LoadM & ~TIMM & Waited1 & Stalled1);
+    cov_ststall: cover (Good & StoreM & ~TIMM & Stalled1);
   end
 
 `ifdef GUIDE
@@ -617,11 +642,11 @@ module rv32imc_refine (
       default: Program = {{2{ADDI}}, 32'h10500073, 32'h30200073, 32'h30009073, 32'h002000b7, 32'h34109073, 32'h800010b7};
     endcase
   always_ff @(posedge clk) if (Age != 2'd3) Age <= Age + 2'd1;
-  always_comb assume (reset == (Age != 2'd3) & HREADY);
-  if (GUIDE != 10) begin : nostall always_comb assume (~ExternalStall); end
-  if (GUIDE == 1) begin : system always_comb if (ValidM & Commits < 3'd2) assume (RawM[6:0] == 7'b1110011 | RawM[6:0] == 7'b0110011); end
-  if (GUIDE inside {[2:5], 9}) begin : noint always_comb assume (~MTimerInt & ~MExtInt & ~MSwInt); end
+  always_comb guide_reset: assume (reset == (Age != 2'd3) & HREADY);
+  if (GUIDE != 10) begin : nostall always_comb guide_nostall: assume (~ExternalStall); end
+  if (GUIDE == 1) begin : system always_comb if (ValidM & Commits < 3'd2) guide_system: assume (RawM[6:0] == 7'b1110011 | RawM[6:0] == 7'b0110011); end
+  if (GUIDE inside {[2:5], 9}) begin : noint always_comb guide_noint: assume (~MTimerInt & ~MExtInt & ~MSwInt); end
   // an instruction that the known problem loses appears as a NOP
-  always_comb if (ValidM & ~FaultM & Program[Commits] != ANY) assume (RawM == Program[Commits] | (GUIDE == 10 & Commits > 3'd1 & RawM == NOP));
+  always_comb if (ValidM & ~FaultM & Program[Commits] != ANY) guide_program: assume (RawM == Program[Commits] | (GUIDE == 10 & Commits > 3'd1 & RawM == NOP));
 `endif
 endmodule
