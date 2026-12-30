@@ -27,6 +27,7 @@ module privdec import cvw::*; #(parameter cvw_t P) (
   input  logic         STATUS_TSR, STATUS_TVM, STATUS_TW,   // status bits
   input  logic         ReservationValidW,                   // a reservation is held; Zawrs wrs only waits while this is set
   input  logic         IntPendingM,                         // a locally enabled interrupt is pending: ends any wait
+  input  logic         CommittedM,                          // LSU busy: with a wfi or wrs in M, a page table walk for the fetch behind it
   output logic         IllegalInstrFaultM,                  // Illegal instruction
   output logic         EcallFaultM, BreakpointFaultM,       // Ecall or breakpoint; traps without retiring
   output logic         sretM, mretM, RetM,                  // return instructions
@@ -107,11 +108,15 @@ module privdec import cvw::*; #(parameter cvw_t P) (
   // so it never outlives its instruction.  It saturates at WAIT_TIMEOUT_BIT, the largest limit in use.
   if (P.U_SUPPORTED | P.ZAWRS_SUPPORTED) begin : waitcnt
     logic [P.WAIT_TIMEOUT_BIT:0] WaitCount, WaitCountNext;
+    logic                        NTOLimitM, WFILimitM;      // a wrs.nto or wfi has a time limit, and its trap may be taken
     assign WaitCountNext = StallM ? WaitCount + {{P.WAIT_TIMEOUT_BIT{1'b0}}, WaitM & ~WaitCount[P.WAIT_TIMEOUT_BIT]} : '0;
     flopr #(P.WAIT_TIMEOUT_BIT+1) waitcountreg(clk, reset, WaitCountNext, WaitCount);
-    assign TWTimeoutM  = wfiM    & ((STATUS_TW & PrivilegeModeW != P.M_MODE) | (P.S_SUPPORTED & PrivilegeModeW == P.U_MODE)) & // exclusion-tag: pmd-tw-timeout
-                         WaitCount[P.WFI_TIMEOUT_BIT] |
-                         wrsntoM & STATUS_TW & PrivilegeModeW != P.M_MODE & WaitCount[P.WRSNTO_TIMEOUT_BIT];
+    // The trap waits for the end of a page table walk for the fetch behind the wfi or wrs, which it would cut off.
+    // The count goes on during that walk, so the limit is reached at any count of at least 2^TIMEOUT_BIT.
+    assign NTOLimitM   = STATUS_TW & PrivilegeModeW != P.M_MODE & ~CommittedM;
+    assign WFILimitM   = NTOLimitM | (P.S_SUPPORTED & PrivilegeModeW == P.U_MODE & ~CommittedM);
+    assign TWTimeoutM  = wfiM    & WFILimitM & (|(WaitCount >> P.WFI_TIMEOUT_BIT)) | // exclusion-tag: pmd-tw-timeout
+                         wrsntoM & NTOLimitM & (|(WaitCount >> P.WRSNTO_TIMEOUT_BIT));
     assign STOTimeoutM = wrsstoM & WaitCount[P.WRSSTO_TIMEOUT_BIT];
   end else assign {TWTimeoutM, STOTimeoutM} = '0;
 
