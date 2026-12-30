@@ -313,14 +313,14 @@ module bpholdbufstats #(parameter ENTRIES = 2, parameter WIDTH = 2, parameter WI
     Sampling = 0;
     Name = (WIDTH == 2) ? "PHT" : "BTB";
     Path = $sformatf("%m");
-    for (int i = 0; i + 5 < Path.len(); i++)
-      if (Path.substr(i, i+4) == "bank[") Name = {Name, Path.substr(i+5, i+5)};
+    for (int pos = 0; pos + 8 < Path.len(); pos++)
+      if (Path.substr(pos, pos+7) == "bankgen[") Name = {Name, Path.substr(pos+8, pos+8)};
   end
 
   always @(negedge clk) begin
     if (testbench.loggers.StartSample === 1'b1) begin
       Sampling = 1;
-      for (int i = 0; i <= ENTRIES; i++) Hist[i] = 0;
+      for (int occ = 0; occ <= ENTRIES; occ++) Hist[occ] = 0;
       Cycles = 0; StallFCycles = 0; Drains = 0; RunDrains = 0; BorrowCycles = 0; BorrowStallCycles = 0;
       Enqs = 0; Coalesces = 0; Lost = 0; WinSum = 0; WinMax = 0; WinCycles = 0;
       LogFile = {testbench.sim_log_prefix, "bpholdbuf_", Name, ".log"};
@@ -348,8 +348,8 @@ module bpholdbufstats #(parameter ENTRIES = 2, parameter WIDTH = 2, parameter WI
         $display("%s bpholdbuf (%0d entries): %0d cycles, %0d StallF cycles, %0d SRAM writes (drains, %0d without StallF), %0d enqueues, %0d coalesced, %0d lost",
                  Name, ENTRIES, Cycles, StallFCycles, Drains, RunDrains, Enqs, Coalesces, Lost);
         $display("%s bpholdbuf: %0d cycles with BPBorrowF asserted, %0d of them with Writeback stalled", Name, BorrowCycles, BorrowStallCycles);
-        for (int i = 0; i <= ENTRIES; i++)
-          if (Hist[i] != 0) $display("%s bpholdbuf occupancy %2d: %9d cycles (%5.2f%%)", Name, i, Hist[i], 100.0 * real'(Hist[i]) / real'(Cycles));
+        for (int occ = 0; occ <= ENTRIES; occ++)
+          if (Hist[occ] != 0) $display("%s bpholdbuf occupancy %2d: %9d cycles (%5.2f%%)", Name, occ, Hist[occ], 100.0 * real'(Hist[occ]) / real'(Cycles));
       end
     end
   end
