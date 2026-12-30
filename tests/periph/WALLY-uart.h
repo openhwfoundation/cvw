@@ -180,7 +180,7 @@ uart_nops:
     jr t2
 uart_nop_sled:
     .rept 1024
-    nop
+    addi t6, t6, 0              // dependent chain: a dual-issue core cannot pair these, so k take k cycles
     .endr
 uart_nop_sled_end:
     ret

@@ -29,9 +29,13 @@ module controller import cvw::*; #(parameter cvw_t P) (
   output logic        JumpD,                   // Jump instruction
   output logic        BranchD,                 // Branch instruction
   output logic        StructuralStallD,        // Structural stalls detected by controller
+  output logic        SlowResultE,             // This slot's Execute-stage result is not ready to forward from Memory
+  output logic [4:0]  Rs1E,                    // Register source 1 in Execute stage, for superscalar forwarding
   output logic        LoadStallD,              // Structural stalls for load, sent to performance counters
   output logic        StoreStallD,             // load after store hazard
   output logic [4:0]  Rs1D, Rs2D, Rs2E,        // Register sources to read in Decode or Execute stage
+  output logic [1:0]  MemRWD,                  // Mem read/write decoded, for the superscalar bundle's memory hazards
+  input  logic        FuseLoadD,               // This add is fused with the load after it: also do the load
   // Execute stage control signals
   input  logic        StallE, FlushE,          // Stall, flush Execute stage
   input  logic [1:0]  FlagsE,                  // Comparison flags ({eq, lt})
@@ -69,18 +73,20 @@ module controller import cvw::*; #(parameter cvw_t P) (
   output logic        InvalidateICacheM, FlushDCacheM, // Invalidate I$, flush D$
   output logic        InstrValidD, InstrValidE, InstrValidM, // Instruction is valid
   output logic        FWriteIntM,              // FPU controller writes integer register file
+  output logic        RegWriteM,               // Instruction writes a register in Memory
   // Writeback stage control signals
   input  logic        StallW, FlushW,          // Stall, flush Writeback stage
   output logic        RegWriteW, IntDivW,      // Instruction writes a register, is an integer divide
   output logic [2:0]  ResultSrcW,              // Select source of result to write back to register file
   // Stall during CSRs
   output logic        CSRWriteFenceM,          // CSR write or fence instruction; needs to flush the following instructions
+  output logic        RegWriteE,               // Instruction writes an integer register in Execute
   output logic [4:0]  RdE, RdM,                // Pipelined destination registers
   // Forwarding controls
   output logic [4:0]  RdW                      // Destination register in Writeback stage
 );
 
-  logic [4:0] Rs1E;                            // pipelined register sources
+
   logic [6:0] OpD;                             // Opcode in Decode stage
   logic [2:0] Funct3D;                         // Funct3 field in Decode stage
   logic [6:0] Funct7D;                         // Funct7 field in Decode stage
@@ -92,10 +98,13 @@ module controller import cvw::*; #(parameter cvw_t P) (
   localparam logic [2:0] RESULTSRC_SC  = 3'b100;
 
   // pipelined control signals
-  logic        RegWriteD, RegWriteE;           // RegWrite (register will be written)
+  logic        RegWriteD;                      // RegWrite (register will be written)
   logic [2:0]  ResultSrcD, ResultSrcE, ResultSrcM; // Select which result to write back to register file
+  logic [1:0]  BaseMemRWD;                     // Memory read/write and result source as decoded from InstrD,
+  logic [2:0]  BaseResultSrcD;                 //   before an indexed-load fusion turns the add into a load
   logic [2:0]  PreImmSrcD;                     // Immediate source format (before amending for prefetches)
-  logic [1:0]  MemRWD;                         // Mem read/write: MemRWD[1] = 1 for read, MemRWD[0] = 1 for write
+                                                // Both slots' Decode-stage read/write, for the bundle's
+                                                // memory hazards in ieu.sv: either slot may hold the memory op.
   logic        ALUOpD;                         // 0 for address generation, 1 for all other operations (must use Funct3)
   logic        BaseW64D;                       // W64 for Base instructions specifically
   logic        BaseRegWriteD;                  // Indicates if Base instruction register write instruction
@@ -129,7 +138,6 @@ module controller import cvw::*; #(parameter cvw_t P) (
   logic        SFenceVmaD;                     // sfence.vma instruction
   logic        SFenceInvalIrD;                 // sfence.inval.ir instruction
   logic        IntDivM;                        // Integer divide instruction
-  logic        RegWriteM;                      // Instruction writes a register (needed for Hazard unit)
   logic [1:0]  CZeroD;
   logic        IFunctD, RFunctD, MFunctD;      // Detect I, R, and M-type RV32IM/RV64IM instructions
   logic        LFunctD, SFunctD, BFunctD;      // Detect load, store, branch instructions
@@ -296,9 +304,19 @@ module controller import cvw::*; #(parameter cvw_t P) (
   // Squash control signals if coming from an illegal compressed instruction
   // On RV32E, can't write to upper 16 registers.  Checking reads to upper 16 is more costly so disregard them.
   assign IllegalERegAdrD = P.E_SUPPORTED & P.ZICSR_SUPPORTED & ControlsD[`CTRLW-1] & InstrD[11];
-  assign {BaseRegWriteD, PreImmSrcD, ALUSrcAD, BaseALUSrcBD, MemRWD,
-          ResultSrcD, BranchD, ALUOpD, JumpD, ALUResultSrcD, BaseW64D, CSRReadD,
+  assign {BaseRegWriteD, PreImmSrcD, ALUSrcAD, BaseALUSrcBD, BaseMemRWD,
+          BaseResultSrcD, BranchD, ALUOpD, JumpD, ALUResultSrcD, BaseW64D, CSRReadD,
           PrivilegedD, FenceXD, MDUD, AtomicD, CMOD, unused} = IllegalIEUFPUInstrD ? '0 : ControlsD;
+
+  // Indexed-load fusion (add a0, a1, a2 ; ld a0, 0(a0)) - the add also does the load's memory read, and rd is the load's.
+  // MemRWD is 10 from here on, so the load-use and store-then-load checks treat it as a plain load.
+  if (P.SUPERSCALAR_SUPPORTED) begin : fuseload
+    assign MemRWD     = FuseLoadD ? 2'b10  : BaseMemRWD;       // 10: read memory, as a load
+    assign ResultSrcD = FuseLoadD ? 3'b001 : BaseResultSrcD;   // 001: write back the memory data (ReadDataW)
+  end else begin : nofuseload
+    assign MemRWD     = BaseMemRWD;
+    assign ResultSrcD = BaseResultSrcD;
+  end
 
   assign CSRZeroSrcD = (Rs1D == 0);                                     // Is a CSR instruction using zero as the source?
   assign CSRWriteD = CSRReadD & !(CSRZeroSrcD & InstrD[13]);            // Don't write if setting or clearing zeros
@@ -477,4 +495,7 @@ module controller import cvw::*; #(parameter cvw_t P) (
   assign MDUStallD = MDUE & MatchDE; // Int mult/div is at least two cycle latency, even when coming from the FDIV
   assign FCvtIntStallD = FCvtIntE & MatchDE; // FPU to Integer transfers have single-cycle latency except fcvt
   assign StructuralStallD = LoadStallD | StoreStallD | CSRRdStallD | MDUStallD | FCvtIntStallD;
+
+  // Slow instructions - the Execute-stage result is not ready to forward from Memory (the same sources as the stalls above)
+  assign SlowResultE = ((MemReadE | SCE) | CSRReadE | MDUE | FCvtIntE) & RegWriteE;
 endmodule
