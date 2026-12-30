@@ -602,6 +602,16 @@ BIGENDIAN_SUPPORTED 1
 deriv bigendian_rv64gc rv64gc
 BIGENDIAN_SUPPORTED 1
 
+# The stall/flush tests that drive ExternalStall need it enabled, as does the RVVI tracer (wsim --rvvi, FPGA)
+deriv extstall_rv32imc rv32imc
+EXTERNAL_STALL_SUPPORTED 1
+
+deriv extstall_rv32gc rv32gc
+EXTERNAL_STALL_SUPPORTED 1
+
+deriv extstall_rv64gc rv64gc
+EXTERNAL_STALL_SUPPORTED 1
+
 deriv zaamo_rv32gc rv32gc
 ZALRSC_SUPPORTED    0
 

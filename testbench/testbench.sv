@@ -558,6 +558,8 @@ module testbench;
     logic [3:0]                                       mii_txd;
     logic                                             mii_tx_en, mii_tx_er;
 
+    initial assert (P.EXTERNAL_STALL_SUPPORTED) else $fatal(1, "--rvvi needs a configuration with EXTERNAL_STALL_SUPPORTED = 1, such as extstall_rv64gc");
+
     rvvitbwrapper #(P, MAX_CSRS, RVVI_INIT_TIME_OUT, RVVI_PACKET_DELAY)
     rvvitbwrapper(.clk, .reset, .RVVIStall(ExternalStall), .mii_tx_clk(clk), .mii_txd, .mii_tx_en, .mii_tx_er,
                   .mii_rx_clk(clk), .mii_rxd('0), .mii_rx_dv('0), .mii_rx_er('0));
@@ -584,7 +586,8 @@ module testbench;
 
   // Optional ExternalStall injector for directed tests of stall/flush interactions.  Inactive unless the
   // program retires the custom-use HINT slti x0, x0, imm with imm = {length[5:0], delay[5:0]}: delay cycles
-  // later, ExternalStall is held for length cycles.
+  // later, ExternalStall is held for length cycles.  The core ignores it unless EXTERNAL_STALL_SUPPORTED = 1, as in
+  // the extstall_* derivative configurations.
   if (!RVVI_SYNTH_SUPPORTED) begin : stallinjector
     logic [5:0] StallDelay, StallLength;
     always_ff @(posedge clk)
