@@ -12,3 +12,5 @@ decode/decode/design.il
   formal/rv32e/sail/rv32e_decode_equiv.sv: always_comb vtype: assume (~in_vtype.bits[5]);
 # lib.sh writes these before it joins the modules, and no solver gets them
 skip decode/*/modules.il
+# MUTANTS=1
+skip mutants/*
