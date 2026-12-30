@@ -33,7 +33,8 @@ aligned operands:
 6. idiv_fpu.sv: the real decoder, FPU and hazard unit keep the promises that step 3 assumes.
 
 In a step whose solver is called uf_ or ufr_, products and divisions are uninterpreted functions, and the facts about them come from the ring_, scale_, power_, u0_ to u3_ and
-def_div steps, which are proved with the real operators.
+def_div steps, which are proved with the real operators.  ufs_ is the same, after signed / and % are written with the unsigned ones (sdiv_def.v).
+cvc5int and z3int calculate with whole numbers instead of bits, each with a translation of its own.
 
 ## Checks against an empty proof
 

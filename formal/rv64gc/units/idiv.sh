@@ -22,7 +22,7 @@ if [[ $parts == *" lemmas "* ]]; then            # facts about whole numbers, fo
   build times mul_digit "" "$here/idiv_final.sv" && step times scale_ yices,z3,bitwuzla comb
   build chain eqn_digit "" "$here/idiv_final.sv" && step chain chain_ yices,z3 comb
   for k in 0 1 2 3 4 5 6 7 8; do build "linear$k" eqn_step "-G K=$k" "$here/idiv_final.sv" && step "linear$k" linear bitwuzla,yices,z3 comb; done
-  build def div_def "" "$here/idiv_final.sv" && step def def_div cvc5int comb
+  build def div_def "" "$here/idiv_final.sv" && step def def_div cvc5int,z3int comb
   if build unique quot_rem "" "$here/idiv_final.sv"; then
     step unique u0_ ufr_bitwuzla,ufr_yices comb
     step unique u1_ uf_bitwuzla,uf_yices comb def_div u0_
@@ -100,10 +100,10 @@ if [[ $parts == *" fpu "* ]]; then               # how the FPU, the decoder and 
 fi
 
 if [[ $parts == *" sail "* ]]; then              # Sail
-  build width udiv_width "" "$here/sdiv_lemma.sv" && step width width_ cvc5int comb
+  build width udiv_width "" "$here/sdiv_lemma.sv" && step width width_ cvc5int,z3int comb
   if build sdiv sdiv_lemma "" "$here/sdiv_lemma.sv"; then
-    step sdiv step1_quot bitwuzla comb           # the definition of signed division; yices, z3, cvc5 and a certificate did not finish
-    step sdiv step2_rem bitwuzla comb
+    step sdiv step1_quot bitwuzla,ufs_yices comb           # the definition of signed division
+    step sdiv step2_rem bitwuzla,ufs_yices comb
     step sdiv step3_ uf_bitwuzla,uf_yices comb width_
     step sdiv step4_thm uf_bitwuzla,uf_yices comb width_ step1_ step2_ step3_
     covers sdiv 1

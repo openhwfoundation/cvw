@@ -254,6 +254,10 @@ stand uf.v | *, / and % : unknown functions
   user units idiv_equiv idiv_final idiv_sail mul_equiv mul_sail quot_rem sdiv_lemma: the step has all 12 kinds and sizes that the builds replace.  / and % only for a divisor other than 0
   state MAP
 
+stand sdiv_def.v | signed / and % : written with the unsigned ones, as SMT-LIB defines bvsdiv and bvsrem
+  user units sdiv_lemma: only for the solvers named ufs_.  Bitwuzla proves the same two claims without this map, with the real operators
+  state MAP the definition in SMT-LIB, for a person to read.  z3 and Bitwuzla compared it with the real operators for all values of 8 and 12 bits
+
 stand split.v | assertions as assumptions for the first cycle.  No RTL
   user units idiv_equiv: collect.py sees each of them, and that another design of the directory proves it
   state MAP collect.py reads the design after this step

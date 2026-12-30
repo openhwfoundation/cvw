@@ -4,7 +4,7 @@
 
 **All parts have passed together.** On 2026-12-28 one run of `check.sh` built and checked every part from source in one tree: all 1618 steps passed, in 9 hours 20 minutes with 4 jobs.
 The statement below also rests on the arguments on paper and the other points under *What you have to trust*. One thing is open and not part of the statement: the peripherals.
-Since that run only comments, documentation, messages, default paths and white space have changed.
+Since that run six steps were added to `units`, a second solver for each step that rested on one, so there are 1624 now. They passed when the scripts that have them were run again (`idiv.sh`), not in a complete run. Otherwise only comments, documentation, messages, default paths and white space have changed.
 The changes that must be caught (`MUTANTS=1`) were not part of that run; they ran before, part by part.
 
 ## The statement
@@ -75,7 +75,7 @@ The condition `vtype` (legal value, proved for the reset state, and no instructi
 | `sail` | One step of the specification is one step of Sail | 166 steps |
 | `cache` | Both caches with their bus controllers, and the bus unit, are their models | 45 steps |
 | `mmu` | TLBs, walker, PMA and PMP checks are Sail's translation and checks | 155 steps |
-| `units` | Integer instructions, multiplier, divider and decompressor give Sail's results | 759 steps |
+| `units` | Integer instructions, multiplier, divider and decompressor give Sail's results | 759 steps, 765 now |
 | `fpu` | A floating-point instruction does the same in the pipeline as alone | 84 steps |
 | `../fp/acl2`, `../fp/acl2-divsqrt` | An instruction alone gives the IEEE result | 2 steps, one for each set of books |
 | `reading` | ACL2 and Yosys read the same FPU | 29 steps |
@@ -87,12 +87,9 @@ The other steps check that each part is there and ends without an error, and tha
 ## What you have to trust
 
 1. **Tools.** Yosys with yosys-slang, Sail's SystemVerilog backend with the repairs in `../common` and `sail/exceptions.py`, and Sail's interpreter for the reset state. Steps marked CHECKED have a certificate that `cake_lpr` accepted, and `check.sh` fails if a step that needs one has none. ACL2 and its reader VL for floating point; ACL2 checks the proofs of its solver.
-2. **One solver, for the steps that have neither a certificate nor a second solver.** `check.sh` prints each by name (ONE SOLVER). Covers are not counted: they only show that the proofs are not empty. The cover of `WfiLimit` in `why` is made with a time limit of 8 cycles in place of 65536, because a search cannot go that far, so it does not show a run with the real limit. The proofs of `why` have the real limit.
+2. **One solver, for the steps that have neither a certificate nor a second solver.** There is none now; `check.sh` would print each by name (ONE SOLVER). Covers are not counted: they only show that the proofs are not empty. The cover of `WfiLimit` in `why` is made with a time limit of 8 cycles in place of 65536, because a search cannot go that far, so it does not show a run with the real limit. The proofs of `why` have the real limit.
 
-   | Part | Steps | Solver | What they are |
-   |---|---|---|---|
-   | `units` | 6 | Bitwuzla 4, cvc5 2 | lemmas on division, and the first state of the divider |
-   | all others | 0 | | |
+   The facts on whole-number division in `units` have two solvers that calculate with whole numbers, cvc5 and z3, because the others do not finish.
 
    In `join` one claim has two solvers and no certificate: the map `units/uf.v` for `*`, `/` and `%` agrees with the real operators. z3 and Bitwuzla find that by rewriting. A SAT solver cannot do it for multipliers of 304 bits and dividers of 128 bits.
 
@@ -142,5 +139,7 @@ Every part has a list of changes to the RTL or to the specification that must ma
 `why` has 8 changes: 7 break its claims in a program from reset, and 1 breaks the proof about the TLB. One of them (`wfi_always`) also uses the time limit of 8 cycles.
 
 Five more changes in `coreall` and eight in the specification for `sail`, chosen without regard to these lists, were tried on the final text. All were caught.
+
+The scripts for the changes in `mmu`, `units`, `coreall`, `why` and a part of `fpu` do not run the same search on the unchanged RTL as a control. These controls are being run now.
 
 These changes were a search for weak spots in the proof, not a measure of how many bugs it finds. A test with real bugs that were fixed in the past has not been finished.

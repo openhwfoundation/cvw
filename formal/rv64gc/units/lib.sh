@@ -74,13 +74,16 @@ EOF
 smt() {
   local solver=$1 file=$2 log=$3
   shift 3
-  case $solver in uf_* | ufr_*) solver=${solver#*_} file=${file%.smt2}.uf.smt2 ;; esac
+  case $solver in uf_* | ufr_* | ufs_*) solver=${solver#*_} file=${file%.smt2}.uf.smt2 ;; esac
+  # two solvers that calculate with whole numbers instead of bits, each with a translation of its own
   if [ "$solver" = cvc5int ]; then set -- -S --solve-bv-as-int=sum "$@"; solver=cvc5; fi
+  if [ "$solver" = z3int ]; then set -- -S sat.smt=true -S smt.bv.solver=2 "$@"; solver=z3; fi
   timeout "$limit" yosys-smtbmc -s "$solver" --presat "$@" "$file" 2>&1 | quiet > "$log"
   grep -q "Status: PASSED" "$log"
 }
 
-# uninterpreted <prefix> [reduce]: write <prefix>.uf.smt2, in which *, / and % are uninterpreted functions (see uf.v)
+# uninterpreted <prefix> [reduce|signed]: write <prefix>.uf.smt2, in which *, / and % are uninterpreted functions (see uf.v)
+# signed: signed / and % are first written with the unsigned ones, by sdiv_def.v.
 # If any product is wider than 128 bits, all of them use the wide function, so that equal products are equal whatever width Yosys gives them.
 uninterpreted() {
   cat > "$1.uf.ys" << EOF
@@ -88,6 +91,7 @@ read_verilog $here/uf_cells.v
 read_rtlil $1.il
 wreduce t:\$mul
 opt_clean
+techmap -map $here/sdiv_def.v
 techmap -map $here/uf.v
 opt_clean
 select -assert-none t:\$mul t:\$div t:\$mod
@@ -97,6 +101,7 @@ EOF
   local wide=""
   # wreduce drops the upper bits of a short product.  That is what the solvers named ufr_ need, and it would hide equal products from the others.
   [ "${2:-}" = reduce ] || sed -i "/^wreduce/d" "$1.uf.ys"
+  [ "${2:-}" = signed ] || sed -i "/sdiv_def/d" "$1.uf.ys"
   yosys -q -p "read_rtlil $1.il; select -assert-none t:\$mul r:Y_WIDTH>128 %i" > /dev/null 2>&1 || wide="-D UF_WIDE=1"
   sed -i "s/^techmap -map/techmap $wide -map/" "$1.uf.ys"
   yosys -q "$1.uf.ys" > "$1.uf.out" 2>&1
@@ -195,7 +200,7 @@ $before" "select -set goal $(named $prefix)" 1
       rm -f "$dir/$prefix.cert".*.lrat "$dir/$prefix.cert".*.cnf "$dir/$prefix.cert.il"
       continue
     fi
-    case $solver in uf_*) uninterpreted "$dir/$prefix" || code=1 ;; ufr_*) uninterpreted "$dir/$prefix" reduce || code=1 ;; esac
+    case $solver in uf_*) uninterpreted "$dir/$prefix" || code=1 ;; ufr_*) uninterpreted "$dir/$prefix" reduce || code=1 ;; ufs_*) uninterpreted "$dir/$prefix" signed || code=1 ;; esac
     [ $code = 1 ] || smt "$solver" "$dir/$prefix.smt2" "$dir/$prefix.$solver.base" -t 1 || code=1
     if [ "$kind" = ind ] && [ $code = 0 ]; then smt "$solver" "$dir/$prefix.smt2" "$dir/$prefix.$solver.step" -i -t 1 || code=1; fi
     report $code "$name $prefix ($solver)" "$dir/$prefix.$solver.*"
@@ -231,13 +236,16 @@ opt_clean -purge
 dffunmap
 write_smt2 -wires $dir/$group.first.smt2
 EOF
-  code=0
   if ! yosys -q "$dir/$group.first.ys" > "$dir/$group.first.out" 2>&1; then
     report 1 "$name $group build" "$dir/$group.first.out"
     return
   fi
-  smt bitwuzla "$dir/$group.first.smt2" "$dir/$group.first.base" -t 1 || code=1
-  report $code "$name $group first state (bitwuzla)" "$dir/$group.first.base"
+  for solver in bitwuzla yices; do
+    [ -z "${MUTANT:-}" ] || [ $solver = bitwuzla ] || continue
+    code=0
+    smt $solver "$dir/$group.first.smt2" "$dir/$group.first.$solver.base" -t 1 || code=1
+    report $code "$name $group first state ($solver)" "$dir/$group.first.$solver.base"
+  done
   for goal in $goals; do
     cat > "$dir/$goal.ys" << EOF
 $before

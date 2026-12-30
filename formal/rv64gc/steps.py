@@ -27,9 +27,9 @@ def kinds(part, steps):
 
 
 def solver(step, kind):
-    """bitwuzla, yices, cvc5, z3: uf_ and ufr_ are other models of an operator, and cvc5int another mode of cvc5"""
+    """bitwuzla, yices, cvc5, z3: uf_, ufr_ and ufs_ are other models of an operator, and cvc5int and z3int other modes of cvc5 and z3"""
     name = kind.partition("=")[0].partition(":")[2] or step[step.rindex("(") + 1 : -1]
-    return re.sub(r"^ufr?_|int$", "", name)
+    return re.sub(r"^uf[rs]?_|int$", "", name)
 
 
 def one_solver(part, steps):
