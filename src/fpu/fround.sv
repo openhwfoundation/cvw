@@ -33,7 +33,7 @@ module fround import cvw::*; #(parameter cvw_t P) (
 
   logic [P.NE-1:0] E, Xep1;
   logic [P.NF:0] IMask, Tmasknonneg, Tmaskneg, Tmask, HotE, HotEP1, Trunc, Rnd;
-  logic [P.FLEN-1:0] W;
+  logic [P.FLEN-1:0] W, NaNRes;
   logic Elt0, Eeqm1, Lnonneg, Lp, Rnonneg, Rp, Tp, RoundUp, Two, EgeNf;
 
   // Unbiased exponent
@@ -85,7 +85,7 @@ module fround import cvw::*; #(parameter cvw_t P) (
   // Rounding, flags, special Cases
   //      Flags = 0                       // unless overridden later
   //      if (X is NaN)
-  //              W = Canonical NaN
+  //              W = Canonical NaN, or X as a quiet NaN if P.IEEE754
   //              Invalid = (X is signaling NaN)
   //      else if (E >= Nf)
   //              W = X                   // is exact; this also handles infinity
@@ -108,6 +108,9 @@ module fround import cvw::*; #(parameter cvw_t P) (
   assign EgeNf = (E >= Nf) & Xe[P.NE-1]; // Check if E >= Nf.  Also check that Xe is positive to avoid wraparound problems
   /* verilator lint_on WIDTHEXPAND */
 
+  if (P.IEEE754) assign NaNRes = {Xs, {P.NE{1'b1}}, 1'b1, Xm[P.NF-2:0]};      // quiet X
+  else           assign NaNRes = {1'b0, {P.NE{1'b1}}, 1'b1, {(P.NF-1){1'b0}}}; // canonical NaN
+
   // Rounding logic: determine whether to round up in magnitude
   always_comb begin
     case (Frm) // Frm is either specified in the instruction or is the dynamic rounding mode
@@ -120,7 +123,7 @@ module fround import cvw::*; #(parameter cvw_t P) (
     endcase
 
     // If result is not exact, select output in unpacked FLEN format initially
-    if (XNaN)            W = {1'b0, {P.NE{1'b1}}, 1'b1, {(P.NF-1){1'b0}}};  // Canonical NaN
+    if (XNaN)            W = NaNRes;
     else if (EgeNf)      W = {Xs, Xe, Xm[P.NF-1:0]};                        // Exact, no rounding needed
     else if (Elt0)                                                          // 0 <= |X| < 1 rounds to 0 or 1
       if (RoundUp)       W = {Xs, P.BIAS[P.NE-1:0], {P.NF{1'b0}}};          //   round to +/- 1
