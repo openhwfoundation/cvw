@@ -211,8 +211,8 @@ main:
     sw t5, 0(t0)
     fence.i
 
-    # Test not being able to write illegal SATP mode
-    li t5, 0xA000000000080010
+    # Test not being able to write reserved SATP mode 11
+    li t5, 0xB000000000080010
     csrw satp, t5
 
     # Page table root address at 0x80010000; SV48
