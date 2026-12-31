@@ -641,13 +641,14 @@ def actElfDir(config):
 builtTargets = set()
 
 
-def buildTests(periph=True, coverage=False, deriv=False, testfloat=False, act=True, coverfloat=False):
+def buildTests(periph=True, coverage=False, deriv=False, testfloat=False, act=True, coverfloat=False, debug=False):
     """Build the tests with the root Makefile, which rebuilds only what is out of date: the ACT ELFs
     for every configuration with an ACT configuration and the boot image a 64-bit IROM (rv64i) is
     preloaded from (zsbl), unless act is False, and optionally the peripheral and coverage tests, the
     derivative configurations (config/deriv), the testfloat vectors and the cover-float vectors."""
     targets = [t for t in (["act", "zsbl"] if act else []) + (["periph"] if periph else []) + (["coverage"] if coverage else [])
                + (["deriv"] if deriv else []) + (["testfloat"] if testfloat else []) + (["coverfloat"] if coverfloat else [])
+               + (["debug"] if debug else [])
                if t not in builtTargets]
     if not targets:
         return
@@ -909,6 +910,11 @@ def selectTests(args, sims, coverStr):
         addActTests(derivconfigtests, defaultsim, coverStr, configs)
         for config, tests in deriv_coverage_tests.items():
             addTestGroup("coverage", coverageDir("rv64gc"), tests, config, defaultsim, coverStr, configs)
+        # debug tests: each ELF runs with its JTAG testvectors, generated on Spike and OpenOCD
+        buildTests(periph=False, act=False, debug=True)
+        for config, build in [("debug64", "build"), ("debug32", "build32")]:
+            buildDir = f"{WALLY}/tests/debug/{build}"
+            addTestsByDir(buildDir, config, defaultsim, coverStr, configs, flags=f"--tvdir {buildDir}/testvectors", chunk=25)
         # addTests(bpredtests, defaultsim) # This is currently broken in regression due to something related to the new wsim script.
     # testfloat tests
     if (args.testfloat or args.nightly): # for nightly, run testfloat along with others

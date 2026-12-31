@@ -67,8 +67,6 @@ module csrd import cvw::*;  #(parameter cvw_t P) (
 
   localparam                DCSR = 12'h7B0;
   localparam                DPC = 12'h7B1;
-  localparam                DSCRATCH0 = 12'h7B2;
-  localparam                DSCRATCH1 = 12'h7B3;
 
   // EBreak
   logic                     ebreak;

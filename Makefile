@@ -42,6 +42,10 @@ coverfloat:
 zsbl:
 	$(MAKE) -C ${WALLY}/fpga/zsbl
 
+# debug builds the debug tests (tests/debug) and runs them on Spike and OpenOCD to generate their testvectors
+debug: deriv
+	$(MAKE) -C tests/debug all64 all32
+
 coverage:
 	$(MAKE) -C tests/coverage64gc
 	$(MAKE) -C tests/coverage32gc
