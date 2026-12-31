@@ -11,10 +11,12 @@
 # `make act` build tests from these.  The ACT repository carries copies of the standard ones in
 # addins/riscv-arch-test/config/cores/cvw/cvw-<cfg>/ for its own CI; those copies must match cvw's.
 #
-# This script checks two things for every config/*/act directory:
+# This script checks four things for every config/*/act directory:
 #   1. the extensions the UDB yaml declares agree with the *_SUPPORTED parameters in config.vh
-#   2. the extensions sail.json and imperas.ic enable for the reference models agree with config.vh
-#   3. if ACT has a copy of the configuration, it is identical to cvw's
+#   2. the extensions sail.json and imperas.ic enable for the reference models, and the memory map of
+#      imperas.ic, agree with config.vh
+#   3. the memory map, PMP, widths and IDs in sail.json agree with config.vh and the RTL
+#   4. if ACT has a copy of the configuration, it is identical to cvw's
 # and with --push copies cvw's configurations into the ACT tree (to be committed there).
 #
 # usage: actconfig-sync [--check] [--push] [config ...]
@@ -62,6 +64,29 @@ IMPLIED_EXTENSIONS = {
     "Zic64b", "Ziccamoa", "Ziccif", "Ziccrse", "Za64rs", "Za128rs", "Zkt",  # profile behavior guarantees
     "Ssccptr", "Sscounterenw", "Ssstrict", "Sstvala", "Sstvecd", "Ssu64xl", "Svade", "Svbare", "Svvptc",
 }
+
+# Devices as adrdecs.sv and pmachecker.sv treat them: permissions, cacheable, idempotent, access sizes.
+# Memory that is writable and executable also takes atomics and cbo.zero.
+DEVICES = {
+    "BOOTROM":    ("rx",  True,  True,  "1248"),
+    "CLINT":      ("rw",  False, False, "1248"),
+    "PLIC":       ("rw",  False, False, "4"),
+    "UART":       ("rw",  False, False, "1"),
+    "PWM":        ("rw",  False, False, "4"),
+    "SPI":        ("rw",  False, False, "4"),
+    "GPIO":       ("rw",  False, False, "4"),
+    "SDC":        ("rw",  False, False, "48"),
+    "DTIM":       ("rwx", False, True,  "1248"),  # with the IROM at the same addresses
+    "UNCORE_RAM": ("rwx", True,  True,  "1248"),
+    "EXT_MEM":    ("rwx", True,  True,  "1248"),
+}
+
+# The only differences from config.vh that checkPlatform allows in the regions of sail.json:
+# - a Sail region is whole pages, so the regions of these smaller devices are rounded up
+PAGE_ROUNDED = {"UART", "PWM", "GPIO"}
+SAIL_PAGE = 0x1000
+# - ACT needs Sail's CLINT and interrupt generator.  The CLINT has a region even if Wally has no CLINT, and
+#   the generator is in the PLIC, or in a page of its own if Wally has no PLIC
 
 
 class bcolors:
@@ -124,6 +149,120 @@ def checkSail(cfg, actDir):
     return errors
 
 
+def readNumbers(svFile):
+    """Return {name: value} for every localparam of a SystemVerilog file that is a plain number."""
+    numbers = {}
+    for name, radix, digits in re.findall(r"^\s*localparam\b[^=;]*?\b(\w+)\s*=\s*(?:\d*'([hdb]))?([0-9a-fA-F_]+)\s*;", svFile.read_text(), re.M):
+        numbers[name] = int(digits, {"h": 16, "b": 2}.get(radix, 10))
+    return numbers
+
+
+def expectedRegions(vh, generator):
+    """Return the regions sail.json must have, {device: (base, size, attributes)}, and a list of problems."""
+    vm = any(vh.get(f"{mode}_SUPPORTED") for mode in ("SV32", "SV39", "SV48", "SV57"))
+    regions, problems = {}, []
+    for dev, (perms, cacheable, idempotent, sizes) in DEVICES.items():
+        if not vh.get(f"{dev}_SUPPORTED") and dev != "CLINT":
+            continue
+        base, size = vh[f"{dev}_BASE"], vh[f"{dev}_RANGE"] + 1
+        if size % SAIL_PAGE and dev in PAGE_ROUNDED:
+            size += SAIL_PAGE - size % SAIL_PAGE
+        memory = perms == "rwx"
+        attributes = {
+            "mem_type": "MainMemory" if memory else "IOMemory",
+            "readable": "r" in perms, "writable": "w" in perms, "executable": "x" in perms,
+            "cacheable": cacheable, "read_idempotent": idempotent, "write_idempotent": idempotent,
+            "atomic_support": "AMOArithmetic" if memory else "AMONone",
+            "reservability": "RsrvEventual" if memory else "RsrvNone",
+            "supports_cbo_zero": memory,
+        }
+        if vm:  # the page-table walker makes ordinary accesses of the size of a PTE
+            pte = str(vh["XLEN"] // 8) in sizes
+            attributes |= {"supports_pte_read": pte, "supports_pte_write": pte and "w" in perms}
+        if vh.get("ZICCLSM_SUPPORTED"):  # otherwise every misaligned access faults before the region matters
+            attributes["misaligned_exceptions"] = {
+                "load_store": {"None": None} if idempotent else {"Some": "AccessFault"},
+                "vector": {"None": None} if idempotent else {"Some": "AccessFault"},
+                "amo": "AccessFault", "lrsc": "AccessFault",
+            }
+        regions[dev] = (base, size, attributes)
+    if vh.get("DTIM_SUPPORTED") and (vh["DTIM_BASE"], vh["DTIM_RANGE"]) != (vh["IROM_BASE"], vh["IROM_RANGE"]):
+        problems.append("the DTIM and the IROM differ in config.vh, which one region of sail.json cannot express")
+    if "PLIC" not in regions:
+        regions["interrupt generator"] = (generator, SAIL_PAGE, regions["CLINT"][2])
+    elif not regions["PLIC"][0] <= generator < sum(regions["PLIC"][:2]):
+        problems.append(f"the interrupt generator of sail.json is at {generator:#x}, outside of the PLIC")
+    return regions, problems
+
+
+def checkPlatform(cfg, actDir):
+    """The Sail reference model must have the memory map, PMP, widths and IDs of config.vh and the RTL;
+    return the number of mismatches.  See PAGE_ROUNDED for the differences that are allowed."""
+    sail = json.loads(re.sub(r"^\s*//.*$", "", (actDir / "sail.json").read_text(), flags=re.M))
+    vh = readNumbers(actDir.parent / "config.vh")
+    rv64 = vh["XLEN"] == 64
+    memory, platform = sail["memory"], sail["platform"]
+    want, problems = expectedRegions(vh, platform["simple_interrupt_generator"]["base"])
+
+    def number(bits):
+        return int(bits["value"].replace("_", ""), 0)
+
+    # Each device has its region, and there is no other
+    have = {number(r["base"]): r for r in memory["regions"]}
+    for dev, (base, size, attributes) in want.items():
+        region = have.pop(base, None)
+        if region is None:
+            problems.append(f"sail.json has no region at {base:#x} for the {dev}")
+            continue
+        if number(region["size"]) != size:
+            problems.append(f"the {dev} needs a region of {size:#x} bytes, but the one in sail.json has {number(region['size']):#x}")
+        for name, value in attributes.items():
+            if region["attributes"][name] != value:
+                problems.append(f"the region of the {dev} in sail.json has {name} {region['attributes'][name]}, not {value}")
+    problems += [f"sail.json has a region at {base:#x}, where Wally has no device" for base in have]
+
+    # Single values: name, value in sail.json, value of Wally
+    shared = (WALLY / "config/shared/config-shared.vh").read_text()
+    csrm = (WALLY / "src/privileged/csrm.sv").read_text()
+
+    def byXlen(name):
+        return int(re.search(rf"\b{name}\s*=\s*\(XLEN==32 \? 32'd(\d+)\s*: 32'd(\d+)\)", shared)[1 + rv64])
+
+    def csrValue(name):
+        return int(re.search(rf"\b{name}:\s*CSRMReadValM = .*'h([0-9A-Fa-f_]+)\}};", csrm)[1], 16)
+
+    pmp = memory["pmp"]
+    values = [
+        ("platform.clint.base", platform["clint"]["base"], vh["CLINT_BASE"]),
+        ("platform.clint.size", platform["clint"]["size"], vh["CLINT_RANGE"] + 1),
+        ("platform.vendorid", platform["vendorid"], csrValue("MVENDORID")),
+        ("platform.archid", platform["archid"], csrValue("MARCHID")),
+        ("platform.impid", platform["impid"], csrValue("MIMPID")),
+        ("platform.hartid", platform["hartid"], 0),
+        ("platform.cache_block_size_exp", platform["cache_block_size_exp"], (vh["DCACHE_LINELENINBITS"] // 8).bit_length() - 1),
+        # Sail allows at most 32 bits on RV32 without Sv32, where Wally's two upper bits are always zero
+        ("memory.physaddr_bits", memory["physaddr_bits"], byXlen("PA_BITS") if rv64 or vh["SV32_SUPPORTED"] else 32),
+        ("memory.asidlen", memory["asidlen"], byXlen("ASID_BITS")),
+        ("memory.misaligned.exceptions.load_store", memory["misaligned"]["exceptions"]["load_store"],
+         {"None": None} if vh["ZICCLSM_SUPPORTED"] else {"Some": "AlignmentException"}),
+        ("memory.pmp.count", pmp["count"], vh["PMP_ENTRIES"]),
+        ("memory.pmp.usable_count", pmp["usable_count"], vh["PMP_ENTRIES"]),
+        ("memory.pmp.grain", pmp["grain"], vh["PMP_G"]),
+        ("memory.pmp.na4_supported", pmp["na4_supported"], vh["PMP_G"] == 0),
+    ]
+    if vh["ZALRSC_SUPPORTED"]:  # lrsc.sv reserves XLEN bits
+        values.append(("platform.reservation.reservation_set_size_exp", platform["reservation"]["reservation_set_size_exp"], 2 + rv64))
+    if vh["ZIHPM_SUPPORTED"]:  # csrc.sv stores every bit of mhpmevent
+        values.append(("base.hpmevent_width_bits", sail["base"]["hpmevent_width_bits"], vh["XLEN"]))
+    problems += [f"sail.json has {name} {value}, but Wally has {wally}" for name, value, wally in values if value != wally]
+    problems += [f"sail.json must have platform.{dev}.supported true, because ACT needs it"
+                 for dev in ("clint", "simple_interrupt_generator") if not platform[dev]["supported"]]
+
+    for problem in problems:
+        print(f"{bcolors.FAIL}{cfg}: {problem}{bcolors.ENDC}")
+    return len(problems)
+
+
 def shortPath(path):
     """Path relative to cvw when it lies inside the repo, else the absolute path: ACTDIR may point
     at an ACT checkout anywhere on disk."""
@@ -134,7 +273,7 @@ def shortPath(path):
 
 
 def checkImperas(cfg, actDir):
-    """ImperasDV must model exactly the extensions config.vh enables.  When it does not, lockstep
+    """ImperasDV must model exactly the extensions and the memory map of config.vh.  When it does not, lockstep
     reports mismatches that are reference-model configuration drift rather than DUT bugs; return the
     number of mismatches.  imperas.ic lists only some extensions, so only those are checked."""
     imperasIc = actDir.parent / "imperas.ic"
@@ -144,15 +283,38 @@ def checkImperas(cfg, actDir):
     text = imperasIc.read_text()
     errors = 0
     for param, ext in sorted(PARAM_TO_EXTENSION.items()):
-        m = re.search(rf"^--override cpu/{ext}=([TF])\s*$", text, re.M)
+        m = re.search(rf"^--override cpu/{ext}=(\S+)", text, re.M)
         if m is None:
             continue
         enabled = bool(params.get(param, 0))
-        if enabled != (m.group(1) == "T"):
+        if m.group(1) != ("T" if enabled else "F"):
             have = f"{param}={params[param]} in config.vh" if param in params else f"no {param} in config.vh"
             print(f"{bcolors.FAIL}{cfg}: {have} but imperas.ic sets cpu/{ext}={m.group(1)}{bcolors.ENDC}")
             errors += 1
-    return errors
+
+    # One setPMA line for each device, after those from address 0 that make everything else inaccessible
+    vh = readNumbers(actDir.parent / "config.vh")
+    want = {}
+    for dev, (perms, cacheable, idempotent, sizes) in DEVICES.items():
+        if vh.get(f"{dev}_SUPPORTED"):
+            if vh["XLEN"] == 32 and vh["D_SUPPORTED"] and not cacheable:  # wider than the bus
+                sizes = sizes.replace("8", "")
+            flags = perms + ("" if idempotent else "a") + ("" if perms == "rwx" else "A")
+            want[dev] = (vh[f"{dev}_BASE"], vh[f"{dev}_BASE"] + vh[f"{dev}_RANGE"], flags + sizes)
+    have = [(int(lo, 16), int(hi, 16), re.sub(r'[-"\s]', "", attributes)) for lo, hi, attributes in
+            re.findall(r"^--callcommand refRoot/cpu/setPMA -lo (\w+) -hi (\w+) -attributes ([^#\n]*)", text, re.M) if int(lo, 16)]
+    problems = [f"imperas.ic has no setPMA {lo:#x} to {hi:#x} with {attributes} for the {dev}"
+                for dev, (lo, hi, attributes) in want.items() if (lo, hi, attributes) not in have]
+    problems += [f"imperas.ic has a setPMA {lo:#x} to {hi:#x} with {attributes} that agrees with no device"
+                 for lo, hi, attributes in have if (lo, hi, attributes) not in want.values()]
+    # csr.sv keeps the interrupt bit and five bits of the cause
+    m = re.search(r"^--override cpu/ecode_mask=(\w+)", text, re.M)
+    mask = 1 << (vh["XLEN"] - 1) | 0x1F
+    if m and int(m[1], 16) != mask:
+        problems.append(f"imperas.ic has ecode_mask {m[1]}, but Wally has {mask:#x}")
+    for problem in problems:
+        print(f"{bcolors.FAIL}{cfg}: {problem}{bcolors.ENDC}")
+    return errors + len(problems)
 
 
 def udbYamlFor(actDir):
@@ -230,7 +392,7 @@ def push(cfg, actDir):
             (actCopy / f.name).symlink_to(f"../cvw-{other}/{name}")
         else:
             shutil.copy2(f, actCopy / f.name)
-    print(f"{cfg}: copied {actDir.relative_to(WALLY)} to {actCopy.relative_to(WALLY)}")
+    print(f"{cfg}: copied {actDir.relative_to(WALLY)} to {shortPath(actCopy)}")
 
 
 def main():
@@ -252,6 +414,7 @@ def main():
     for cfg, actDir in actDirs.items():
         errors += checkExtensions(cfg, actDir)
         errors += checkSail(cfg, actDir)
+        errors += checkPlatform(cfg, actDir)
         errors += checkImperas(cfg, actDir)
         if args.push:
             push(cfg, actDir)
