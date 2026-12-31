@@ -182,7 +182,7 @@ coverage exclude -scope /core/ifu/bus/icache/UnCachedDataMux -linerange [TagLine
 # on CacheBusAck.
 ExcludeRows /core/ifu e {BusCommittedF_1}
 
-# I$ (cache READ_ONLY_CACHE = 1).  The IFU ties FlushCache and CMOpM to 0 and never writes (CacheRWF[0] = 0), and a
+# I$ (cache READ_ONLY_CACHE = 1).  The IFU ties FlushCache and CMOpM to 0 and never writes (CacheRW[0] = 0), and a
 # read-only cache has no dirty bits (Dirty = 0, so LineDirty = HitDirtyWay = 0).  So the I$ never enters
 # STATE_WRITEBACK, STATE_FLUSH or STATE_FLUSH_WRITEBACK, never sets a dirty bit or clears a valid bit, and never
 # selects FlushAdr or the writeback address.  The rows below need one of these.
@@ -190,7 +190,8 @@ coverage exclude -scope $IC/cachefsm -fstate CurrState STATE_WRITEBACK STATE_FLU
 coverage exclude -scope $IC/cachefsm -linerange [TagLine ${SRC}/cache/cachefsm.sv "icache FLUSHStatement"] -item bs 1
 coverage exclude -scope $IC/cachefsm -linerange [TagLine ${SRC}/cache/cachefsm.sv "icache WRITEBACKStatement"] -item bs 1
 coverage exclude -scope $IC/cachefsm -linerange [TagLine ${SRC}/cache/cachefsm.sv cachefsm-writeback-arm]-[TagLine ${SRC}/cache/cachefsm.sv cachefsm-flush-writeback-wait]
-ExcludeTermRows $IC/cachefsm e {{CacheRWF\[0\]_1} FlushCache_1 AnyUpdateHit_1 LineDirty_1 {(CurrState == STATE_WRITEBACK)_1}
+# Questa can report the write bit as CacheRW[0] or by its connected IFU signal, CacheRWF[0].
+ExcludeTermRows $IC/cachefsm e {{CacheRW*\[0\]_1} FlushCache_1 AnyUpdateHit_1 LineDirty_1 {(CurrState == STATE_WRITEBACK)_1}
   {(CurrState == STATE_FLUSH)_1} {(CurrState == STATE_FLUSH_WRITEBACK)_1}}
 ExcludeRows $IC/cachefsm e {Hit_*} [TagLine ${SRC}/cache/cachefsm.sv "icache storeAMO1"]
 ExcludeRows $IC/cachefsm e {{(CurrState == STATE_ACCESS)_*} {(CurrState == STATE_WRITE_LINE)_*}} [TagLine ${SRC}/cache/cachefsm.sv "icache SetDirty"]
@@ -215,21 +216,14 @@ for {set i 0} {$i < 4} {incr i} {
 
 # The I$ is flushed by FlushD, which comes from a trap, xRET, CSR fence or branch mispredict.  While the I$ fills a
 # line it stalls the pipeline, which freezes the instructions in E and M, so these can only arrive in the cycle the
-# miss is detected, and a trap waits for CommittedF (interrupts are held while committed).  So a fill (STATE_FETCH,
-# STATE_WRITE_LINE) is never flushed, and a way is never written (SetValidWay) in a flushed cycle.
-coverage exclude -scope $IC/cachefsm -ftrans CurrState STATE_FETCH->STATE_ACCESS STATE_WRITE_LINE->STATE_ACCESS
+# miss is detected, and a trap waits for CommittedF (interrupts are held while committed).  The way is never
+# written (SetValidWay) in a flushed cycle.
+coverage exclude -scope $IC/cachefsm -ftrans CurrState STATE_WRITE_LINE->STATE_ACCESS
 for {set i 0} {$i < 4} {incr i} {
   set way "$IC/CacheWays\[$i\]"
   ExcludeRows $way e {FlushStage_1 +SetDirtyWay_*}
   ExcludeRows $way e {FlushStage_1} [TagLine ${SRC}/cache/cacheway.sv "cache SetValidEN"]
 }
-
-# resetDelay is 1 only in the first cycle after reset, when the cold I$ is missing on the reset vector fetch, so
-# the AnyMiss term of SelAdrData/SelAdrTag is 1 and masks it.  The I$ CacheEn reset_1 row needs reset while the I$
-# is in STATE_ACCESS and stalled without a stall condition; the I$ is not stalled during reset.
-ExcludeRows $IC/cachefsm e {resetDelay_1 {+CacheRWF\[0\]*}}
-ExcludeRows $IC/cachefsm e {resetDelay_1} [TagLine ${SRC}/cache/cachefsm.sv "icache SelAdrTag"]
-ExcludeRows $IC/cachefsm e {reset_1} [TagLine ${SRC}/cache/cachefsm.sv "dcache CacheEn"]
 
 # I$ bus FSM (buscachefsm READ_ONLY_CACHE = 1).  The IFU makes an uncached bus fetch (BusRW) only for a fetch with
 # CacheableF = 0 that does not fault.  Without Svpbmt (SVPBMT_SUPPORTED = 0) Cacheable is CacheableRegion, and the
@@ -277,9 +271,8 @@ foreach fsm [list $ICBUS/AHBBuscachefsm $DCBUS/AHBBuscachefsm] {
   ExcludeRows $fsm c {CacheAccess_0} [TagLine ${SRC}/ebu/buscachefsm.sv buscachefsm-htrans-burst]
   ExcludeRows $fsm e {CacheAccess_0 HREADY_0 +FinalBeatCount_*}
   ExcludeRows $fsm e {{(NextState == ADR_PHASE)_0} +|CacheBusRW_*}
+  ExcludeRows $fsm c {CacheAccess_0 +|BeatCount_* +Flush_*}
 }
-ExcludeRows $ICBUS/AHBBuscachefsm c {CacheAccess_* |BeatCount_1 +Flush_*}
-ExcludeRows $DCBUS/AHBBuscachefsm c {CacheAccess_0 +|BeatCount_* +Flush_*}
 
 # I$ fetch buffer: CaptureEn = 0 at a nonzero BeatCountDelayed needs an I$ line fill that pauses or stops after its
 # first beat.  It never does: the slaves add no wait states (RAM_LATENCY = 0, rom_ahb ties HREADY to 1), the EBU
@@ -323,11 +316,8 @@ for {set i 0} {$i < 4} {incr i} {
 ExcludeRows $DC/cachefsm c {CMOWriteback_1 +|CMOpM_*}
 ExcludeRows $DC/cachefsm e {{CacheCMOpM\[1\]_*} {CacheCMOpM\[2\]_*}} [TagLine ${SRC}/cache/cachefsm.sv "icache CacheBusW"]
 
-# D$ states leave for STATE_ACCESS early only on reset | FlushStage (LSUFlushW).  A trap's FlushW waits for the
-# committed access (interrupts are held while the cache is committed), an access that faults on its own is
-# squashed by SelfFaultM before it reaches the cache, and HPTWFlushW is asserted only before the walker has a bus
-# transaction (hptw.sv).  The testbench asserts reset only between programs.
-coverage exclude -scope $DC/cachefsm -ftrans CurrState STATE_WRITEBACK->STATE_ACCESS STATE_FETCH->STATE_ACCESS STATE_FLUSH->STATE_ACCESS STATE_WRITE_LINE->STATE_ACCESS STATE_FLUSH_WRITEBACK->STATE_ACCESS
+# D$ flush and write-line states leave for STATE_ACCESS early only on reset | FlushStage (LSUFlushW).
+coverage exclude -scope $DC/cachefsm -ftrans CurrState STATE_FLUSH->STATE_ACCESS STATE_WRITE_LINE->STATE_ACCESS STATE_FLUSH_WRITEBACK->STATE_ACCESS
 
 # D$ bus FSM.  An AMO or LR/SC is allowed only in DTIM, external memory or uncore RAM; the first two are not
 # supported and uncore RAM is cacheable (no Svpbmt), so an uncached atomic (BusAtomic) takes an access fault and
@@ -360,12 +350,6 @@ ExcludeRows $DCBUS/AHBBuscachefsm e {BusCMOZero_1 +CacheAccess_*}
 # cannot be reached.
 coverage exclude -scope $DCBUS/AHBBuscachefsm -ftrans CurrState DATA_PHASE->ADR_PHASE
 ExcludeRows $DCBUS/AHBBuscachefsm e {Flush_1 {+BusRW\[1\]*}}
-
-# Reset (HRESETn = 0) with BeatCntReset = 0 needs a bus request pending during reset.  The testbench asserts reset
-# only between programs, when the LSU has no request, so BeatCntReset (NextState == ADR_PHASE) is 1 throughout
-# reset.
-ExcludeRows $DCBUS/AHBBuscachefsm e {HRESETn_0} [TagLine ${SRC}/ebu/buscachefsm.sv buscachefsm-beat-count-reset]
-ExcludeRows $DCBUS/AHBBuscachefsm e {HRESETn_0} [TagLine ${SRC}/ebu/buscachefsm.sv buscachefsm-beat-count-delayed-reset]
 
 ######################################################################################################
 # MMU (instruction and data) and page table walker
