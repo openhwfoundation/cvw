@@ -329,7 +329,8 @@ module debug import cvw::*; #(parameter cvw_t P) (
       AbstractCS[10:8] <= AbstractCS[10:8] == 3'b0 ? 3'd1 : AbstractCS[10:8];
     end else if (WriteRequest & (DMIADDR == ABSTRACTCS) & ~CommandBusy) begin
       AbstractCS[11] <= DMIDATA[11]; // RelaxedPriv
-      AbstractCS[10:8] <= DMIDATA[8] == 1'b1 ? 3'b0 : AbstractCS[10:8];
+      // Writing 1 to any cmderr bit clears the whole field. The spec defines only writing all 1s; other nonzero writes are undefined
+      AbstractCS[10:8] <= |DMIDATA[10:8] ? 3'b0 : AbstractCS[10:8];
     end else if (CommandWrite) begin
       AbstractCS[10:8] <= AbstractCS[10:8] == 3'b0 ? CMDErr : AbstractCS[10:8];
     end else if (CommandDone & AARException) begin
