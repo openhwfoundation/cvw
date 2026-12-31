@@ -21,7 +21,7 @@ formal-wally --tools ~/formal-tools             # every configuration
 ```
 
 `--jobs` sets the number of parallel jobs, and `FORMAL_TOOLS` can take the place of `--tools`.
-With `MUTANTS=1`, on a machine that was busy with other work, `rv32e` took 34 minutes with 3 jobs and `rv32imc` 9 hours with 4 jobs. An earlier run of `rv32imc` with 10 jobs and without the mutants took about 45 minutes.
+With `MUTANTS=1`, on a machine that was busy with other work, `rv32e` took 28 minutes and `rv32imc` 4 hours, both with 4 jobs. Without the mutants, `rv32imc` took 2 hours with 4 jobs.
 The tools take 2.6 GB.
 `formal-wally` prints PASS or FAIL for each step and exits with an error if any step fails.
 A missing tool, or a step that gives no result, is a failure.
