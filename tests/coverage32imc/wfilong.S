@@ -10,6 +10,7 @@
 //             ends it; no illegal instruction.
 //          2. M mode, TW = 1: TW does not apply in M mode, so the wfi likewise waits past the limit
 //             until the interrupt.
+//          3. U mode, TW = 1: a load on the bus, which would hold off the time limit.
 //          Each wait is about 0x14000 cycles; the test checks that mtime advanced past 0x10000 and that
 //          the only trap was the timer interrupt.
 //
@@ -87,6 +88,14 @@ main:
     wfi
     nop
     CHECK_WAIT 4
+
+    // 3. U mode, mstatus.TW = 1: a load on the bus, which would hold off the time limit of a wfi
+    li a0, 0
+    ecall                               // to U mode
+    li t0, MTIME
+    lw t0, 0(t0)
+    li a0, 3
+    ecall                               // back to M mode
     li t0, 0x200000
     csrc mstatus, t0                    // TW = 0
 

@@ -228,4 +228,7 @@ localparam DIVCOPIES = 32'd2;
 localparam logic USE_SRAM = 0;
 localparam logic LATCH_BASED_REGISTERFILE = 0; // integer register file built from latches for smaller ASIC area, or flops for FPGAs
 
+// Tracing
+localparam logic EXTERNAL_STALL_SUPPORTED = 0; // an external RVVI tracer can stall the core through ExternalStall
+
 `include "config-shared.vh"
