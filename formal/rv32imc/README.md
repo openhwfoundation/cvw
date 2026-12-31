@@ -5,14 +5,14 @@ More exactly, the core refines instructions and a step function extracted from t
 The configuration has RV32I, M, Zca, Zicsr, Zicntr and Zihpm, machine and user mode, and no caches, virtual memory or PMP.
 The proof covers programs of any length, any bus and stall timing, and interrupts at any time.
 It does not change the RTL.
-The RTL has two known problems, and the statement below excludes them.
 
 ## The statement
 
+Take the core that `config/rv32imc/config.vh` describes, unchanged. It has `EXTERNAL_STALL_SUPPORTED` = 0, so the input `ExternalStall` has no effect.
 Hold `reset` high for at least two cycles. From then on, compare the core with Sail, configured by `config/rv32imc/act/sail.json`:
 
 > The core retires or traps instructions one at a time, in the order in which Sail steps through them. After each one, x1–x31, the program counter, the privilege mode, the CSRs and every word of data memory are what Sail's `try_step` gives from the state before it.
-> An instruction other than WFI takes at most 29 cycles in which the bus is ready and `ExternalStall` is low.
+> An instruction other than WFI takes at most 29 cycles in which the bus is ready.
 > Each load or store to a peripheral that does not trap makes exactly one bus transfer, with Sail's address, size and data. Nothing else makes one.
 
 This holds until one of the events under *Where the statement stops*, and with the following understanding.
@@ -21,17 +21,24 @@ This holds until one of the events under *Where the statement stops*, and with t
 - **Loads from peripherals.** Sail is given the word that the bus returned.
 - **Interrupts.** Sail takes every pending and enabled interrupt before its next instruction. The core does too, except that it first retires a completed bus access or a WFI that has waited, and may first take an exception of that instruction. In these cases Sail is given the interrupt one step later. None of these instructions can see the difference.
 - **WFI.** Sail takes many steps to wait, and they count as one instruction. Sail also stops waiting after 200 steps. The core waits until an interrupt is pending, or in user mode with `mstatus.TW` = 1 for 2^16 cycles, so Sail is told to stop only then.
-- **Progress.** The 29 cycles count only those in which the bus is ready and `ExternalStall` is low. If one of the two holds the core forever, nothing has to retire.
-- **`ExternalStall`.** It keeps every instruction from retiring and raises the stall signals. It does not freeze the core: a bus transfer goes on, so a store can reach a peripheral during the stall, and a flush can still remove younger instructions.
+- **Progress.** The 29 cycles count only those in which the bus is ready. If the bus holds the core forever, nothing has to retire.
 - **Legal choices.** Where the ISA allows several results and the two differ, Sail continues from the core's result. This happens when `mtvec` is written with mode 2 or 3, when `mcause` is written with an unsupported code, and in the time that WFI waits. `sail/README.md` lists them with the reasons.
 
 ### Where the statement stops
 
-- The program writes `minstret` or `minstreth` (known problem 1).
-- An interrupt goes away during `ExternalStall` (known problem 2).
 - The program accesses a peripheral address that only one of the two platforms accepts, or 0x1000–0x1FFF. `sail/README.md` lists these addresses exactly.
 - The program fetches an instruction that it has stored. The core has separate instruction and data memories at the same addresses, and Sail has one memory. For the same reason, both memories must start with the same contents.
 - `reset` returns. After two cycles of it, the statement starts again, with memory as it then is. A store can write before it retires. If reset comes between the two, its data stays in the memory or the peripheral although it never retired.
+
+### A weaker statement with `EXTERNAL_STALL_SUPPORTED` = 1
+
+The `extstall_` derivatives set this parameter, so that an external tracer can stall the core. For `rv32imc` with the parameter at 1, the step `core_extstall` proves the statement with these changes:
+
+- It also stops when an interrupt goes away during `ExternalStall`. The core then has a known problem (see below).
+- The 29 cycles count only while `ExternalStall` is low, too.
+- `ExternalStall` keeps every instruction from retiring and raises the stall signals. It does not freeze the core: a bus transfer goes on, so a store can reach a peripheral during the stall, and a flush can still remove younger instructions.
+
+`units` and `sail` serve both statements. They are built with `config.vh`, where the parameter is 0, but contain no module that reads it.
 
 ## How the pieces join
 
@@ -64,11 +71,10 @@ Each piece assumes something about the others. This table lists every such assum
 | `sail`: `step` | How fetches, loads and stores end | `sail`: `fetch` and `access` |
 | `sail`: `step` | The other instructions retire, set the next PC and change no CSR | `sail`: `jump` and `arith` |
 | `sail` | The value that an M instruction writes | `units`: `mdu_sail.sv`; `sail`: `muldiv` for the choice of the half |
-| `sail` | `KeepInc` of `rv32imc_priv.sv` is 0 | **Nothing.** `core` uses 1, because the RTL has known problem 1 |
 
 ### Gaps
 
-A search for something that one piece assumes and no other proves found eight gaps between the pieces. These seven are now closed:
+A search for something that one piece assumes and no other proves found eight gaps between the pieces. All are closed:
 
 - Arithmetic instructions that name x16–x31 had no link to Sail, because the link went through rv32e, which has only x1–x15. The `arith` part now compares them directly.
 - `step` ran no arithmetic, jump, M or FENCE instruction, so `minstret`, interrupts and the CSRs were argued on paper for them. It now runs all instructions, and `jump` and `arith` prove that these change no other state.
@@ -77,12 +83,12 @@ A search for something that one piece assumes and no other proves found eight ga
 - The models of the multiplier and the divider hold their outputs after a flush, and nothing proved that the RTL does. `step5_hold` and `thm_keep` do.
 - That no other extension's clause matches a 16-bit word was not proved in `units`. `decode` proves it.
 - `units` used another Sail configuration than `sail`. Both now use the one in `config/rv32imc/act`.
+- `core` had to describe writes to `minstret` and `minstreth` as the RTL did them, and not as Sail does. The RTL now follows the ISA, and `core` and `sail` use the same rule.
 
-The eighth is open, and two conditions have no machine-checked proof:
+Two conditions have no machine-checked proof:
 
-1. **Known problem 1.** The last row of the table. For this case `core` proves exactly what the RTL does, and it is not what Sail does.
-2. **One memory or two.** The condition on stored instructions above is not proved for any program. The programmer has to meet it.
-3. **The joining itself.** No solver has checked the statement as a whole. It follows from the pieces by the arguments in item 6 of the next list.
+1. **One memory or two.** The condition on stored instructions above is not proved for any program. The programmer has to meet it.
+2. **The joining itself.** No solver has checked the statement as a whole. It follows from the pieces by the arguments in item 6 of the next list.
 
 ## What you have to trust
 
@@ -124,17 +130,17 @@ In `units`, a later step of a proof also assumes what an earlier step has proved
 - What peripherals do, the values that they return, and everything else outside the core. The core ignores `HRESP`, so a program does not see a bus error.
 - Which events `mhpmcounter3`–`6` count, and how `time` advances.
 - Bus errors, beyond the core ignoring them, and full compliance with the AHB protocol. `core/README.md` lists what is proved about the transfers.
-- Debug, synthesis, physical timing, clock gating cells other than their model, and other configurations.
+- Debug, synthesis, physical timing, clock gating cells other than their model, and other configurations. The only exception is `EXTERNAL_STALL_SUPPORTED` = 1, as said above.
 - Errors in the Sail model. If Sail and the ISA manual differ, this proof follows Sail.
 
-## Known problems of the RTL
+## Known problem of the RTL
 
-`core/README.md` describes them. `core/check.sh` shows from reset that the RTL still has each one.
+**Interrupt withdrawn during `ExternalStall`.** An instruction can be lost: it turns into a NOP. This needs `EXTERNAL_STALL_SUPPORTED` = 1, so `rv32imc` itself does not have the problem. `core/README.md` describes it, and `core/check.sh` shows from reset that the core with the parameter at 1 still has it.
 
-1. **`minstret`.** An instruction that writes `minstreth` still increments `minstret`, and a write to `minstret` can still carry into `minstreth`. The ISA says that the write replaces the increment. [cvw#2227](https://github.com/openhwfoundation/cvw/pull/2227) (minstret writes) fixes it and is still open.
-2. **Interrupt withdrawn during `ExternalStall`.** An instruction can be lost: it turns into a NOP.
+Two earlier problems are fixed, and the proof now requires the fixed behavior:
 
-A third one, that a read of `mip` could return 1 in bit 9 without supervisor mode, is fixed by [cvw#2224](https://github.com/openhwfoundation/cvw/pull/2224) (mip.SEIP), and the proof now requires the fixed behavior.
+- An instruction that wrote one half of `minstret` could still increment the other half ([cvw#2227](https://github.com/openhwfoundation/cvw/pull/2227), minstret writes).
+- A read of `mip` could return 1 in bit 9 without supervisor mode ([cvw#2224](https://github.com/openhwfoundation/cvw/pull/2224), mip.SEIP).
 
 The proofs in `units` and `sail` found no further problem.
 

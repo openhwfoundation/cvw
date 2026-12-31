@@ -11,9 +11,6 @@ core/sby_div*/model/design_prep.il
   formal/rv32imc/core/div_equiv.sv: always_comb if (~Started) start_in_reset: assume (reset);
 core/sby_cover_*/model/design_prep.il
   formal/rv32imc/core/rv32imc_refine.sv: always_comb if (~Started) start_in_reset: assume (reset);
-# known problem 1, whose build has no guide
-core/sby_STRICT_MINSTRET/model/design_prep.il
-  formal/rv32imc/core/rv32imc_refine.sv: always_comb if (~Started) start_in_reset: assume (reset);
 # searches for a program from reset, which a guide narrows.  No proof uses these designs.
 core/sby_STRICT_INT/model/design_prep.il
   formal/rv32imc/core/rv32imc_refine.sv: always_comb if (~Started) start_in_reset: assume (reset);
@@ -22,13 +19,11 @@ core/sby_STRICT_INT/model/design_prep.il
 core/sby_guided_*/model/design_prep.il
   formal/rv32imc/core/rv32imc_refine.sv: always_comb if (~Started) start_in_reset: assume (reset);
   formal/rv32imc/core/rv32imc_refine.sv: always_comb guide_reset: assume (reset == (Age != 2'd3) & HREADY);
-  formal/rv32imc/core/rv32imc_refine.sv: if (GUIDE != 10) begin : nostall always_comb guide_nostall: assume (~ExternalStall); end
   formal/rv32imc/core/rv32imc_refine.sv: if (GUIDE == 1) begin : system always_comb if (ValidM & Commits < 3'd2) guide_system: assume (RawM[6:0] == 7'b1110011 | RawM[6:0] == 7'b0110011); end
   formal/rv32imc/core/rv32imc_refine.sv: always_comb if (ValidM & ~FaultM & Program[Commits] != ANY) guide_program: assume (RawM == Program[Commits] | (GUIDE == 10 & Commits > 3'd1 & RawM == NOP));
 core/sby_user_*/model/design_prep.il
   formal/rv32imc/core/rv32imc_refine.sv: always_comb if (~Started) start_in_reset: assume (reset);
   formal/rv32imc/core/rv32imc_refine.sv: always_comb guide_reset: assume (reset == (Age != 2'd3) & HREADY);
-  formal/rv32imc/core/rv32imc_refine.sv: if (GUIDE != 10) begin : nostall always_comb guide_nostall: assume (~ExternalStall); end
   formal/rv32imc/core/rv32imc_refine.sv: if (GUIDE inside {[2:5], 9}) begin : noint always_comb guide_noint: assume (~MTimerInt & ~MExtInt & ~MSwInt); end
   formal/rv32imc/core/rv32imc_refine.sv: always_comb if (ValidM & ~FaultM & Program[Commits] != ANY) guide_program: assume (RawM == Program[Commits] | (GUIDE == 10 & Commits > 3'd1 & RawM == NOP));
 

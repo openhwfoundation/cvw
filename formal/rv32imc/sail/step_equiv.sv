@@ -137,9 +137,8 @@ module step_equiv (
   assign Wake    = (IP & S.IE) != 0;
   assign TakeInt = IntEnabled & ~Waiting;      // Sail takes every enabled interrupt at once, and a waiting WFI retires first
   assign Timeout = Waiting & ExitWait & ~Wake;
-  // KeepInc turns on a known problem of the RTL (../core/README.md).  Sail does what the ISA says, so it is 0.
   rv32imc_priv priv(.S, .PC, .Instr, .Raw, .Rs1Val, .MemAdr, .FetchFaultAdr, .FetchFault, .Illegal, .Sys, .Csr, .Load, .Store, .Misaligned,
-    .AccessFault, .ExecNextPC, .Counters, .IP, .TakeInt, .Timeout, .KeepInc(1'b0), .N, .NextPC, .Trap, .Ret, .IntEnabled, .Wfi, .CsrWrite, .CsrVal, .CsrNew);
+    .AccessFault, .ExecNextPC, .Counters, .IP, .TakeInt, .Timeout, .N, .NextPC, .Trap, .Ret, .IntEnabled, .Wfi, .CsrWrite, .CsrVal, .CsrNew);
 
   assign Enter   = ~Waiting & Wfi & ~Trap;
 

@@ -103,8 +103,6 @@ The proofs show that the two differ only in the cases below. Section names are t
 
 `mhpmcounter3`–`6` are compared for reads, writes and access rights. What they count is the platform's choice: Sail has no events here.
 
-`KeepInc` of `rv32imc_priv.sv`, which describes a known problem of the RTL, is 0 here. So Sail agrees with the strict behavior, which `../core/README.md` calls the ISA's, and not with the RTL. The mutant `known_minstret` turns it on, and the proof then fails.
-
 ### The memory map
 
 Both take the same accesses to 0x80000000–0x807FFFFF, and both refuse everything outside 0x1000–0x1FFF, 0x02000000–0x11FFFFFF and that memory.

@@ -27,18 +27,6 @@ module rv32imc_refine (
 );
 
   localparam logic [2:0] ADR = 3'd0, DATA = 3'd1, DONE = 3'd2;  // busfsm states
-// The core has two known problems (see README).  The normal build specifies minstret as the core has it, and stops at a
-// withdrawn interrupt.  Each STRICT build puts the ISA's behavior back for one of them, and is expected to fail.
-`ifdef STRICT_MINSTRET
-  localparam logic STRICTRET = 1'b1;
-`else
-  localparam logic STRICTRET = 1'b0;
-`endif
-`ifdef STRICT_INT
-  localparam logic STRICTINT = 1'b1;
-`else
-  localparam logic STRICTINT = 1'b0;
-`endif
   localparam logic [31:0] NOP = 32'h00000013;
   localparam logic [6:0] OP_JAL = 7'b1101111, OP_BRANCH = 7'b1100011;
 
@@ -52,7 +40,16 @@ module rv32imc_refine (
   logic [2:0]  HSIZE, HBURST;
   logic [1:0]  HTRANS;
 
+  // The core of config.vh ignores ExternalStall.  EXTSTALL builds the one that it can hold, as in the extstall_ derivatives.
+`ifdef EXTSTALL
+  function automatic cvw_t stallable(input cvw_t C);
+    stallable = C;
+    stallable.EXTERNAL_STALL_SUPPORTED = 1'b1;
+  endfunction
+  wallypipelinedcore #(stallable(P)) dut(.*);
+`else
   wallypipelinedcore #(P) dut(.*);
+`endif
 
   // The run starts in reset.  Reset may also be asserted again at any time.
   logic Started = 1'b0;
@@ -134,7 +131,7 @@ module rv32imc_refine (
   logic [31:0]       SpecPC, SpecMem;
   logic [31:1][31:0] SpecRF;
   logic              Undefined;    // nothing is claimed any more
-  logic              UndefinedQ, InterruptQ, Withdrawn, HasWaited;
+  logic              UndefinedQ, InterruptQ, GoneM, HasWaited;
   logic [31:0]       BusWord;      // last data word the bus returned, with arbitrary values in the lanes that were not asked for
   logic [3:0]        BusLanes;     // the lanes that it did ask for
   logic [1:0]        Transfers;    // data transfers started since the last commit (saturating)
@@ -164,7 +161,7 @@ module rv32imc_refine (
   rv32imc_priv privM(.S(CurCSRM), .PC(SpecPC), .Instr(SInstrM), .Raw(CompM ? {16'b0, RawM[15:0]} : RawM), .Rs1Val(Rs1M), .MemAdr(MemAdrM),
     .FetchFaultAdr(FaultAdrM), .FetchFault(FaultM), .Illegal(IllegalM), .Sys(SysM), .Csr(CsrM), .Load(LoadM), .Store(StoreM),
     .Misaligned(MisalignedM), .AccessFault(AccessFaultM), .ExecNextPC(ExecNextPCM), .Counters(CountersM), .IP({MExtInt, MTimerInt, MSwInt}),
-    .TakeInt(dut.priv.priv.InterruptM), .Timeout(dut.priv.priv.pmd.TWTimeoutM), .KeepInc(~STRICTRET), .N(NextCSRM), .NextPC(NextPCM), .Trap(TrapM), .Ret(RetM),
+    .TakeInt(dut.priv.priv.InterruptM), .Timeout(dut.priv.priv.pmd.TWTimeoutM), .N(NextCSRM), .NextPC(NextPCM), .Trap(TrapM), .Ret(RetM),
     .IntEnabled(IntEnabledM), .Wfi(WfiM), .CsrWrite(CsrWriteM), .CsrVal(CsrValM), .CsrNew(CsrNewM));
   assign RdValM = CsrM ? CsrValM : ExecValM;
   assign NormM  = ~FaultM & ~IllegalM;                       // decodes to an instruction
@@ -195,12 +192,23 @@ module rv32imc_refine (
     for (int i = 3; i < 7; i++) DutCSR.Event[i] = dut.priv.priv.csr.counters.MHPMEVENT_REGW[i];
     DutCSR.Instret   = CountersM[2];
   end
-  // an interrupt was pending while ExternalStall held the pipeline, and is gone before the core could take it (known problem)
+  // GoneM: the interrupt that the core was about to take is gone.  Only ExternalStall leaves time for that
   always_ff @(posedge clk) InterruptQ <= dut.priv.priv.InterruptM & ~Commit & ~reset;
   // the WFI in M has been there for a cycle in which no interrupt was pending
   always_ff @(posedge clk) HasWaited <= ValidM & WfiM & ~Commit & ~reset & (HasWaited | ({MExtInt, MTimerInt, MSwInt} & SpecCSR.IE) == 0);
-  assign Withdrawn = InterruptQ & ~dut.priv.priv.InterruptM & ~STRICTINT;
+  assign GoneM = InterruptQ & ~dut.priv.priv.InterruptM;
+`ifdef EXTSTALL
+  // This core has a known problem then (see README.md), so its proof stops.  STRICT_INT does not stop, and has to fail.
+  logic Withdrawn;
+  `ifdef STRICT_INT
+  assign Withdrawn = 1'b0;
+  `else
+  assign Withdrawn = GoneM;
+  `endif
   assign Undefined = UndefinedQ | Withdrawn;
+`else
+  assign Undefined = UndefinedQ;
+`endif
 
   assign AtAM = TIMM & MemAdrM[31:2] == DA;
   // the tracked word has its specified value; another DTIM word and the bus give what the memory returned
@@ -226,14 +234,12 @@ module rv32imc_refine (
       SpecMem   <= SpecMemNext;
     end
 
-  // mcycle counts every cycle that mcountinhibit allows; a write replaces the half it names
+  // mcycle counts every cycle that mcountinhibit allows; a write to either half replaces the increment of the 64-bit counter
   always_ff @(posedge clk)
     if (reset) SpecCycle <= '0;
-    else begin
-      SpecCycle <= SpecCycle + {63'b0, ~SpecCSR.Inhibit[0]};
-      if (Commit & CsrWriteM & SInstrM[31:20] == 12'hB00) SpecCycle[31:0]  <= CsrNewM;
-      if (Commit & CsrWriteM & SInstrM[31:20] == 12'hB80) SpecCycle[63:32] <= CsrNewM;
-    end
+    else if (Commit & CsrWriteM & SInstrM[31:20] == 12'hB00) SpecCycle <= {SpecCycle[63:32], CsrNewM};
+    else if (Commit & CsrWriteM & SInstrM[31:20] == 12'hB80) SpecCycle <= {CsrNewM, SpecCycle[31:0]};
+    else                                                     SpecCycle <= SpecCycle + {63'b0, ~SpecCSR.Inhibit[0]};
 
   // AHB lets a subordinate drive anything on the other lanes, so the result of a load must not depend on them
   always_ff @(posedge clk) if (HREADY & DphValid & ~DphWrite) BusLanes <= DphLanes;
@@ -309,7 +315,11 @@ module rv32imc_refine (
       thm_timeout: assert (~dut.priv.priv.pmd.TWTimeoutM | FaultM | (WfiM & SpecCSR.TW & SpecCSR.Priv == P.U_MODE));
     end
     // and it does not wait longer than that, but for one cycle if the fetch then needs a second half
+`ifdef EXTSTALL
     if (ValidM & WfiM & ~Commit & ~ExternalStall & ~dut.IFUStallF) thm_wake: assert (({MExtInt, MTimerInt, MSwInt} & SpecCSR.IE) == 0);
+`else
+    if (ValidM & WfiM & ~Commit & ~dut.IFUStallF) thm_wake: assert (({MExtInt, MTimerInt, MSwInt} & SpecCSR.IE) == 0);
+`endif
     // transfers start only for the instruction in M, with its address, size and direction
     if (HREADY & HTRANS[1])
       thm_xfer: assert (ValidM & (((LoadM | StoreM) & ~TIMM & ~TrapM & HWRITE == StoreM & HADDR == {2'b00, MemAdrM} & HSIZE == {1'b0, MemSizeM})));
@@ -323,30 +333,44 @@ module rv32imc_refine (
   always_ff @(posedge clk) FetchStallQ <= dut.IFUStallF & ~dut.FlushD & ~reset;
   always_comb if (~reset & FetchStallQ) thm_fetchstall: assert (~dut.IFUStallF);
 
+`ifdef EXTSTALL
   // ExternalStall holds the pipeline
   always_comb if (~reset & ExternalStall) thm_extstall: assert (~Commit & dut.StallF & dut.StallD & dut.StallE & dut.StallM);
+`endif
 
   // Progress: until the next instruction in program order is undefined, an instruction retires within 29 cycles
-  // that have HREADY = 1 and ExternalStall = 0.  The other cycles in between may be any number.
+  // that have HREADY = 1, and ExternalStall = 0 with EXTSTALL.  The other cycles in between may be any number.
   logic [5:0] Waited, Rank;
   logic [2:0] DataLeft;
   logic [4:0] DivLeft;
   logic       NextDef;
   assign NextDef = ~Undefined & ~(ValidM & WfiM);
   always_ff @(posedge clk)
-    if (reset | Commit)               Waited <= '0;
+    if (reset | Commit) Waited <= '0;
+`ifdef EXTSTALL
     else if (HREADY & ~ExternalStall) Waited <= Waited + 6'd1;
+`else
+    else if (HREADY) Waited <= Waited + 6'd1;
+`endif
   always_comb if (~reset & NextDef) thm_progress: assert (Waited < 6'd29);
 
   ///////////////////////////////////////////
   // Contract of the multiplier, bus signals, WFI limit and hpm counters
   ///////////////////////////////////////////
-  logic       ExtStallQ, WasReset;
-  logic [2:0] IPM, IPQ;
+  logic       WasReset;
+  logic [2:0] IPM;
   assign IPM = {MExtInt, MTimerInt, MSwInt};
-  always_ff @(posedge clk) {ExtStallQ, IPQ, WasReset} <= {ExternalStall, IPM, reset | ~Started};
+  always_ff @(posedge clk) WasReset <= reset | ~Started;
+`ifdef EXTSTALL
   // the proof stops for a withdrawn interrupt only after ExternalStall, and only if an interrupt input fell
-  always_comb if (~reset & ~UndefinedQ) thm_withdrawn: assert (~Withdrawn | (ExtStallQ & (IPQ & ~IPM) != 0));
+  logic       ExtStallQ;
+  logic [2:0] IPQ;
+  always_ff @(posedge clk) {ExtStallQ, IPQ} <= {ExternalStall, IPM};
+  always_comb if (~reset & ~UndefinedQ) thm_withdrawn: assert (~GoneM | (ExtStallQ & (IPQ & ~IPM) != 0));
+  always_comb cov_withdrawn: cover (~reset & ~UndefinedQ & GoneM);
+`else
+  always_comb if (~reset & ~Undefined) inv_taken: assert (~GoneM);
+`endif
   // a valid instruction in M has not had its product cleared by FlushM
   always_comb if (~reset & ValidM) thm_mulflush: assert (~dut.mdu.mdu.mul.Flushed);
   always_comb begin
@@ -364,7 +388,7 @@ module rv32imc_refine (
     inv_waitcnt: assert (WaitCycles == dut.priv.priv.pmd.waitcnt.WaitCount);
     thm_twlimit: assert (dut.priv.priv.pmd.TWTimeoutM == (SpecCSR.TW & SpecCSR.Priv == P.U_MODE & WaitCycles[P.WFI_TIMEOUT_BIT]));
   end
-  // mhpmcounter3-6 change only by a write, or by one when enabled
+  // mhpmcounter3-6 change only by a write, or by one when enabled.  A write to either half replaces the increment
   logic             CsrWriteQ;
   logic [11:0]      CsrAdrQ;
   logic [31:0]      CsrNewQ;
@@ -375,16 +399,13 @@ module rv32imc_refine (
     for (int i = 3; i < 7; i++) begin HpmEnQ[i] <= ~SpecCSR.Inhibit[i] & SpecCSR.Event[i] != 0; HpmQ[i] <= CountersM[i]; end
   end
   for (genvar i = 3; i < 7; i++) begin : hpm
-    logic [63:0] Plus, Same, Inc;
+    logic [63:0] Same;
     logic        WriteLo, WriteHi;
     assign WriteLo = CsrWriteQ & CsrAdrQ == 12'hB00 + i;
     assign WriteHi = CsrWriteQ & CsrAdrQ == 12'hB80 + i;
-    assign Plus = HpmQ[i] + 64'd1;
     assign Same = {WriteHi ? CsrNewQ : HpmQ[i][63:32], WriteLo ? CsrNewQ : HpmQ[i][31:0]};
-    assign Inc  = {WriteHi ? CsrNewQ : Plus[63:32],    WriteLo ? CsrNewQ : Plus[31:0]};
-    always_comb if (~reset & ~Undefined & ~WasReset) thm_hpm: assert (CountersM[i] == Same | (HpmEnQ[i] & CountersM[i] == Inc));
+    always_comb if (~reset & ~Undefined & ~WasReset) thm_hpm: assert (CountersM[i] == Same | (HpmEnQ[i] & ~WriteLo & ~WriteHi & CountersM[i] == HpmQ[i] + 64'd1));
   end
-  always_comb cov_withdrawn: cover (~reset & ~UndefinedQ & Withdrawn);
 
   // Rank bounds the cycles left
   assign DataLeft = ~ValidM ? 3'd2 : (dut.MemRWM == 0 | dut.lsu.SelDTIM | LState == DONE) ? 3'd0 : LState == DATA ? 3'd1 : 3'd2;
@@ -535,7 +556,7 @@ module rv32imc_refine (
   ///////////////////////////////////////////
   // Reachability: the theorem is not vacuous
   ///////////////////////////////////////////
-  logic       Good, WasStoreA, WasTaken, WasWrong, WasTrap, WasWfi, Waited1, Stalled1;
+  logic       Good, WasStoreA, WasTaken, WasWrong, WasTrap, WasWfi, Waited1;
   logic [2:0] Commits;
   logic [6:0] OpM;
   assign Good = Commit & ~Undefined & ~TrapM & SpecPC[31:1] == IA;
@@ -552,13 +573,8 @@ module rv32imc_refine (
       end
       if (ValidE & BPWrongE & ~dut.StallE & OKD) WasWrong <= 1'b1;
     end
-  // the instruction in M has met a wait state of its own transfer, or ExternalStall
-  always_ff @(posedge clk)
-    if (reset | ~dut.StallW) {Waited1, Stalled1} <= '0;
-    else begin
-      Waited1  <= Waited1  | LState == DATA & ~HREADY;
-      Stalled1 <= Stalled1 | ValidM & ExternalStall;
-    end
+  // the instruction in M has met a wait state of its own transfer
+  always_ff @(posedge clk) Waited1 <= ~reset & dut.StallW & (Waited1 | LState == DATA & ~HREADY);
   for (genvar f = 0; f < 8; f++) begin : cov
     always_comb if (SInstrM[14:12] == f) begin
       cov_opimm: cover (Good & OpM == 7'b0010011 & RdWriteM);
@@ -609,10 +625,16 @@ module rv32imc_refine (
     cov_five:    cover (~reset & Commits == 3'd5 & ~Undefined);
     cov_ldwait:  cover (Good & LoadM & ~TIMM & Waited1);
     cov_stwait:  cover (Good & StoreM & ~TIMM & Waited1);
+  end
+`ifdef EXTSTALL
+  logic Stalled1;                              // the instruction in M has met ExternalStall
+  always_ff @(posedge clk) Stalled1 <= ~reset & dut.StallW & (Stalled1 | ValidM & ExternalStall);
+  always_comb begin
     cov_alustal: cover (Good & RdWriteM & ~LoadM & Stalled1);
     cov_ldstall: cover (Good & LoadM & ~TIMM & Waited1 & Stalled1);
     cov_ststall: cover (Good & StoreM & ~TIMM & Stalled1);
   end
+`endif
 
 `ifdef GUIDE
   ///////////////////////////////////////////
@@ -638,15 +660,15 @@ module rv32imc_refine (
       8:       Program = {{5{ADDI}}, 32'h10500073, 32'h30045073, 32'h30445073};                          // csrwi mie, 8; csrwi mstatus, 8; wfi
       9:       Program = {{7{ADDI}}, 32'h10500073};                                                      // wfi
       10:      Program = {{6{ADDI}}, 32'h30045073, 32'h30445073};                                        // csrwi mie, 8; csrwi mstatus, 8
+      12:      Program = {{5{ANY}}, 32'hb0201073, 32'hb0209073, 32'hfff00093};                          // li x1, -1; csrw minstret, x1; csrw minstret, x0
       // wfi in user mode with TW = 1: lui x1, 0x80001; csrw mepc, x1; lui x1, 0x200; csrw mstatus, x1; mret; wfi
       default: Program = {{2{ADDI}}, 32'h10500073, 32'h30200073, 32'h30009073, 32'h002000b7, 32'h34109073, 32'h800010b7};
     endcase
   always_ff @(posedge clk) if (Age != 2'd3) Age <= Age + 2'd1;
   always_comb guide_reset: assume (reset == (Age != 2'd3) & HREADY);
-  if (GUIDE != 10) begin : nostall always_comb guide_nostall: assume (~ExternalStall); end
   if (GUIDE == 1) begin : system always_comb if (ValidM & Commits < 3'd2) guide_system: assume (RawM[6:0] == 7'b1110011 | RawM[6:0] == 7'b0110011); end
   if (GUIDE inside {[2:5], 9}) begin : noint always_comb guide_noint: assume (~MTimerInt & ~MExtInt & ~MSwInt); end
-  // an instruction that the known problem loses appears as a NOP
+  // an instruction that a withdrawn interrupt loses appears as a NOP
   always_comb if (ValidM & ~FaultM & Program[Commits] != ANY) guide_program: assume (RawM == Program[Commits] | (GUIDE == 10 & Commits > 3'd1 & RawM == NOP));
 `endif
 endmodule

@@ -27,7 +27,7 @@ module chain_equiv (
   // CSRRS with x0 only reads, so it traps exactly if the CSR does not exist or belongs to a higher privilege
   rv32imc_priv priv(.S, .Instr({Adr, 20'h02073}), .PC('0), .Raw('0), .Rs1Val('0), .MemAdr('0), .FetchFaultAdr('0), .FetchFault(1'b0), .Illegal(1'b0), .Sys(1'b0),
     .Csr(1'b1), .Load(1'b0), .Store(1'b0), .Misaligned(1'b0), .AccessFault(1'b0), .ExecNextPC('0), .Counters('0), .IP('0), .TakeInt(1'b0),
-    .Timeout(1'b0), .KeepInc(1'b0), .Trap);
+    .Timeout(1'b0), .Trap);
 
   always_comb begin
     // step_equiv.sv proves that these hold in every state

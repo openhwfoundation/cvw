@@ -40,8 +40,12 @@ covers fetch
 covers wfi
 covers misc
 covers div
-known problem STRICT_MINSTRET
-known problem STRICT_INT
+core_extstall first cycle with EXTERNAL_STALL_SUPPORTED = 1
+core_extstall induction with EXTERNAL_STALL_SUPPORTED = 1
+certificate core_extstall.base
+certificate core_extstall.step
+core_extstall covers with EXTERNAL_STALL_SUPPORTED = 1
+known problem STRICT_INT with EXTERNAL_STALL_SUPPORTED = 1
 ring ring_expand (yices)
 ring ring_expand (z3)
 unique unique_result (cvc5int)

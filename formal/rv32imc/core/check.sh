@@ -21,7 +21,7 @@ declare -A quiet=([csr]=guided [wfi]=guided [div]=guided [user]=user)           
 tasks=()
 for group in "${covers[@]}"; do tasks+=("${quiet[$group]:-cover}_$group"); done
 echo "== core.sby has a task for each step.  The results come when all are done"
-sby_solve "$here/core.sby" "$out" "$JOBS" core "${tasks[@]}" STRICT_MINSTRET STRICT_INT spec{,_cover} regfile{1,0} mem_bitwuzla div{,_cover}
+sby_solve "$here/core.sby" "$out" "$JOBS" core "${tasks[@]}" core_extstall{,_cover} STRICT_INT spec{,_cover} regfile{1,0} mem_bitwuzla div{,_cover}
 sby_solve "$here/core.sby" "$out" "$JOBS" mem_{yices,z3,cover}              # read the netlist of mem_bitwuzla
 
 echo "== Specification against rv32e_spec, which rv32e/check.sh proves equal to the Sail model"
@@ -54,13 +54,17 @@ certificate core core
 echo "== Covers: every kind of instruction, trap and interrupt is reached from reset, so the proof is not vacuous"
 for group in "${covers[@]}"; do sby_pass "covers $group" "$out/sby_${quiet[$group]:-cover}_$group"; done
 
-echo "== Known problems: each claim that the proof leaves out must still fail from reset (see README.md)"
-for known in STRICT_MINSTRET:thm_instret STRICT_INT:; do
-  name=${known%%:*} want=${known#*:} dir=$out/sby_${known%%:*}
-  got=$(grep -m1 -o 'Assert failed in rv32imc_refine: .*' "$dir/logfile.txt" | sed 's/.*: //')
-  if grep -qs '^FAIL ' "$dir/status" && [ -n "$got" ] && [[ "$got" == *"$want"* ]]; then echo "PASS known problem $name: the core still breaks $got, trace in $dir/engine_0/trace.vcd"
-  else echo "FAIL known problem $name: expected a failure of ${want:-the theorem}, got '${got:-none in the time allowed}'"; failed=1; fi
-done
+echo "== The core with EXTERNAL_STALL_SUPPORTED = 1, as in the extstall_ derivatives.  Everything above is the core of config.vh, where it is 0"
+stall="with EXTERNAL_STALL_SUPPORTED = 1"
+sby_half "core_extstall first cycle $stall" "$out/sby_core_extstall" basecase
+sby_half "core_extstall induction $stall" "$out/sby_core_extstall" induction
+certificate core_extstall core_extstall
+sby_pass "core_extstall covers $stall" "$out/sby_core_extstall_cover"
+# the claim that this proof leaves out must still fail from reset (see README.md)
+dir=$out/sby_STRICT_INT step="known problem STRICT_INT $stall"
+got=$(grep -m1 -o 'Assert failed in rv32imc_refine: .*' "$dir/logfile.txt" | sed 's/.*: //')
+if grep -qs '^FAIL ' "$dir/status" && [ -n "$got" ]; then echo "PASS $step: the core still breaks $got, trace in $dir/engine_0/trace.vcd"
+else echo "FAIL $step: expected a failure of the theorem, got '${got:-none in the time allowed}'"; failed=1; fi
 
 if [ "${MUTANTS:-0}" = 1 ]; then echo "== Mutants"; ./mutants.sh "$out/mutants" || failed=1; fi
 exit $failed

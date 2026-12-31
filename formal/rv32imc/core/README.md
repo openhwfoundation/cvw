@@ -9,7 +9,8 @@ It does not change the RTL.
 
 ## What is proved
 
-For any program, from a reset that lasts at least two cycles, until known problem 2 below occurs:
+This is about the core that `config/rv32imc/config.vh` describes, unchanged. It has `EXTERNAL_STALL_SUPPORTED` = 0 and ignores `ExternalStall`.
+For any program, from a reset that lasts at least two cycles:
 
 - Instructions retire in program order, each from the right address, and each is what the instruction memory holds there.
 - After every instruction, x1–x31, data memory, the privilege mode, the program counter and the CSRs match the specification.
@@ -18,14 +19,23 @@ For any program, from a reset that lasts at least two cycles, until known proble
 - Instructions come from the IROM port and never from the bus. So the size of a fetch, which `../../rv32e` checks, does not occur here.
 - An interrupt is taken only if it is pending and enabled. An enabled one is taken in place of the next instruction, except after a completed bus access or a WFI that has waited. Those retire first. If the next instruction raises an exception in the same cycle, the core may take the exception first.
 - WFI retires only when an interrupt is pending in `mip & mie`, and does not wait longer than that. It gives up with an illegal-instruction trap only in user mode with `mstatus.TW` = 1, after exactly 2^16 waiting cycles.
-- An instruction other than WFI retires or traps within 29 cycles in which the bus is ready and `ExternalStall` is low. Nothing is claimed if they never are.
+- An instruction other than WFI retires or traps within 29 cycles in which the bus is ready. Nothing is claimed if it never is.
 - Every transfer is a single one: `HBURST` and `HMASTLOCK` are 0, `HTRANS` is IDLE or NONSEQ, and `HPROT` is 0011 (privileged data access, in user mode too). `HRESETn` is the inverse of `reset`.
-- `mcycle` counts clock cycles. `mhpmcounter3`–`6` change only by a write to them, or by one when enabled.
-- `ExternalStall` keeps every instruction from retiring and raises the stall signals. Bus transfers and flushes go on.
+- `mcycle` counts clock cycles and `minstret` counts retired instructions. `mhpmcounter3`–`6` change only by a write to them, or by one when enabled. A write to either half of any of them replaces the increment of the 64-bit counter.
 
 `HREADY`, `HRDATA`, `HRESP`, `ExternalStall`, the interrupt inputs and `MTIME_CLINT` are arbitrary in every cycle.
 Reset may return at any time, and the claims start again after it, with the memories as they then are. They keep the data of a store that had written but not yet retired.
 The core ignores `HRESP`: a bus error is not reported to the program.
+
+### With `EXTERNAL_STALL_SUPPORTED` = 1
+
+The `extstall_` derivatives set this parameter for an external tracer. `core_extstall` is a second proof, for this core. It sets the parameter in one place, `stallable` in `rv32imc_refine.sv`, and proves a weaker statement:
+
+- All of the above holds only until an interrupt goes away during `ExternalStall` (the known problem below). `thm_withdrawn` proves that the proof stops only after `ExternalStall` and a falling interrupt input.
+- The 29 cycles count only while `ExternalStall` is low, too.
+- `ExternalStall` keeps every instruction from retiring and raises the stall signals. Bus transfers and flushes go on.
+
+The other proofs here, in `../units` and in `../sail` do not depend on the parameter: only `wallypipelinedcore.sv` reads it, and none of them contains that file. `div_equiv.sv`, `mem_equiv.sv` and `spec_equiv.sv` are built with `config.vh`, where it is 0, and `regfile_equiv.sv` with no configuration.
 
 The work was done in stages, and the final files prove all of them at once:
 
@@ -43,6 +53,7 @@ SymbiYosys runs the solvers: `core.sby` has a task for each design and each grou
 | Step | Files | Method |
 |---|---|---|
 | The core refines `rv32imc_spec` and `rv32imc_priv` | `rv32imc_refine.sv` | One-step induction |
+| The same with `EXTERNAL_STALL_SUPPORTED` = 1, up to the known problem | `rv32imc_refine.sv` with `EXTSTALL` | One-step induction |
 | `rv32imc_spec` agrees with `rv32e_spec` where that is defined | `spec_equiv.sv` | One combinational check |
 | The 32-entry register file, latch and flop versions, matches its model | `regfile_equiv.sv` | Two-step induction |
 | The full-size IROM banks and DTIM do what their one-word models allow | `mem_equiv.sv` | Two-step induction |
@@ -62,7 +73,7 @@ The values come from the proofs in `../units`, whose theorems are `step4_thm` an
 
 `rv32imc_spec.sv` and `rv32imc_priv.sv` were transcribed by hand from Sail's text. These proofs check the transcription:
 
-- `../sail` proves both files equal to Sail: the set of legal instructions, the integer instructions with all of x1–x31, jumps also to targets at 2 mod 4, loads, stores, instruction fetch, traps, CSRs, MRET, WFI and the choice of interrupt. They differ only in the choices listed below and in known problem 1.
+- `../sail` proves both files equal to Sail: the set of legal instructions, the integer instructions with all of x1–x31, jumps also to targets at 2 mod 4, loads, stores, instruction fetch, traps, CSRs, MRET, WFI and the choice of interrupt. They differ only in the choices listed below.
 - `../units` proves the values of the M instructions, and that `decompress.sv` agrees with Sail. The specification uses `decompress.sv` too, so the proof here cannot see a wrong expansion. `../units` assumes that the PC is even and `misa.C` is 1. The first is `inv_pcalign` (`SpecPC[0]` is 0) with `thm_pc` (each instruction retires from `SpecPC`). `misa` is read-only in the RTL, and `../sail` proves that it is constant in Sail.
 - `spec_equiv.sv` is a second, older link for RV32I: `rv32imc_spec` equals `rv32e_spec`, which `../../rv32e` proves equal to Sail. That reaches Sail only for x1–x15 and word-aligned jump targets.
 
@@ -80,20 +91,15 @@ The values come from the proofs in `../units`, whose theorems are `step4_thm` an
 
 Bits 12:11 of `mstatus` keep their old value when an unsupported mode is written, in both.
 
-## Known problems
+## Known problem
 
-The core breaks the ISA in these two places.
-For the first, the normal build specifies what the core does, exactly, so every other claim continues and any further change is still caught.
-Each `STRICT` build puts the ISA's behavior back for one problem, and `check.sh` requires it to fail from reset.
-When the RTL is fixed, that step reports FAIL. Then make the strict behavior the normal one.
-On a scratch copy of the RTL with problem 1 corrected, the first cycle and the induction pass with `STRICT_MINSTRET` defined.
+It needs `EXTERNAL_STALL_SUPPORTED` = 1, so the core of `config.vh` does not have it.
 
-1. **`minstret` (`STRICT_MINSTRET`).** A write to `minstreth` still lets the writing instruction increment `minstret`, and a write to `minstret` when it is 0xFFFFFFFF still carries into `minstreth`. Zicsr says the write is done instead of the increment, and Sail does that. [cvw#2227](https://github.com/openhwfoundation/cvw/pull/2227) fixes this; it was open on 2026-12-26.
-2. **Interrupt withdrawn during `ExternalStall` (`STRICT_INT`).** If an enabled interrupt appears while `ExternalStall` holds the pipeline and goes away before the stall ends, an instruction can turn into a NOP. An open pull request changes this. The proof stops if this happens, and `thm_withdrawn` proves that it stops only after `ExternalStall` and a falling interrupt input.
+**Interrupt withdrawn during `ExternalStall` (`STRICT_INT`).** If an enabled interrupt appears while `ExternalStall` holds the pipeline and goes away before the stall ends, an instruction can turn into a NOP. An open pull request changes this. `core_extstall` stops if it happens. `STRICT_INT` is the same build without that exception, and `check.sh` requires it to fail from reset. When the RTL is fixed, that step reports FAIL. Then remove the exception.
 
 ## Assumptions
 
-- The run starts with reset high. This is the only assumption in the elaborated design, also counting `src/`, and `../check.sh` checks that against `../assumptions.txt`; `div_equiv.sv` has the same one. Those under `GUIDE` only narrow the searches from reset for covers, mutants and known problem 2, to short directed programs. No proof is built with them.
+- The run starts with reset high. This is the only assumption in the elaborated design, also counting `src/`, and `../check.sh` checks that against `../assumptions.txt`; `div_equiv.sv` has the same one. Those under `GUIDE` only narrow the searches from reset for covers, mutants and the known problem, to short directed programs. No proof is built with them.
 - Nothing is claimed until reset has been high for two cycles in a row. After a one-cycle reset the core can run a wrong first instruction if a fetch was in its second half.
 - On paper: the proof tracks one arbitrary halfword of the IROM and one arbitrary word of the DTIM, so it holds for every one; and replacing the memories, register file, multiplier and divider by their models is sound.
 - On paper: `mem_equiv.sv` and `div_equiv.sv` prove the properties that `rom_model.sv`, `ram_model.sv` and `div_model.sv` promise, but do not instantiate those models. That the two lists are the same must be read. `regfile_equiv.sv` does instantiate its model.
@@ -105,7 +111,7 @@ On a scratch copy of the RTL with problem 1 corrected, the first cycle and the i
 - Which events `mhpmcounter3`–`6` count, and the value of `time` beyond its being `MTIME_CLINT`.
 - Which of an exception and an enabled interrupt in the same cycle is taken first. The proof accepts either.
 - What peripherals do, and everything else outside the core.
-- Synthesis, physical timing, and other configurations.
+- Synthesis, physical timing, and other configurations, except as said above for `EXTERNAL_STALL_SUPPORTED`.
 
 ## Running it
 
@@ -116,15 +122,22 @@ On a scratch copy of the RTL with problem 1 corrected, the first cycle and the i
 MUTANTS=1 ./check.sh <output directory>   # also check that changes to the RTL are caught
 ```
 
-The core induction takes about one minute of solver time on an idle machine; the covers and the known problems take most of the rest.
+The core induction takes about one minute of solver time on an idle machine; the covers and the known problem take most of the rest.
 
-`mutants.sh` makes one change at a time to a scratch copy of the RTL, 37 in all, and gives each one of four results:
+`mutants.sh` makes one change at a time to a scratch copy of the RTL, 41 in all, and gives each one of four results:
 
 | Result | Meaning | Changes |
 |---|---|---|
-| RESET | A program from reset breaks a theorem | 33 |
+| RESET | A program from reset breaks a theorem | 37 |
 | INDUCTION | Only the induction fails | 2: `tw_never` and `wfi_timeout`. Both break the theorem on the 2^16-cycle limit, which no search from reset can reach |
 | ASSUMED | The change adds an `assume` to `hazard.sv`, which no program can show. `../../common/assumptions.py` sees it | 1: `assume_nostall` |
 | MISSED | Everything passes | 1: `decomp_shared`, because the specification uses the same `decompress.sv`. `../units` catches it |
+
+All of them change the core of `config.vh`. Four put back a problem that this core no longer has:
+
+- `minstret_inc` and `minstreth_inc`: a write to one half of `minstret` no longer replaces the increment. `mcycleh_inc` is the same for `mcycleh`.
+- `stall_obeyed`: the core obeys `ExternalStall` although `EXTERNAL_STALL_SUPPORTED` is 0. A program then loses an instruction when an interrupt goes away during the stall.
+
+For `minstret_inc` and `stall_obeyed`, which need a directed program, the unchanged RTL has to pass the same search.
 
 Changes to the values that `mul.sv` and `div.sv` compute are not visible here either; `../units` covers them.

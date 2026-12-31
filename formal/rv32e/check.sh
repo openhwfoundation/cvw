@@ -11,12 +11,15 @@ case ${MUTANTS:-0} in 0 | 1) ;; *) echo "check.sh: MUTANTS is 0 or 1"; exit 1 ;;
 certify=$here/../common/certify.sh
 read -ra classes <<< "$(python3 "$here/sail/extract.py" --classes)"
 
+stall="with EXTERNAL_STALL_SUPPORTED = 1"    # in the core_extstall steps.  The others that have the core use config.vh, where it is 0
+
 if [ "${1:-}" = --steps ]; then
   printf '%s\n' "core induction" "core first cycle" "core covers"
+  printf "core_extstall %s $stall\n" induction "first cycle" covers
   for latch in 1 0; do printf "regfile LATCH_BASED=$latch %s\n" base induction; done
   printf 'sail %s\n' configuration programs "${classes[@]}" "${classes[@]/#/samples }"
   printf '%s\n' "sail "{enabled,decode}{,\ covers} "certificate sail "{enabled,decode} assumptions
-  for design in refine regfile1 regfile0 "${classes[@]/#/sail_}"; do
+  for design in refine core_extstall regfile1 regfile0 "${classes[@]/#/sail_}"; do
     printf "certificate $design.%s\n" base step
   done
   exit
@@ -46,10 +49,13 @@ solve() { sby_solve "$here/rv32e.sby" "$out" "$jobs" "$@"; }
 # rv32e.sby has the steps that need a solver.  The export of the whole decoder takes longest, so it runs beside the others.
 echo "== The RTL refines rv32e_spec"
 if [ "$jobs" -gt 1 ]; then sail/decode.sh "$out/decode" "$model" > "$out/decode.log" 2>&1 & jobs=$((jobs - 1)); else sail/decode.sh "$out/decode" "$model" > "$out/decode.log" 2>&1 || failed=1; fi
-solve core core_cover regfile1 regfile0
+solve core{,_cover} core_extstall{,_cover} regfile1 regfile0
 sby_half "core induction" "$out/sby_core" induction
 sby_half "core first cycle" "$out/sby_core" basecase
 sby_pass "core covers" "$out/sby_core_cover"
+sby_half "core_extstall induction $stall" "$out/sby_core_extstall" induction
+sby_half "core_extstall first cycle $stall" "$out/sby_core_extstall" basecase
+sby_pass "core_extstall covers $stall" "$out/sby_core_extstall_cover"
 for latch in 1 0; do
   sby_half "regfile LATCH_BASED=$latch base" "$out/sby_regfile$latch" basecase
   sby_half "regfile LATCH_BASED=$latch induction" "$out/sby_regfile$latch" induction
@@ -71,7 +77,7 @@ for part in enabled decode; do
 done
 
 echo "== Second solver, with proofs checked by cake_lpr, of the models that sby solved"
-{ printf '%s\n' "core refine 1" "regfile1 regfile1 2" "regfile0 regfile0 2"; for class in "${classes[@]}"; do echo "sail_$class sail_$class 1"; done; } |
+{ printf '%s\n' "core refine 1" "core_extstall core_extstall 1" "regfile1 regfile1 2" "regfile0 regfile0 2"; for class in "${classes[@]}"; do echo "sail_$class sail_$class 1"; done; } |
   xargs -P "$jobs" -L1 sh -c '"$0" "$1/sby_$2/model/design_prep.il" "$4" "$1/cert/$3"' "$certify" "$out" || failed=1
 
 (

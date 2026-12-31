@@ -35,7 +35,7 @@ mpp_legal|step|rv32imc_priv.sv|s/if \(CsrNew\[12:11\] == M . CsrNew\[12:11\] == 
 int_order|step|rv32imc_priv.sv|s/Pending\[0\] \? 5'd3 : 5'd7/Pending[1] ? 5'd7 : 5'd3/
 mret_mprv|step|rv32imc_priv.sv|s/S.MPRV & S.MPP == M/S.MPRV/
 user_counter|step|rv32imc_priv.sv|s/\(Num <= 5'd6 & S.CounterEn/(S.CounterEn/
-instret_write|step|rv32imc_priv.sv|s/N.Instret = \{S.Instret\[63:32\] .*, CsrNew\}/N.Instret[31:0] = CsrNew/
+instret_write|step|rv32imc_priv.sv|s/N.Instret = \{S.Instret\[63:32\], CsrNew\}/N.Instret[31:0] = CsrNew/
 instret_alu|step|rv32imc_priv.sv|s/if \(~S.Inhibit\[2\]\)/if (~S.Inhibit[2] \& (Sys + Csr + Load + Store != 0))/
 tvec_mode|step|rv32imc_priv.sv|s/\{CsrNew\[31:2\], 2'b00\}/{CsrNew[31:1], 1'b0}/
 inhibit_time|step|rv32imc_priv.sv|s/CsrNew\[6:0\] & 7'h7D/CsrNew[6:0]/
@@ -43,7 +43,7 @@ read_only|step|rv32imc_priv.sv|s/ & ~\(WriteReq & Adr\[11:10\] == 2'b11\)//
 tw_machine|step|rv32imc_priv.sv|s/WfiInstr & S.TW & S.Priv == U/WfiInstr \& S.TW/
 store_cause|step|rv32imc_priv.sv|s/Store \? 5'd7 : 5'd5/Store ? 5'd5 : 5'd7/
 fetch_tval|step|rv32imc_priv.sv|s/FetchFault \? FetchFaultAdr/FetchFault ? PC/
-known_minstret|step|rv32imc_priv.sv|s/KeepInc & ~S/1'b1 \& ~S/
+minstreth_inc|step|rv32imc_priv.sv|s/N.Instret = \{CsrNew, S.Instret\[31:0\]\}/N.Instret = {CsrNew, S.Instret[31:0] + {31'b0, ~S.Inhibit[2]}}/
 mip_seip|step|rv32imc_priv.sv|s/CsrVal\[3\]\} = IP;/CsrVal[3], CsrVal[9]} = {IP, IP[2]};/
 half_align|access|rv32imc_spec.sv|s/\(MemSize == 2'b01 & MemAdr\[0\]\) . //
 lb_sign|access|rv32imc_spec.sv|s/\{24\{LoadShift\[7\]\}\}/{24{LoadShift[6]}}/

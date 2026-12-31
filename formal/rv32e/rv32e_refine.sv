@@ -37,7 +37,16 @@ module rv32e_refine (
   logic [2:0]  HSIZE, HBURST;
   logic [1:0]  HTRANS;
 
+  // The core of config.vh ignores ExternalStall.  EXTSTALL builds the one that it can hold, as in the extstall_ derivatives.
+`ifdef EXTSTALL
+  function automatic cvw_t stallable(input cvw_t C);
+    stallable = C;
+    stallable.EXTERNAL_STALL_SUPPORTED = 1'b1;
+  endfunction
+  wallypipelinedcore #(stallable(P)) dut(.*);
+`else
   wallypipelinedcore #(P) dut(.*);
+`endif
 
   // The run starts in reset.  Reset may also be asserted again at any time.
   logic Started = 1'b0;
@@ -187,16 +196,22 @@ module rv32e_refine (
     end
   end
 
+`ifdef EXTSTALL
   // ExternalStall holds the pipeline
   always_comb if (~reset & ExternalStall) thm_extstall: assert (~Commit & dut.StallF & dut.StallD & dut.StallE & dut.StallM);
+`endif
 
-  // Progress: an instruction retires within 20 cycles that have HREADY = 1 and ExternalStall = 0.
+  // Progress: an instruction retires within 20 cycles that have HREADY = 1, and ExternalStall = 0 with EXTSTALL.
   // The other cycles in between may be any number.
   logic [5:0] Waited, Rank;
   logic [2:0] FetchLeft, DataLeft;
   always_ff @(posedge clk)
-    if (reset | Commit)               Waited <= '0;
+    if (reset | Commit) Waited <= '0;
+`ifdef EXTSTALL
     else if (HREADY & ~ExternalStall) Waited <= Waited + 6'd1;
+`else
+    else if (HREADY) Waited <= Waited + 6'd1;
+`endif
   always_comb if (~reset) thm_progress: assert (Waited < 6'd20);
 
   // Rank bounds the cycles left: 5 per pipeline advance still needed, less those spent on the current one
@@ -320,7 +335,7 @@ module rv32e_refine (
   ///////////////////////////////////////////
   // Reachability: the theorem is not vacuous
   ///////////////////////////////////////////
-  logic       Good, WasStoreA, WasTaken, Waited1, Stalled1, FetchWaited1, WasBoth;
+  logic       Good, WasStoreA, WasTaken, Waited1, FetchWaited1, WasBoth;
   logic [2:0] Commits;
   assign Good = Commit & ~Undefined & DefM & SpecPC[31:2] == A & ~StoredA;
   always_ff @(posedge clk)
@@ -330,13 +345,12 @@ module rv32e_refine (
       WasStoreA <= StoreM & AtAM & DefM & ~Undefined;
       WasTaken  <= TakenM & DefM & ~Undefined;
     end
-  // the instruction in M has met a wait state of its own transfer, or ExternalStall; a fetch has met a wait state
+  // the instruction in M has met a wait state of its own transfer; a fetch has met a wait state
   always_ff @(posedge clk)
-    if (reset | ~dut.StallW) {Waited1, Stalled1, WasBoth} <= '0;
+    if (reset | ~dut.StallW) {Waited1, WasBoth} <= '0;
     else begin
       WasBoth  <= WasBoth  | Arbitrate;                      // its transfer went before a fetch that started with it
       Waited1  <= Waited1  | LState == DATA & ~HREADY;
-      Stalled1 <= Stalled1 | ValidM & ExternalStall;
     end
   always_ff @(posedge clk) FetchWaited1 <= ~reset & (FetchWaited1 | DphValid & DphFetch & ~HREADY);
   for (genvar f = 0; f < 8; f++) begin : cov
@@ -366,9 +380,15 @@ module rv32e_refine (
     cov_ldwait:  cover (Good & LoadM & Waited1);
     cov_stwait:  cover (Good & StoreM & Waited1);
     cov_fetwait: cover (Good & RdWriteM & FetchWaited1);
+    cov_both:    cover (Good & LoadM & WasBoth);
+  end
+`ifdef EXTSTALL
+  logic Stalled1;                                            // the instruction in M has met ExternalStall
+  always_ff @(posedge clk) Stalled1 <= ~reset & dut.StallW & (Stalled1 | ValidM & ExternalStall);
+  always_comb begin
     cov_alustal: cover (Good & RdWriteM & ~LoadM & Stalled1);
     cov_ldstall: cover (Good & LoadM & Waited1 & Stalled1);
     cov_ststall: cover (Good & StoreM & Stalled1);
-    cov_both:    cover (Good & LoadM & WasBoth);
   end
+`endif
 endmodule

@@ -4,8 +4,11 @@
 # Variables: OUT; LIMIT, seconds for each task.  For mutants.sh: SRC, another src directory; GUIDE and DEPTH of core_theorem
 # SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 [tasks]
+# All tasks but the next two and STRICT_INT build the core of config.vh.  Those three set EXTERNAL_STALL_SUPPORTED to 1.
 core prove once
 core_theorem bmc
+core_extstall prove once
+core_extstall_cover cover
 # the covers in groups; the deepest are searched in a quiet environment, which only leaves out runs
 cover_alu cover
 cover_branch cover
@@ -20,8 +23,7 @@ guided_csr cover
 guided_wfi cover
 guided_div cover
 user_user cover
-# the known problems of the RTL, which README.md describes
-STRICT_MINSTRET bmc strict
+# the known problem of the core that ExternalStall can hold, which README.md describes
 STRICT_INT bmc strict
 spec bmc once
 spec_cover cover once
@@ -56,6 +58,7 @@ cover_trap: depth 18
 cover_fetch: depth 20
 guided_csr: depth 20
 cover_int: depth 22
+core_extstall_cover: depth 22
 guided_wfi: depth 30
 guided_div: depth 32
 user_user: depth 45
@@ -88,20 +91,21 @@ setundef -anyseq
 """
 # opt can leave undefined bits, which write_smt2 would read as 0; make them arbitrary too
 finish = tidy + "opt -full\n" + tidy + "opt_clean\ncheck -assert"
-covers = {
+covers = {                                         # of the core of config.vh, except the last
     "alu": "*.cov_op *.cov_opimm *.cov_srai *.cov_subsra",
     "branch": "*.cov_brt *.cov_brn",
     "muldiv": "*.cov_muldiv",
-    "bus": "*.cov_*bus cov_ldwait cov_stwait cov_alustal cov_ldstall cov_ststall",
+    "bus": "*.cov_*bus cov_ldwait cov_stwait",
     "tim": "*.cov_*tim",
     "trap": "*.cov_trap",
-    "int": "*.cov_int cov_vector cov_withdrawn",
+    "int": "*.cov_int cov_vector",
     "fetch": "cov_half cov_spill cov_fault2 cov_target cov_wrong cov_comp cov_undef cov_five",
     "misc": "cov_lui cov_auipc cov_jal cov_jalr cov_fence cov_stld",
     "csr": "cov_mret cov_intuser cov_csrw",
     "wfi": "cov_wfi cov_wfiint cov_late",
     "div": "cov_div17",
     "user": "cov_user cov_userctr cov_handler",
+    "extstall_cover": "cov_withdrawn cov_alustal cov_ldstall cov_ststall",      # with EXTERNAL_STALL_SUPPORTED = 1
 }
 sources = sorted(os.path.join(d, f) for d, _, names in os.walk(src) for f in names if f.endswith(".sv"))
 task = task or ""                                 # sby also reads this file without a task
@@ -147,7 +151,11 @@ elif task:
     kind, _, group = task.partition("_")
     # GUIDE of rv32imc_refine.sv narrows the runs
     guide = {"guided": 1, "user": 2}.get(kind) or {"STRICT_INT": 10, "core_theorem": os.environ.get("GUIDE")}.get(task)
-    defines = (f"-D{task} " if kind == "STRICT" else "") + (f"-DGUIDE={guide} " if guide else "")
+    defines = f"-DGUIDE={guide} " if guide else ""
+    if group.startswith("extstall") or task == "STRICT_INT":
+        defines += "-DEXTSTALL "                   # rv32imc_refine.sv then sets EXTERNAL_STALL_SUPPORTED to 1
+    if task == "STRICT_INT":
+        defines += "-DSTRICT_INT "
     output(f"""read_slang --allow-genblk-reference --top rv32imc_refine {include} {" ".join(f for f in sources if not unused(f))} {" ".join(models)} {defines}{here}/rv32imc_priv.sv {here}/rv32imc_spec.sv {here}/rv32imc_refine.sv
 hierarchy -check -top rv32imc_refine
 setundef -undriven -anyseq
@@ -165,7 +173,7 @@ select -set keep {" ".join("n:" + name for name in covers[group].split())}
 delete t:$cover @keep %d
 select -assert-min 1 t:$cover
 opt_clean -purge""")
-    elif task != "core":                           # without the helper invariants, to look for real failures from reset
+    elif task not in ("core", "core_extstall"):    # without the helper invariants, to look for real failures from reset
         output("""delete t:*assert* n:*inv_* %i
 select -assert-min 1 t:*assert* n:*thm_* %i""")
 --pycode-end--

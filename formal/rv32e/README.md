@@ -5,6 +5,8 @@ More exactly, the core refines the RV32E instructions extracted from that model,
 The proof covers programs of any length and any bus and stall timing.
 It does not change the RTL.
 
+The configuration is the one in `config/rv32e/config.vh`, unchanged. It has `EXTERNAL_STALL_SUPPORTED` = 0, so the core ignores `ExternalStall`.
+
 It is a first version.
 The limits below are part of the result.
 
@@ -17,21 +19,28 @@ For any program, starting from reset, until the program does something listed un
 - Each load or store makes exactly one data transfer on the bus, with the right address, size, direction, strobes and data. No other instruction makes one.
 - Every instruction fetch on the bus is a read of one aligned word, at the address of the fetch PC. This holds for any program, also one listed under *Not covered*.
 - Every transfer is a single one, and its address and control signals do not change while it waits for `HREADY`.
-- An instruction retires within 20 cycles in which the bus is ready and `ExternalStall` is low, however many other cycles come between them. If the bus or `ExternalStall` holds the core forever, nothing has to retire.
+- An instruction retires within 20 cycles in which the bus is ready, however many other cycles come between them. If the bus holds the core forever, nothing has to retire.
 
 `HREADY`, `ExternalStall`, `HRESP`, the interrupt inputs and undefined read data are arbitrary in every cycle.
 A read returns memory only in the byte lanes that its size and address name, and arbitrary data in the others, as AHB allows.
 
-### What a stall and a reset promise
+**Reset** may come at any time, and the statement starts again after it, with memory as it then is. A store writes memory when its bus transfer completes, which is before it retires. If reset comes between the two, the new run finds the stored value although the store never retired.
 
-- **`ExternalStall`** keeps every instruction from retiring and raises the stall signals of the Fetch, Decode, Execute and Memory stages. It does not freeze the core: a bus transfer goes on, so a store can reach memory during the stall, and a taken branch or jump can still flush the younger instructions.
-- **Reset** may come at any time, and the statement starts again after it, with memory as it then is. A store writes memory when its bus transfer completes, which is before it retires. If reset comes between the two, the new run finds the stored value although the store never retired.
+### With `EXTERNAL_STALL_SUPPORTED` = 1
+
+This parameter lets an external tracer stall the core through `ExternalStall`. The step `core_extstall` proves the same statement for `rv32e` with the parameter at 1, which `stallable` in `rv32e_refine.sv` sets, with two changes:
+
+- The 20 cycles count only while `ExternalStall` is low, too. If it holds the core forever, nothing has to retire.
+- `ExternalStall` keeps every instruction from retiring and raises the stall signals of the Fetch, Decode, Execute and Memory stages. It does not freeze the core: a bus transfer goes on, so a store can reach memory during the stall, and a taken branch or jump can still flush the younger instructions.
+
+The other steps do not depend on the parameter, because only `wallypipelinedcore.sv` reads it and none of them contains that file. The comparisons with Sail are built with `config.vh` or with no configuration, and `regfile_equiv.sv` with none.
 
 ## How it fits together
 
 | Step | Files | Method |
 |---|---|---|
 | The core refines `rv32e_spec` | `rv32e_refine.sv`, `rv32e_spec.sv` | One-step induction |
+| The same with `EXTERNAL_STALL_SUPPORTED` = 1 | `rv32e_refine.sv` with `EXTSTALL` | One-step induction |
 | The register file, latch and flop versions, matches its model | `regfile_equiv.sv`, `regfile_model.sv` | Two-step induction |
 | `rv32e_spec` agrees with the extracted Sail instructions on every instruction word | `sail/sail_equiv.sv` | One combinational check for each of ten instruction classes |
 | The extraction and `rv32e_spec` leave out no instruction of Sail's decoder but those listed below | `sail/rv32e_decode_equiv.sv` | One combinational check over all 2^32 words |

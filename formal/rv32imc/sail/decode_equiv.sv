@@ -45,7 +45,7 @@ module decode_equiv (
   logic        Trap, Ret, IntEnabled, Wfi, CsrWrite, IllegalInstr;
   logic [31:0] PrivPC, CsrVal, CsrNew;
   always_comb begin SM = S; SM.Priv = 2'b11; end
-  rv32imc_priv priv(.S(SM), .ExecNextPC(NextPC), .Counters('0), .IP('0), .TakeInt(1'b0), .Timeout(1'b0), .KeepInc(1'b0), .NextPC(PrivPC), .Raw(Raw), .*);
+  rv32imc_priv priv(.S(SM), .ExecNextPC(NextPC), .Counters('0), .IP('0), .TakeInt(1'b0), .Timeout(1'b0), .NextPC(PrivPC), .Raw(Raw), .*);
   assign IllegalInstr = Trap & N.Cause == 32'd2;
 
   // misa is read only here.  This is its reset value, and step_equiv.sv proves that no instruction changes it.

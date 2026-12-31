@@ -3,8 +3,11 @@
 # Variables: OUT; SRC, another src directory; LIMIT, seconds for each task; DEPTH, cycles of core_theorem for mutants.sh
 # SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 [tasks]
+# core is the core of config.vh.  core_extstall sets EXTERNAL_STALL_SUPPORTED to 1, and its covers are those that need the stall.
 core prove
 core_cover cover
+core_extstall prove
+core_extstall_cover cover
 regfile1 prove regfile
 regfile0 prove regfile
 --pycode-begin--
@@ -27,6 +30,8 @@ cover: mode cover
 cover: vcd off
 core: depth 1
 core_cover: depth 40
+core_extstall: depth 1
+core_extstall_cover: depth 40
 regfile: depth 6
 once: depth 1
 --pycode-begin--
@@ -59,13 +64,16 @@ if part == "core":
     files = sorted(os.path.join(d, f) for d, _, names in os.walk(src) for f in names if f.endswith(".sv"))
     # models replace the register file, and the memories named after their size are macros
     unused = lambda f: f.endswith(("/cvw.sv", "/ieu/regfile.sv")) or "/generic/mem/" in f and "x" in os.path.basename(f).partition("_")[2]
-    output(f"""read_slang --top rv32e_refine -I {root}/config/rv32e -I {root}/config/shared {src}/cvw.sv {" ".join(f for f in files if not unused(f))} {here}/regfile_model.sv {here}/regfile_shim.sv {here}/rv32e_spec.sv {here}/rv32e_refine.sv
+    defines = "-DEXTSTALL " if rest.startswith("extstall") else ""        # rv32e_refine.sv then sets EXTERNAL_STALL_SUPPORTED to 1
+    output(f"""read_slang --top rv32e_refine {defines}-I {root}/config/rv32e -I {root}/config/shared {src}/cvw.sv {" ".join(f for f in files if not unused(f))} {here}/regfile_model.sv {here}/regfile_shim.sv {here}/rv32e_spec.sv {here}/rv32e_refine.sv
 prep -top rv32e_refine -flatten
 select -assert-none t:*dlatch*
 select -assert-none t:*ff* r:CLK_POLARITY=0 %i
 async2sync
 chformal -lower
 {finish}""")
+    if rest == "extstall_cover":                   # core_cover has the others
+        output("select -set keep n:cov_alustal n:cov_ldstall n:cov_ststall\nchformal -assert -remove\ndelete t:$cover @keep %d\nselect -assert-count 3 t:$cover")
     if rest == "theorem":                          # without the helper invariants, to look for real failures from reset
         output("delete t:*assert* n:*inv_* %i\nselect -assert-min 1 t:*assert* n:*thm_* %i")
 elif part in ("regfile1", "regfile0"):

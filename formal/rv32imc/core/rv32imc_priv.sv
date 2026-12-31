@@ -37,7 +37,6 @@ module rv32imc_priv import rv32imc_pkg::*; (
   input  logic [2:0]        IP,             // interrupt inputs: external, timer, software
   input  logic              TakeInt,        // an interrupt is taken instead of the instruction
   input  logic              Timeout,        // WFI gives up waiting
-  input  logic              KeepInc,        // a write to half of minstret leaves the other half counting; the ISA has 0 (known problem)
   output csrs_t             N,              // state after it
   output logic [31:0]       NextPC,
   output logic              Trap, Ret,
@@ -151,9 +150,9 @@ module rv32imc_priv import rv32imc_pkg::*; (
           // Choice: an unsupported cause is stored without bits 30:5.  Sail keeps the old value.
           12'h342: N.Cause = {CsrNew[31], 26'b0, CsrNew[4:0]};
           12'h343: N.Tval = CsrNew;
-          // the write replaces the increment, unless KeepInc
-          12'hB02: N.Instret = {S.Instret[63:32] + {31'b0, KeepInc & ~S.Inhibit[2] & (&S.Instret[31:0])}, CsrNew};
-          12'hB82: N.Instret = {CsrNew, S.Instret[31:0] + {31'b0, KeepInc & ~S.Inhibit[2]}};
+          // a write to either half replaces the increment of the 64-bit counter
+          12'hB02: N.Instret = {S.Instret[63:32], CsrNew};
+          12'hB82: N.Instret = {CsrNew, S.Instret[31:0]};
           12'h323, 12'h324, 12'h325, 12'h326: N.Event[Num[2:0]] = CsrNew;
           default: ;
         endcase
