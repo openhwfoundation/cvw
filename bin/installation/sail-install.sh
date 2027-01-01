@@ -17,7 +17,7 @@
 ##
 ################################################################################################
 
-RISCV_SAIL_MODEL_VERSION=0.16 # Version riscv-arch-test (act4) generates expected results with
+RISCV_SAIL_MODEL_VERSION=0.17.1 # Version riscv-arch-test (act4) generates expected results with
 
 set -e # break on error
 # If run standalone, check environment. Otherwise, use info from main install script

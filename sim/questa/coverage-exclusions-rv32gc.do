@@ -505,3 +505,16 @@ ExcludeRows $HPTW e {{(NextWalkerState == L2_RD)_1} {(NextWalkerState == L3_RD)_
 # UPDATE_PTE writes the PTE that the same walk just read, with the LSU stalled so the line cannot be evicted: the
 # store hits in the D$, DCacheBusStallM is 0, and UPDATE_PTE never waits on itself.
 coverage exclude -scope $HPTW -linerange [TagLine ${SRC}/mmu/hptw.sv hptw-update-pte-wait] -item bs 1
+
+######################################################################################################
+# NOEXTSTALL: no external stall (EXTERNAL_STALL_SUPPORTED = 0)
+######################################################################################################
+
+# A trap drops every other stall (hazard.sv), so TrapM, which is also FlushW, is never high while StallW is high.
+ExcludeRows $CNT e {StallW_1} [TagLine ${SRC}/privileged/csrc.sv csrc-interrupt-event]
+ExcludeRows /core/lsu c {FlushW_1} [TagLine ${SRC}/lsu/lsu.sv lsu-access-done]
+
+# Nothing stalls Memory while a divider is in DONE.  A divide starts only with StallM = 0, so the instruction in
+# Fetch has finished its fetch and page table walk and stays there, and Memory holds the bubble behind the divide.
+coverage exclude -scope $FPU/fdivsqrt/fdivsqrtfsm -linerange [TagLine ${SRC}/fpu/fdivsqrt/fdivsqrtfsm.sv fdivsqrt-done-hold] -item bs 1
+coverage exclude -scope /core/mdu/mdu/div/div -linerange [TagLine ${SRC}/mdu/div.sv div-done-hold] -item bs 1

@@ -130,7 +130,7 @@ module div import cvw::*; #(parameter cvw_t P) (
       end
       step <= step + 1;
     end else if (state == DONE) begin
-      if (StallM) state <= DONE;
+      if (StallM) state <= DONE; // exclusion-tag: div-done-hold
       else        state <= IDLE;
     end
 endmodule
