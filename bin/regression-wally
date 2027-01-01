@@ -79,8 +79,9 @@ deriv_coverage_tests = {
 # Coverage-targeted tests that use the testbench's ExternalStall injector.  The core ignores ExternalStall in the
 # base configurations, so the nightly regression also runs them on extstall_<config>, which enables it.
 extstall_tests = {
-    "rv64gc":  ["divflushstall", "hpmtrapcount", "intextstall", "trapcsrstall", "wfiStallWake"],
-    "rv32gc":  ["divflushstall32", "fpdecode", "hpmstallint", "intwalkstall"],
+    "rv64gc":  ["divflushstall", "excextstall", "faultfetchstall", "hpmtrapcount", "intextstall", "trapcsrstall",
+                "walkfaultstall", "wfiStallWake"],
+    "rv32gc":  ["divflushstall32", "fpdecode", "hpmstallint", "intwalkstall", "stallexception", "walkfaultstall"],
     "rv32imc": ["extstall"],
 }
 
