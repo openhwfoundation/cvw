@@ -26,6 +26,7 @@ module privdec import cvw::*; #(parameter cvw_t P) (
   input  logic [1:0]   PrivilegeModeW,                      // current privilege level
   input  logic         STATUS_TSR, STATUS_TVM, STATUS_TW,   // status bits
   input  logic         IntPendingM,                         // a locally enabled interrupt is pending: ends any wait
+  input  logic         CommittedM,                          // LSU busy: with a wfi in M, a page table walk for the fetch behind it
   output logic         IllegalInstrFaultM,                  // Illegal instruction
   output logic         EcallFaultM, BreakpointFaultM,       // Ecall or breakpoint; traps without retiring
   output logic         sretM, mretM, RetM,                  // return instructions
@@ -99,10 +100,12 @@ module privdec import cvw::*; #(parameter cvw_t P) (
   // so it never outlives its wfi.  It saturates at WFI_TIMEOUT_BIT, the time limit.
   if (P.U_SUPPORTED) begin : waitcnt
     logic [P.WFI_TIMEOUT_BIT:0] WaitCount, WaitCountNext;
+    logic                       TWLimitM;                   // a wfi has a time limit, and its trap may be taken
     assign WaitCountNext = StallM ? WaitCount + {{P.WFI_TIMEOUT_BIT{1'b0}}, WaitM & ~WaitCount[P.WFI_TIMEOUT_BIT]} : '0;
     flopr #(P.WFI_TIMEOUT_BIT+1) waitcountreg(clk, reset, WaitCountNext, WaitCount);
-    assign TWTimeoutM = wfiM & ((STATUS_TW & PrivilegeModeW != P.M_MODE) | (P.S_SUPPORTED & PrivilegeModeW == P.U_MODE)) & // exclusion-tag: pmd-tw-timeout
-                        WaitCount[P.WFI_TIMEOUT_BIT];
+    // The trap waits for the end of a page table walk for the fetch behind the wfi, which it would cut off
+    assign TWLimitM   = ((STATUS_TW & PrivilegeModeW != P.M_MODE) | (P.S_SUPPORTED & PrivilegeModeW == P.U_MODE)) & ~CommittedM;
+    assign TWTimeoutM = wfiM & TWLimitM & WaitCount[P.WFI_TIMEOUT_BIT]; // exclusion-tag: pmd-tw-timeout
   end else assign TWTimeoutM = 1'b0;
 
   // Set once the wfi in M has waited, and held until M advances.  An interrupt that ends the wait is then

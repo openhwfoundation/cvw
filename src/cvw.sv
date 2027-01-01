@@ -245,6 +245,9 @@ typedef struct packed {
   logic         USE_SRAM;
   logic         LATCH_BASED_REGISTERFILE;
 
+  // Tracing
+  logic         EXTERNAL_STALL_SUPPORTED; // an external RVVI tracer can stall the core through ExternalStall
+
   // constants defining different privilege modes
   // defined in Table 1.1 of the privileged spec
   logic [1:0]   M_MODE;

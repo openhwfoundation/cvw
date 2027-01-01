@@ -56,6 +56,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
 
   logic                          StallF, StallD, StallE, StallM, StallW;
   logic                          FlushD, FlushE, FlushM, FlushW;
+  logic                          ExtStall;
   logic                          TrapM, RetM;
 
   // signals that must connect through DP
@@ -303,12 +304,15 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
             HWSTRB, HWRITE, HSIZE, HBURST, HPROT, HTRANS, HMASTLOCK} = '0;
   end
 
+  // Only an external RVVI tracer stalls the core; use ExtStall, not ExternalStall, everywhere in the core
+  assign ExtStall = P.EXTERNAL_STALL_SUPPORTED & ExternalStall;
+
   // global stall and flush control
   hazard hzu(
     .BPWrongE, .BPRedirectD, .CSRWriteFenceM, .RetM, .TrapM,
     .StructuralStallD,
     .LSUStallM, .IFUStallF,
-    .FPUStallD, .ExternalStall,
+    .FPUStallD, .ExternalStall(ExtStall),
     .DivBusyE, .FDivBusyE,
     .WaitM,
     .DebugMode, .DebugHaltFlush, .DebugResumeFlush,

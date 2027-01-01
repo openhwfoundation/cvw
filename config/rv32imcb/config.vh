@@ -233,4 +233,7 @@ localparam logic SDEXT_SUPPORTED = 0;
 // Trig
 localparam logic SDTRIG_SUPPORTED = 0;
 
+// Tracing
+localparam logic EXTERNAL_STALL_SUPPORTED = 0; // an external RVVI tracer can stall the core through ExternalStall
+
 `include "config-shared.vh"
