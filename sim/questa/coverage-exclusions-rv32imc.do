@@ -196,6 +196,8 @@ ExcludeRows /core/lsu e {LoadPageFaultM_1 StoreAmoPageFaultM_1}
 ExcludeRows /core/lsu e {SelHPTW_1 LSULoadPageFaultM_1 LSUStoreAmoPageFaultM_1}
 ExcludeRows /core/lsu e {HPTWStall_1}
 ExcludeRows /core/lsu e {HPTWFlushW_1}
+# DTLBMissM = 0 without a TLB, so IntSquashM never decides DTLBMissOrUpdateDAM.
+ExcludeRows /core/lsu e {DTLBMissM_1 IntSquashM_*}
 ExcludeRows /core/lsu e {SelHPTW_1} [TagLine ${SRC}/lsu/lsu.sv lsu-gated-stall]
 # CommittedM's walker term and the hold-access logic: MemAccessDoneM is tied to 0 without the walker
 # (lsu.sv), so HoldAccessM = 0 and the read data mux always selects ReadDataM.  (DCacheCommittedM: NOCACHE.)
