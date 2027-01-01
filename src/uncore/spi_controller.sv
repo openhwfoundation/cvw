@@ -112,10 +112,12 @@ module spi_controller (
   assign HasINTERXFR = interxfr > 8'b0;
 
   // Have we hit full delay for any of the delays?
-  assign EndOfCSSCK = (DelayCounter == cssck) & (CurrState == CSSCK);
-  assign EndOfSCKCS = (DelayCounter == sckcs) & (CurrState == SCKCS);
-  assign EndOfINTERCS = (DelayCounter == intercs) & (CurrState == INTERCS);
-  assign EndOfINTERXFR = (DelayCounter == interxfr) & (CurrState == INTERXFR);
+  // >= in case a delay is lowered while it is counted
+  assign EndOfCSSCK    = (DelayCounter >= cssck)    & (CurrState == CSSCK);
+  assign EndOfSCKCS    = (DelayCounter >= sckcs)    & (CurrState == SCKCS);
+  // The next frame waits until SPICLK has the inactive level of a new sckmode
+  assign EndOfINTERCS  = (DelayCounter >= intercs)  & (CurrState == INTERCS) & (SPICLK == SckMode[1]);
+  assign EndOfINTERXFR = (DelayCounter >= interxfr) & (CurrState == INTERXFR);
 
   assign EndOfDelay = EndOfCSSCK | EndOfSCKCS | EndOfINTERCS | EndOfINTERXFR;
 
