@@ -192,7 +192,7 @@ module spi_controller (
   // Possible pulses for all edge types. Combined with SPICLK to get
   // edges for different phase and polarity modes.
   assign ShiftEdgePulse = EdgePulse & ~LastBit;
-  assign SampleEdgePulse = EdgePulse & (NextState == TRANSMIT);
+  assign SampleEdgePulse = EdgePulse;
   assign EndOfFramePulse = EdgePulse & LastBit;
 
   // Delay ShiftEdge and SampleEdge by a half PCLK period

@@ -19,6 +19,8 @@
 //          5. sckmode written during a frame while more frames wait.  The next frame must start from the new
 //             inactive level of SCK, also with the shortest delays; otherwise its first edge is lost.
 //          6. A delay lowered while it is counted ends soon, rather than after the counter wraps.
+//          7. csmode, csid, csdef or interxfr written at the end of a frame at sckdiv = 0.  The next frame must still
+//             receive its first bit.
 //
 // A component of the CORE-V-WALLY configurable RISC-V project.
 // https://github.com/openhwfoundation/cvw
@@ -31,37 +33,13 @@
 #include "WALLY-TEST-LIB.h"
 #include "WALLY-spi.h"
 
-// NEWMODE div, intercs, mode0, mode1: three frames, with sckmode changed at each of SWEEP times.  Append the number of
-// wrong bytes to the signature.
-.equ SWEEP, 48                      // nops, about three frames at sckdiv = 0
-.macro NEWMODE div, intercs, mode0, mode1
-    SPIW SPI_SCKDIV, \div
-    SPIW SPI_DELAY1, \intercs
-    li s1, 0                        // nops before the write
-    li s2, 0                        // wrong bytes
-1:
-    SPIW SPI_SCKMODE, \mode0
-    DELAY 60
-    li s3, 0xA5
-    li s4, 0xC5
-    li s5, 0x3C
-    li s6, \mode1
-    mv a0, s1
-    sw s3, SPI_TXDATA(s0)
-    sw s4, SPI_TXDATA(s0)
-    sw s5, SPI_TXDATA(s0)
-    jal ra, spi_nops
-    sw s6, SPI_SCKMODE(s0)
-    WAIT_RX 2
-.irp sent, s3, s4, s5
-    SPIR SPI_RXDATA
-    xor t2, t2, \sent
-    snez t2, t2
-    add s2, s2, t2
-.endr
-    addi s1, s1, 1
-    li t2, SWEEP
-    blt s1, t2, 1b
+// CHANGE reg, before, after: three frames, with \reg changed at each of SWEEP times.  Append the number of wrong bytes
+// to the signature.
+.macro CHANGE reg, before, after
+    addi s6, s0, \reg
+    li s7, \before
+    li s8, \after
+    jal ra, change
     SIGRE s2, 0
 .endm
 
@@ -171,10 +149,12 @@ EXPECT_BEGIN
     SPIW SPI_DELAY0, 0
 .irp div, 0, 1, 2
 .irp intercs, 0, 1
-    NEWMODE \div, \intercs, 0, 3
-    NEWMODE \div, \intercs, 1, 3
-    NEWMODE \div, \intercs, 2, 1
-    NEWMODE \div, \intercs, 3, 1
+    SPIW SPI_SCKDIV, \div
+    SPIW SPI_DELAY1, \intercs
+    CHANGE SPI_SCKMODE, 0, 3
+    CHANGE SPI_SCKMODE, 1, 3
+    CHANGE SPI_SCKMODE, 2, 1
+    CHANGE SPI_SCKMODE, 3, 1
 .endr
 .endr
     SPIW SPI_SCKMODE, 0
@@ -190,9 +170,65 @@ EXPECT_BEGIN
     SHORTEN SPI_DELAY1, 0x00400001, 0x00010001, 2   // interxfr
     SPIW SPI_DELAY1, 0x00000001
 
+// ---------------- 7. A setting of a held chip select written between two frames at sckdiv = 0 ----------------
+    SPIW SPI_SCKDIV, 0
+    SPIW SPI_DELAY0, 0x00010001
+.irp mode, 0, 1, 2, 3
+    SPIW SPI_SCKMODE, \mode
+    CHANGE SPI_CSMODE, 2, 0
+    SPIW SPI_CSMODE, 2
+    CHANGE SPI_CSID, 0, 1
+    SPIW SPI_CSID, 0
+    CHANGE SPI_CSDEF, 0xF, 0xE
+    SPIW SPI_CSDEF, 0xF
+    CHANGE SPI_DELAY1, 0x00000001, 0x00010001
+    SPIW SPI_DELAY1, 0x00000001
+    SPIW SPI_CSMODE, 0
+.endr
+    SPIW SPI_SCKMODE, 0
+    SPIW SPI_RXMARK, 0
+    SPIW SPI_SCKDIV, 3
+
 END_TESTS
 
 SPI_HELPERS
+
+// change: send three frames and write s8 to the register at s6, which held s7, after n nops, for n = 0 to SWEEP-1.
+// Returns s2 = number of wrong bytes.  The nops are here, next to the write, so that it can reach each cycle.
+.equ SWEEP, 48                      // about three frames at sckdiv = 0
+change:
+    mv a4, ra
+    li s1, 0                        // n
+    li s2, 0                        // wrong bytes
+    li s3, 0xA5                     // the first bit of a byte differs from the last bit of the byte before
+    li s4, 0x5A
+    li s5, 0x96
+1:
+    sw s7, 0(s6)
+    DELAY 60
+    la t2, change_write
+    slli t3, s1, 2
+    sub t2, t2, t3
+    sw s3, SPI_TXDATA(s0)
+    sw s4, SPI_TXDATA(s0)
+    sw s5, SPI_TXDATA(s0)
+    jr t2
+    .rept SWEEP
+    nop
+    .endr
+change_write:
+    sw s8, 0(s6)
+    WAIT_RX 2
+.irp sent, s3, s4, s5
+    SPIR SPI_RXDATA
+    xor t2, t2, \sent
+    snez t2, t2
+    add s2, s2, t2
+.endr
+    addi s1, s1, 1
+    li t2, SWEEP
+    blt s1, t2, 1b
+    jr a4
 
 TEST_STACK_AND_DATA
 
