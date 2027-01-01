@@ -64,7 +64,7 @@ module fdivsqrtfsm import cvw::*; #(parameter cvw_t P) (
       if (step == 1 | WZeroE) state <= DONE; // finished steps or terminate early on zero residual
       step <= step - 1;
     end else if (state == DONE) begin
-      if (StallM) state <= DONE;
+      if (StallM) state <= DONE; // exclusion-tag: fdivsqrt-done-hold
       else        state <= IDLE;
     end
   end
