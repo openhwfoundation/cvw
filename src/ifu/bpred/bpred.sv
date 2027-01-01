@@ -39,6 +39,7 @@ module bpred import cvw::*; #(parameter cvw_t P) (
   input  logic              BranchD, BranchE,
   input  logic              JumpD, JumpE,
   input  logic              PCSrcE,                    // Execution stage branch is taken
+  input  logic              PCSrcM,                    // Memory stage branch is taken (flop in ifu, shared with Sdext)
   input  logic [P.XLEN-1:0] IEUAdrE,                   // The branch/jump target address
   input  logic [P.XLEN-1:0] IEUAdrM,                   // The branch/jump target address
   input  logic [P.XLEN-1:0] PCLinkE,                   // The address following the branch instruction. (AKA Fall through address)
@@ -86,7 +87,6 @@ module bpred import cvw::*; #(parameter cvw_t P) (
     logic [P.XLEN-1:0]       PCCorrectE;
 
     logic                    BPBTAWrongM;
-    logic                    PCSrcM;
 
     // Part 1 branch direction prediction
     if (P.BPRED_TYPE == BP_TWOBIT) begin : Predictor
@@ -123,8 +123,6 @@ module bpred import cvw::*; #(parameter cvw_t P) (
         .PCNextF, .PCM, .BPDirF, .BPDirWrongE,
         .BranchE, .BranchM, .PCSrcE);
     end
-
-    flopenrc #(1) PCSrcMReg(clk, reset, FlushM, ~StallM, PCSrcE, PCSrcM);
 
     // Part 2 Branch target address prediction
     // BTB contains target address for all CFI

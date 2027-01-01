@@ -24,6 +24,7 @@ module hazard (
   input  logic FPUStallD, ExternalStall,
   input  logic DivBusyE, FDivBusyE,
   input  logic  WaitM,                 // wfi in M is waiting for an interrupt
+  input  logic DebugMode, DebugHaltFlush, DebugResumeFlush,
   // Stall & flush outputs
   output logic StallF, StallD, StallE, StallM, StallW,
   output logic FlushD, FlushE, FlushM, FlushW
@@ -52,9 +53,14 @@ module hazard (
   // Similarly, CSR writes and fences flush all subsequent instructions and refetch them in light of the new operating modes and cache/TLB contents
   // Branch misprediction is found in the Execute stage and must flush the next two instructions.
   //   However, an active division operation resides in the Execute stage, and when the BP incorrectly mispredicts the divide as a taken branch, the divide must still complete
-  assign FlushDCause = TrapM | RetM | CSRWriteFenceM | BPWrongE;
-  assign FlushECause = TrapM | RetM | CSRWriteFenceM | (BPWrongE & ~(DivBusyE | FDivBusyE)); // exclusion-tag: hzu-flushe-cause
-  assign FlushMCause = TrapM | RetM | CSRWriteFenceM;
+  // In Debug Mode, when the DPC register is changed, the Prorgram Counter is set to the new DPC value upon resume.
+  //   When this happens, previous stages need to be flushed so as to not conflict with the execution at the new PC.
+  //   For example, if a jump instruction completes in the execute stage, it will override DPC setting the Program Counter.
+  //   DebugResume will only go high and flush the contents of the D and E stages when DPC has actually been changed, not just on
+  //   any resume.
+  assign FlushDCause = TrapM | RetM | CSRWriteFenceM | BPWrongE | DebugResumeFlush;
+  assign FlushECause = TrapM | RetM | CSRWriteFenceM | (BPWrongE & ~(DivBusyE | FDivBusyE)) | DebugResumeFlush; // exclusion-tag: hzu-flushe-cause
+  assign FlushMCause = TrapM | RetM | CSRWriteFenceM | DebugHaltFlush | DebugResumeFlush;
   assign FlushWCause = TrapM;
 
   // Stall causes
@@ -69,7 +75,8 @@ module hazard (
   assign StallFCause = 1'b0;
   assign StallDCause = (StructuralStallD | FPUStallD) & ~FlushDCause;
   assign StallECause = (DivBusyE | FDivBusyE) & ~FlushECause; // exclusion-tag: hzu-stalle-cause
-  assign StallMCause = 1'b0;
+  // DebugMode holds the halted hart in M: the instruction in W retires and the M stage stalls until resume.
+  assign StallMCause = DebugMode;
   // Need to gate IFUStallF when the equivalent FlushFCause = FlushDCause = 1.
   // assign StallWCause = ((IFUStallF & ~FlushDCause) | LSUStallM) & ~FlushWCause;
   // Because FlushWCause is a strict subset of FlushDCause, FlushWCause is factored out.
@@ -81,9 +88,7 @@ module hazard (
   // coverage on
   assign StallD = StallDCause | StallE;
   assign StallE = StallECause | StallM;
-  // coverage off: StallMCause is always 0
   assign StallM = StallMCause | StallW;
-  // coverage on
   assign StallW = StallWCause;
 
   // detect the first stage that is not stalled

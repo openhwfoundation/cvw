@@ -48,6 +48,21 @@ EXT_MEM_RANGE       64'h7FFFFFFF
 SDC_SUPPORTED       1
 PLIC_SDC_ID         32'd20
 BPRED_SIZE          32'd12
+DEBUG_SUPPORTED     1
+SDEXT_SUPPORTED     1
+SDTRIG_SUPPORTED    1
+
+# RV32GC with Debug Mode supported
+deriv debug32 rv32gc
+DEBUG_SUPPORTED 1
+SDEXT_SUPPORTED 1
+SDTRIG_SUPPORTED 1
+
+# RV64GC with Debug Mode supported
+deriv debug64 rv64gc
+DEBUG_SUPPORTED 1
+SDEXT_SUPPORTED 1
+SDTRIG_SUPPORTED 1
 
 deriv fpgaArtyA7 fpga
 EXT_MEM_RANGE       64'h0FFFFFFF
@@ -521,8 +536,8 @@ ICACHE_WAYSIZEINBYTES 32'd4096
 ICACHE_LINELENINBITS 32'd512
 
 deriv way_2_4096_512_rv32gc way_1_4096_512_rv32gc
-DCACHE_NUMWAYS      32'd1
-ICACHE_NUMWAYS      32'd1
+DCACHE_NUMWAYS      32'd2
+ICACHE_NUMWAYS      32'd2
 
 deriv way_4_4096_512_rv32gc way_1_4096_512_rv32gc
 DCACHE_NUMWAYS      32'd4
@@ -549,8 +564,8 @@ ICACHE_WAYSIZEINBYTES 32'd4096
 ICACHE_LINELENINBITS 32'd512
 
 deriv way_2_4096_512_rv64gc way_1_4096_512_rv64gc
-DCACHE_NUMWAYS      32'd1
-ICACHE_NUMWAYS      32'd1
+DCACHE_NUMWAYS      32'd2
+ICACHE_NUMWAYS      32'd2
 
 deriv way_4_4096_512_rv64gc way_1_4096_512_rv64gc
 DCACHE_NUMWAYS      32'd4
@@ -601,6 +616,16 @@ BIGENDIAN_SUPPORTED 1
 
 deriv bigendian_rv64gc rv64gc
 BIGENDIAN_SUPPORTED 1
+
+# The stall/flush tests that drive ExternalStall need it enabled, as does the RVVI tracer (wsim --rvvi, FPGA)
+deriv extstall_rv32imc rv32imc
+EXTERNAL_STALL_SUPPORTED 1
+
+deriv extstall_rv32gc rv32gc
+EXTERNAL_STALL_SUPPORTED 1
+
+deriv extstall_rv64gc rv64gc
+EXTERNAL_STALL_SUPPORTED 1
 
 deriv zaamo_rv32gc rv32gc
 ZALRSC_SUPPORTED    0

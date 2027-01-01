@@ -78,6 +78,11 @@ module testbench;
   string       UART_LOG_FILE;
   integer      UART_LOG;
 
+  // Debugger signals
+  logic        tck, tms, tdi, tdo;
+  logic        trstn; // JTAG TRST, active low, from the debugger
+  logic        sysreset_req; // mid-test core reset, from the debugger
+
   // DUT signals
   logic [P.AHBW-1:0]    HRDATAEXT;
   logic                 HREADYEXT, HRESPEXT;
@@ -110,6 +115,7 @@ module testbench;
   string  ProgramAddrMapFile, ProgramLabelMapFile; // label maps used by functionName for debug tracing
 
   int test, i, errors, totalerrors;
+  int unsigned DebuggerErrors;
 
   string outputfile;
   integer outputFilePointer;
@@ -137,6 +143,11 @@ module testbench;
   byte header[0:4];
   byte readBytes;
 
+  // Debug tests: an ELF may come with a JTAG testvector file (.tv) that the debugger replays.
+  // +DEBUGFILE=<tv> names it for a single-ELF run; +TVDIR=<dir> holds <test>.tv for each <test>.elf.
+  string debugfile, tvdir;
+  logic  DebugTestActive;        // +DEBUGFILE or +TVDIR was given: every test in the run is a debug test
+
   initial begin
     // look for arguments passed to simulation, or use defaults
     if (!$value$plusargs("TEST=%s", TEST))
@@ -149,6 +160,17 @@ module testbench;
     if (!$value$plusargs("sim_log_prefix=%s", sim_log_prefix)) begin
         sim_log_prefix = "";  // Assign default value if not passed
     end
+
+
+    // JTAG testvectors for debug tests
+    if (!$value$plusargs("DEBUGFILE=%s", debugfile))
+      debugfile = "none";
+    if (!$value$plusargs("TVDIR=%s", tvdir))
+      tvdir = "none";
+    DebugTestActive = (debugfile != "none") | (tvdir != "none");
+    if (DebugTestActive & !P.DEBUG_SUPPORTED)
+      $fatal(1, "+DEBUGFILE or +TVDIR was given, but this configuration has no debug support");
+
     if (!$value$plusargs("UART_LOG=%d", UART_LOG))
       UART_LOG = (TEST == "buildroot"); // Default to true for buildroot test, false otherwise
     if (!$value$plusargs("UART_LOG_FILE=%s", UART_LOG_FILE))
@@ -234,6 +256,8 @@ module testbench;
   logic [P.XLEN-1:0] tohost_addr, begin_signature_addr; // for the test being run; 0 if it lacks the symbol
   integer uartoutfile;
 
+  string  debugger_filename;
+
 
   assign ResetThreshold = 3'd5;
 
@@ -268,7 +292,8 @@ module testbench;
   // fsm output control logic
   assign reset_ext = CurrState == STATE_TESTBENCH_RESET | CurrState == STATE_INIT_TEST |
                      CurrState == STATE_RESET_MEMORIES | CurrState == STATE_RESET_MEMORIES2 |
-                     CurrState == STATE_LOAD_MEMORIES | CurrState ==STATE_RESET_TEST;
+                     CurrState == STATE_LOAD_MEMORIES | CurrState ==STATE_RESET_TEST |
+                     sysreset_req;
   // this initialization is very expensive, only do it for coremark.
   assign ResetMem = (CurrState == STATE_RESET_MEMORIES | CurrState == STATE_RESET_MEMORIES2) & TEST == "coremark";
   assign LoadMem = CurrState == STATE_LOAD_MEMORIES;
@@ -331,6 +356,9 @@ module testbench;
         begin_signature_addr = 0;
       end else
         findSymbols(ProgramAddrMapFile, ProgramLabelMapFile, tohost_addr, begin_signature_addr);
+      // The debugger reads its .tv when reset falls at the start of the test
+      debugger_filename = (TEST == "buildroot" | TEST == "fpga") ? "none" : debugTvFor(elffilename);
+      if (DebugTestActive) $display("Debug testvectors: %s", debugger_filename);
       // Open UART log file if enabled (buildroot defaults to on, override with +UART_LOG=1)
       if (UART_LOG) begin
         uartoutfilename = UART_LOG_FILE;
@@ -361,10 +389,12 @@ module testbench;
         `ifdef USE_TREK_DV
           $display("Breker test is done.");
         `else
-          if (TohostValue == 1) $display("%s succeeded.  Brilliant!!!", elffilename);
+          // A debug test also fails if a DMI response differs from its .tv (DebuggerErrors is 0 without a debugger)
+          if (TohostValue == 1 & DebuggerErrors == 0) $display("%s succeeded.  Brilliant!!!", elffilename);
           else begin
             if (TohostValue == 0) $display("  Error on test %s: halted without reporting a result to tohost", elffilename);
-            else $display("  Error on test %s: tohost = %0d (test exit code %0d)", elffilename, TohostValue, TohostValue >> 1);
+            else if (TohostValue != 1) $display("  Error on test %s: tohost = %0d (test exit code %0d)", elffilename, TohostValue, TohostValue >> 1);
+            if (DebuggerErrors != 0) $display("  Error on test %s: %0d DMI mismatches", elffilename, DebuggerErrors);
             $display("%s failed. :(", elffilename);
             totalerrors = totalerrors + 1;
           end
@@ -539,11 +569,23 @@ module testbench;
 
   end
 
+  if (P.DEBUG_SUPPORTED) begin
+    debugger #(P) debugger(.clk, .reset, .tck, .tms, .tdi, .trstn, .sysreset_req, .tdo, .filename(debugger_filename), .DebuggerErrors);
+  end else begin
+    assign trstn = 1;
+    assign sysreset_req = 0;
+    assign tck = 1;
+    assign tdi = 0;
+    assign tms = 0;
+    assign DebuggerErrors = 0;
+  end
+
   wallypipelinedsoc  #(P) dut(.clk, .reset_ext, .reset, .ExternalStall,
     .HRDATAEXT, .HREADYEXT, .HRESPEXT, .HSELEXT,
     .HCLK, .HRESETn, .HADDR, .HWDATA, .HWSTRB, .HWRITE, .HSIZE, .HBURST, .HPROT,
     .HTRANS, .HMASTLOCK, .HREADY, .GPIOIN, .GPIOOUT, .GPIOEN,
-    .UARTSin, .UARTSout, .SPIIn, .SPIOut, .SPICS, .SPICLK, .SDCIn, .SDCCmd, .SDCCS, .SDCCLK, .PWMGPIO);
+    .UARTSin, .UARTSout, .SPIIn, .SPIOut, .SPICS, .SPICLK, .SDCIn, .SDCCmd, .SDCCS, .SDCCLK, .PWMGPIO,
+    .tck, .tms, .tdi, .trstn, .tdo);
 
   // generate clock to sequence tests
   always begin
@@ -557,6 +599,8 @@ module testbench;
 
     logic [3:0]                                       mii_txd;
     logic                                             mii_tx_en, mii_tx_er;
+
+    initial assert (P.EXTERNAL_STALL_SUPPORTED) else $fatal(1, "--rvvi needs a configuration with EXTERNAL_STALL_SUPPORTED = 1, such as extstall_rv64gc");
 
     rvvitbwrapper #(P, MAX_CSRS, RVVI_INIT_TIME_OUT, RVVI_PACKET_DELAY)
     rvvitbwrapper(.clk, .reset, .RVVIStall(ExternalStall), .mii_tx_clk(clk), .mii_txd, .mii_tx_en, .mii_tx_er,
@@ -584,7 +628,8 @@ module testbench;
 
   // Optional ExternalStall injector for directed tests of stall/flush interactions.  Inactive unless the
   // program retires the custom-use HINT slti x0, x0, imm with imm = {length[5:0], delay[5:0]}: delay cycles
-  // later, ExternalStall is held for length cycles.
+  // later, ExternalStall is held for length cycles.  The core ignores it unless EXTERNAL_STALL_SUPPORTED = 1, as in
+  // the extstall_* derivative configurations.
   if (!RVVI_SYNTH_SUPPORTED) begin : stallinjector
     logic [5:0] StallDelay, StallLength;
     always_ff @(posedge clk)
@@ -666,7 +711,8 @@ module testbench;
     end
   end
   always @(posedge clk) begin
-    TestComplete <= ((InstrM == 32'h6f) & dut.core.InstrValidM ) | TohostWrite; // |
+    // A debug test parks in jump-to-self loops while the debugger works, so it ends only at tohost
+    TestComplete <= ((InstrM == 32'h6f) & dut.core.InstrValidM & ~DebugTestActive) | TohostWrite; // |
     // Capture the result as it is stored, so the check does not depend on the store reaching memory
     if (SelectTest) TohostValue <= 0;
     else if (TohostWrite) TohostValue <= dut.core.WriteDataM[31:0];
@@ -896,6 +942,23 @@ module testbench;
   ////////////////////////////////////////////////////////////////////////////////
   // END of ImperasDV Co-simulator hooks
   ////////////////////////////////////////////////////////////////////////////////
+
+  // The .tv the debugger replays for an ELF, or "none" without +DEBUGFILE/+TVDIR: +DEBUGFILE if given,
+  // else <TVDIR>/<test>.tv, which must exist
+  function automatic string debugTvFor(input string elf);
+    string base, tv;
+    integer fd, k;
+    if (debugfile != "none") return debugfile;
+    if (tvdir == "none") return "none";
+    base = stripElfSuffix(elf);
+    for (k = base.len() - 1; k >= 0; k--)
+      if (base[k] == "/") break;
+    tv = {tvdir, "/", base.substr(k + 1, base.len() - 1), ".tv"};
+    fd = $fopen(tv, "r");
+    if (fd == 0) $fatal(1, "No testvectors for %s: %s does not exist", elf, tv);
+    $fclose(fd);
+    return tv;
+  endfunction
 
   // Strip a trailing ".elf" from a file name, if present
   function automatic string stripElfSuffix(input string name);

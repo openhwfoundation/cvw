@@ -54,6 +54,7 @@ module ifu import cvw::*; #(parameter cvw_t P) (
   output logic [31:0]              InstrOrigM,                               // Original compressed or uncompressed instruction in Memory stage for Illegal Instruction XTVAL
   output logic [P.XLEN-1:0]        PCM,                                      // Memory stage instruction address
   output logic [P.XLEN-1:0]        PCSpillM,                                 // PCM, plus 2 if the instruction spilled across two fetches
+  output logic                     PCSrcM,                                   // Memory stage branch is taken
   // branch predictor
   output logic [3:0]               IClassM,                                  // The valid instruction class. 1-hot encoded as {call, return, jump, branch}
   output logic                     BPDirWrongM,                              // Prediction direction is wrong
@@ -90,7 +91,10 @@ module ifu import cvw::*; #(parameter cvw_t P) (
   input  var logic [P.PA_BITS-3:0] PMPADDR_ARRAY_REGW[P.PMP_ENTRIES-1:0], // PMP address from privileged unit
   output logic                     InstrAccessFaultF,                        // Instruction access fault
   output logic                     ICacheAccess,                             // Report I$ read to performance counters
-  output logic                     ICacheMiss                                // Report I$ miss to performance counters
+  output logic                     ICacheMiss,                               // Report I$ miss to performance counters
+  input  logic                     DebugUseDPC,                              // Use DPC as the next fetched instruction. Used for resuming from halt and step.
+  output logic [P.XLEN-1:0]        NextValidPCE,                             // The PC of the next valid instruction in the pipeline after csr write or fence
+  input  logic [P.XLEN-1:0]        DPC                                       // Contains the next PC to execute upon resume. Can be specified by the External Debugger.
 );
 
   localparam [31:0]            nop = 32'h00000013;                       // instruction for NOP
@@ -105,7 +109,6 @@ module ifu import cvw::*; #(parameter cvw_t P) (
   logic [P.XLEN-1:0]           PCSpillNextF;                             // Next PCF after possible + 2 to handle spill
   logic [P.XLEN-1:2]           PCPlus4F;                                 // PCPlus4F is always PCF + 4.  Fancy way to compute PCPlus2or4F
   logic [P.XLEN-1:0]           PCD;                                      // Decode stage instruction address
-  logic [P.XLEN-1:0]           NextValidPCE;                             // The PC of the next valid instruction in the pipeline after csr write or fence
   logic [P.XLEN-1:0]           PCF;                                      // Fetch stage instruction address
   logic [P.PA_BITS-1:0]        PCPF;                                     // Physical address after address translation
   logic [P.XLEN+1:0]           PCFExt;
@@ -359,8 +362,17 @@ module ifu import cvw::*; #(parameter cvw_t P) (
     mux2 #(P.XLEN) pcmux2(.d0(PC1NextF), .d1(NextValidPCE), .s(CSRWriteFenceM), .y(PC2NextF));
   else assign PC2NextF = PC1NextF;
 
+  logic [P.XLEN-1:0] DebugPCNextF;
+
   mux3 #(P.XLEN) pcmux3(PC2NextF, EPCM, TrapVectorM, {TrapM, RetM}, UnalignedPCNextF);
-  mux2 #(P.XLEN) pcresetmux({UnalignedPCNextF[P.XLEN-1:1], 1'b0}, P.RESET_VECTOR[P.XLEN-1:0], reset, PCNextF);
+
+  if (P.SDEXT_SUPPORTED) begin
+    mux2 #(P.XLEN) pcmuxdebug(UnalignedPCNextF, DPC, DebugUseDPC, DebugPCNextF);
+  end else begin
+    assign DebugPCNextF = UnalignedPCNextF;
+  end
+
+  mux2 #(P.XLEN) pcresetmux({DebugPCNextF[P.XLEN-1:1], 1'b0}, P.RESET_VECTOR[P.XLEN-1:0], reset, PCNextF);
   flopen #(P.XLEN) pcreg(clk, ~StallF | reset, PCNextF, PCF); // exclusion-tag: ifu-pc-enable
 
   // pcadder
@@ -387,7 +399,7 @@ module ifu import cvw::*; #(parameter cvw_t P) (
                 .StallF, .StallD, .StallE, .StallM, .StallW,
                 .FlushD, .FlushE, .FlushM, .FlushW, .InstrValidD, .InstrValidE,
                 .BranchD, .BranchE, .JumpD, .JumpE,
-                .InstrD, .PCNextF, .PCPlus2or4F, .PC1NextF, .PCE, .PCM, .PCSrcE, .IEUAdrE, .IEUAdrM, .PCF, .NextValidPCE,
+                .InstrD, .PCNextF, .PCPlus2or4F, .PC1NextF, .PCE, .PCM, .PCSrcE, .PCSrcM, .IEUAdrE, .IEUAdrM, .PCF, .NextValidPCE,
                 .PCD, .PCLinkE, .IClassM, .BPWrongE, .BPRedirectD, .PostSpillInstrRawF, .BPWrongM,
                 .BPDirWrongM, .BTAWrongM, .RASPredPCWrongM, .IClassWrongM);
 
@@ -404,13 +416,16 @@ module ifu import cvw::*; #(parameter cvw_t P) (
       .BTBCallF(1'b0), .BTBReturnF(1'b0), .BTBJumpF(1'b0),
       .BTBBranchF(1'b0), .BPCallF(), .BPReturnF(), .BPJumpF(), .BPBranchF(), .IClassWrongM,
       .BPReturnWrongD(), .BPReturnD(), .BPCallD());
-    flopenrc #(1) PCSrcMReg(clk, reset, FlushM, ~StallM, PCSrcE, BPWrongM);
+    assign BPWrongM = PCSrcM;                 // without prediction, every taken branch was mispredicted
     assign RASPredPCWrongM = 1'b0;
     assign BPDirWrongM = BPWrongM;
     assign BTAWrongM = BPWrongM;
     assign IClassM = {CallM, ReturnM, JumpM, BranchM};
     assign NextValidPCE = PCE;
   end
+
+  // Taken branch in M: one flop shared by the branch predictor (or BPWrongM without one) and Sdext (DPC)
+  flopenrc #(1) PCSrcMReg(clk, reset, FlushM, ~StallM, PCSrcE, PCSrcM);
 
   ////////////////////////////////////////////////////////////////////////////////////////////////
   // Decode stage pipeline register and compressed instruction decoding.

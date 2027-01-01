@@ -34,13 +34,20 @@ module trap import cvw::*; #(parameter cvw_t P) (
   output logic                 ExceptionM,                                      // exception is occurring
   output logic                 IntPendingM,                                     // Interrupt is pending, might occur if enabled
   output logic                 DelegateM,                                       // Delegate trap to supervisor handler
-  output logic [4:0]           CauseM                                           // trap cause
+  output logic [4:0]           CauseM,                                          // trap cause
+  input  logic                 DebugEBreak, DebugEBreakM, DebugEBreakS, DebugEBreakU,
+  input  logic                 DebugMode,
+  input  logic                 DebugStepIE,
+  input  logic                 DebugStep
+
 );
 
   logic                        MIntGlobalEnM, SIntGlobalEnM;                    // Global interrupt enables
   logic                        Committed;                                       // LSU or IFU has committed to a bus operation that can't be interrupted
   logic                        BothInstrAccessFaultM, BothInstrPageFaultM;      // instruction or HPTW ITLB fill caused an Instruction Access Fault
   logic [11:0]                 PendingIntsM, ValidIntsM, EnabledIntsM;          // interrupts are pending, valid, or enabled
+  logic                        BreakpointFaultDebugM;
+  logic                        EBreak;
 
   ///////////////////////////////////////////
   // Determine pending enabled interrupts
@@ -59,7 +66,9 @@ module trap import cvw::*; #(parameter cvw_t P) (
   // in M has waited: it then retires and the interrupt is taken on the next instruction (mepc = pc + 4).
   // Gating ValidIntsM rather than InterruptM keeps CauseM consistent when the wait ends in an exception.
   assign ValidIntsM    = (Committed | WaitedM) ? '0 : EnabledIntsM;
-  assign InterruptM    = (|ValidIntsM) & InstrValidM;
+  // Do not take interrupts while halted. Take interrupts during stepping if enabled and don't take them on an EBreak.
+  assign InterruptM    = (|ValidIntsM) & InstrValidM &
+                         ~DebugMode & ~(DebugStep & ~DebugStepIE) & ~DebugEBreak;
   assign DelegateM     = P.S_SUPPORTED & (InterruptM ? MIDELEG_REGW[CauseM[3:0]] : MEDELEG_REGW[CauseM[3:0]]) &
                          (PrivilegeModeW == P.U_MODE | PrivilegeModeW == P.S_MODE);
 
@@ -71,12 +80,15 @@ module trap import cvw::*; #(parameter cvw_t P) (
 
   assign BothInstrAccessFaultM = InstrAccessFaultM | HPTWInstrAccessFaultM;
   assign BothInstrPageFaultM = InstrPageFaultM | HPTWInstrPageFaultM;
+  assign BreakpointFaultDebugM = ((PrivilegeModeW == P.M_MODE & ~DebugEBreakM)
+                                 | (PrivilegeModeW == P.S_MODE & ~DebugEBreakS)
+                                 | (PrivilegeModeW == P.U_MODE & ~DebugEBreakU)) & BreakpointFaultM;
   // coverage off -item e 1 -fecexprrow 2
   // excludes InstrMisalignedFaultM from coverage of this line, since misaligned instructions cannot occur in rv64gc.
   assign ExceptionM = InstrMisalignedFaultM | BothInstrAccessFaultM | IllegalInstrFaultM |
                       LoadMisalignedFaultM | StoreAmoMisalignedFaultM |
                       BothInstrPageFaultM | LoadPageFaultM | StoreAmoPageFaultM |
-                      BreakpointFaultM | EcallFaultM |
+                      BreakpointFaultDebugM | EcallFaultM |
                       LoadAccessFaultM | StoreAmoAccessFaultM;
   // coverage on
   // An exception waits, like an interrupt, while the IFU has a committed I$ fill or bus fetch (CommittedF):

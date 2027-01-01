@@ -12,6 +12,7 @@
 # example: wsim buildroot buildroot
 # example: wsim rv64gc addins/riscv-arch-test/work/cvw-rv64gc/elfs/priv/Sv --fcov -s verilator
 # example: wsim fdqh_rv64gc add -t testbench_fp             # run TestFloat
+# example: wsim debug64 tests/debug/build --tvdir tests/debug/build/testvectors -s verilator   # debug tests with JTAG testvectors
 #
 # SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 
@@ -66,12 +67,21 @@ def parseArgs():
     parser.add_argument("--lockstep", "-l", help="Run ImperasDV lock, step, and compare.", action="store_true")
     parser.add_argument("--lockstepverbose", "-lv", help="Run ImperasDV lock, step, and compare with tracing enabled", action="store_true")
     parser.add_argument("--rvvi", "-r", help="Simulate rvvi hardware interface and ethernet.", action="store_true")
+    parser.add_argument("--debug", help="JTAG testvector file (.tv) the debugger replays; for a single ELF", default="")
+    parser.add_argument("--tvdir", help="Directory of JTAG testvector files: each <test>.elf runs with <test>.tv from it, which must exist", default="")
+    parser.add_argument("--rvvidb", help="Create imperas debug logs.", action="store_true")
     return parser.parse_args()
 
 
 def validateArgs(args):
     if not args.tests and not args.elf and not args.test:
         print("Error: Missing ELF file, directory of ELF files, or test name")
+        sys.exit(1)
+    if args.debug and not Path(args.debug).is_file():
+        print(f"Error: testvector file {args.debug} not found")
+        sys.exit(1)
+    if args.tvdir and not Path(args.tvdir).is_dir():
+        print(f"Error: testvector directory {args.tvdir} not found")
         sys.exit(1)
     if args.gui and args.sim != "questa":
         print("GUI only supported by Questa")
@@ -181,6 +191,12 @@ def prepSim(args, elfs):
         argsList.append(f"+TREK_TBX_FILE={ElfFileNoExtension}.tbx")
         if "WALLY_UVM_PKG" not in os.environ:
             env["WALLY_UVM_PKG"] = f"{WALLY}/testbench/trek_files/{'rv64' if args.config == 'rv64breker' else 'rv32'}/uvm_output/trek_uvm_pkg.sv"
+    if args.debug:
+        argsList.append(f"+DEBUGFILE={Path(args.debug).resolve()}")
+    if args.tvdir:
+        argsList.append(f"+TVDIR={Path(args.tvdir).resolve()}")
+    if args.rvvidb:
+        defineList.append("+define+IDV_INCLUDE_TRACE2BIN")
     # Combine into a single string
     args.args += " " + " ".join(argsList)
     args.params += " " + " ".join(paramsList)

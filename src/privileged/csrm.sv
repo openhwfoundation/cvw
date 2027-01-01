@@ -86,8 +86,9 @@ module csrm import cvw::*; #(parameter cvw_t P) (
   /* verilator lint_on UNUSEDPARAM */
   // Constants
   // Delegable exceptions: causes 0-9, 12, 13, 15.  Cause 11 (ecall from M-mode) cannot be delegated and 10, 14 are reserved.
-  // when compressed instructions are supported, there can't be misaligned instructions
-  localparam MEDELEG_MASK  = P.ZCA_SUPPORTED ? 16'hB3FE : 16'hB3FF;
+  // Bits for exceptions that cannot occur in less privileged modes should be read-only 0 (Privileged Spec 3.1.8):
+  // page faults (12, 13, 15) without virtual memory, and misaligned instructions (0) with compressed instructions
+  localparam logic [15:0] MEDELEG_MASK = {P.VIRTMEM_SUPPORTED ? 4'hB : 4'h0, 11'h1FF, ~P.ZCA_SUPPORTED};
   localparam MIDELEG_MASK  = 12'h222; // we choose to not make machine interrupts delegable
   // only nonzero counters can be inhibited; TM (bit 1) is read-only 0 because the time counter lives in the CLINT
   localparam COUNTERINHIBIT_MASK = (32'hFFFFFFFF >> (32 - P.COUNTERS)) & 32'hFFFFFFFD;

@@ -28,7 +28,7 @@
 
 import cvw::*;
 
-module fpgaTop #(parameter logic RVVI_SYNTH_SUPPORTED = 0)
+module fpgaTop #(parameter logic RVVI_SYNTH_SUPPORTED = 0) // 1 also needs EXTERNAL_STALL_SUPPORTED = 1 in config.vh
   (input logic         default_200mhz_clk_p,
    input logic         default_200mhz_clk_n,
    input logic         aresetn,
@@ -257,7 +257,8 @@ module fpgaTop #(parameter logic RVVI_SYNTH_SUPPORTED = 0)
                     .HADDR, .HWDATA, .HWSTRB, .HWRITE, .HSIZE, .HBURST, .HPROT,
                     .HTRANS, .HMASTLOCK, .HREADY,
                     .GPIOIN, .GPIOOUT, .GPIOEN,
-                    .UARTSin, .UARTSout, .SDCIn, .SDCCmd, .SDCCS(SDCCSin), .SDCCLK, .ExternalStall(RVVIStall));
+                    .UARTSin, .UARTSout, .SDCIn, .SDCCmd, .SDCCS(SDCCSin), .SDCCLK, .ExternalStall(RVVIStall),
+                    .trstn(1'b0)); // JTAG isn't brought out here; hold the TCK side in reset
 
 
   // ahb lite to axi bridge

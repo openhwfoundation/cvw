@@ -373,3 +373,19 @@ ExcludeRows /core/ifu e {reset_1} [TagLine ${SRC}/ifu/ifu.sv ifu-pc-enable]
 # arrives in BUSY, so BUSY never returns straight to IDLE.  A divide starts (DivStartE) only from IDLE, so
 # DONE never goes straight to BUSY.
 coverage exclude -scope /core/mdu/mdu/div/div -ftrans state BUSY->IDLE DONE->BUSY
+
+######################################################################################################
+# NOEXTSTALL: no external stall (EXTERNAL_STALL_SUPPORTED = 0)
+######################################################################################################
+
+# A trap drops every other stall (hazard.sv), so an interrupt is never taken while StallW is high.
+ExcludeRows $CNT e {StallW_1} [TagLine ${SRC}/privileged/csrc.sv csrc-interrupt-event]
+
+# Nothing stalls Memory while the divider is in DONE.  A divide starts only with StallM = 0, so the instruction in
+# Fetch has finished its spill and stays there, and Memory holds the bubble left behind the divide.
+coverage exclude -scope /core/mdu/mdu/div/div -linerange [TagLine ${SRC}/mdu/div.sv div-done-hold] -item bs 1
+
+# Nothing stalls Writeback while the LSU bus FSM is in MEM3.  The LSU's own stall has ended, the instruction in
+# Memory is not a wfi, and a fetch spill, the only IFU stall (there is no I$), ends during the bus transfer.
+coverage exclude -scope $LBUS -linerange [TagLine ${SRC}/ebu/busfsm.sv busfsm-mem3-hold] -item b 2
+coverage exclude -scope $LBUS -linerange [TagLine ${SRC}/ebu/busfsm.sv busfsm-mem3-hold] -item s 1

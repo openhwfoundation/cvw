@@ -26,17 +26,21 @@ module privdec import cvw::*; #(parameter cvw_t P) (
   input  logic [1:0]   PrivilegeModeW,                      // current privilege level
   input  logic         STATUS_TSR, STATUS_TVM, STATUS_TW,   // status bits
   input  logic         IntPendingM,                         // a locally enabled interrupt is pending: ends any wait
+  input  logic         CommittedM,                          // LSU busy: with a wfi in M, a page table walk for the fetch behind it
   output logic         IllegalInstrFaultM,                  // Illegal instruction
   output logic         EcallFaultM, BreakpointFaultM,       // Ecall or breakpoint; traps without retiring
   output logic         sretM, mretM, RetM,                  // return instructions
   output logic         WaitM,                               // wfi in M is waiting for an interrupt: stall the pipeline
   output logic         WaitedM,                             // wfi in M has waited (not a delayed WaitM): it retires before an interrupt is taken
   output logic         sfencevmaM,                          // sfence.vma / sinval.vma instructions
-  output logic         sfencevmaAllM                        // sfence.vma with rs2=x0: flush all TLB entries including global
+  output logic         sfencevmaAllM,                       // sfence.vma with rs2=x0: flush all TLB entries including global
+  input  logic         DebugStep,                           // single-stepping: wfi acts as a nop (Debug Spec 4.5)
+  input  logic         DebugHaltReq                         // a halt request ends any wait, so the hart can halt
 );
 
   logic                rs1zeroM, rdzeroM;                   // rs1 / rd field = 0
   logic                IllegalPrivilegedInstrM;             // privileged instruction isn't a legal one or in legal mode
+  logic                wfiMPreDebug;                        // wfi instruction, before stepping turns it into a nop
   logic                wfiM;                                // wfi instruction
   logic                TWTimeoutM;                          // mstatus.TW time limit reached: illegal instruction
   logic                WaitedNextM;                         // WaitedM for the next cycle
@@ -69,7 +73,8 @@ module privdec import cvw::*; #(parameter cvw_t P) (
   assign RetM =       sretM | mretM;
   assign ecallM =     PrivilegedM & (InstrM[31:20] == 12'b000000000000) & rs1zeroM;
   assign ebreakM =    PrivilegedM & (InstrM[31:20] == 12'b000000000001) & rs1zeroM;
-  assign wfiM =       PrivilegedM & (InstrM[31:20] == 12'b000100000101) & rs1zeroM;
+  assign wfiMPreDebug = PrivilegedM & (InstrM[31:20] == 12'b000100000101) & rs1zeroM;
+  assign wfiM =       wfiMPreDebug & ~DebugStep;
 
   // all of sinval.vma, sfence.w.inval, sfence.inval.ir are treated as sfence.vma
   assign sfencevmaM = PrivilegedM & P.VIRTMEM_SUPPORTED &
@@ -88,16 +93,19 @@ module privdec import cvw::*; #(parameter cvw_t P) (
   // waits in M; here that is only wfi (Zawrs adds wrs.nto and wrs.sto).
   ///////////////////////////////////////////
 
-  assign WaitM = wfiM & ~IntPendingM & ~TWTimeoutM;
+  // A debugger halt request also ends the wait, so the hart can halt out of a wfi.
+  assign WaitM = wfiM & ~IntPendingM & ~TWTimeoutM & ~DebugHaltReq;
 
   // Counter of waiting cycles, held while the wfi stays in M and cleared when M advances,
   // so it never outlives its wfi.  It saturates at WFI_TIMEOUT_BIT, the time limit.
   if (P.U_SUPPORTED) begin : waitcnt
     logic [P.WFI_TIMEOUT_BIT:0] WaitCount, WaitCountNext;
+    logic                       TWLimitM;                   // a wfi has a time limit, and its trap may be taken
     assign WaitCountNext = StallM ? WaitCount + {{P.WFI_TIMEOUT_BIT{1'b0}}, WaitM & ~WaitCount[P.WFI_TIMEOUT_BIT]} : '0;
     flopr #(P.WFI_TIMEOUT_BIT+1) waitcountreg(clk, reset, WaitCountNext, WaitCount);
-    assign TWTimeoutM = wfiM & ((STATUS_TW & PrivilegeModeW != P.M_MODE) | (P.S_SUPPORTED & PrivilegeModeW == P.U_MODE)) & // exclusion-tag: pmd-tw-timeout
-                        WaitCount[P.WFI_TIMEOUT_BIT];
+    // The trap waits for the end of a page table walk for the fetch behind the wfi, which it would cut off
+    assign TWLimitM   = ((STATUS_TW & PrivilegeModeW != P.M_MODE) | (P.S_SUPPORTED & PrivilegeModeW == P.U_MODE)) & ~CommittedM;
+    assign TWTimeoutM = wfiM & TWLimitM & WaitCount[P.WFI_TIMEOUT_BIT]; // exclusion-tag: pmd-tw-timeout
   end else assign TWTimeoutM = 1'b0;
 
   // Set once the wfi in M has waited, and held until M advances.  An interrupt that ends the wait is then
@@ -118,6 +126,6 @@ module privdec import cvw::*; #(parameter cvw_t P) (
   // Fault on illegal instructions
   ///////////////////////////////////////////
 
-  assign IllegalPrivilegedInstrM = PrivilegedM & ~(sretM | mretM | ecallM | ebreakM | wfiM | sfencevmaM);
+  assign IllegalPrivilegedInstrM = PrivilegedM & ~(sretM | mretM | ecallM | ebreakM | wfiMPreDebug | sfencevmaM);
   assign IllegalInstrFaultM = IllegalIEUFPUInstrM | IllegalPrivilegedInstrM | IllegalCSRAccessM | TWTimeoutM;
 endmodule

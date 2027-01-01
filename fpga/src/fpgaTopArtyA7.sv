@@ -28,7 +28,7 @@
 
 import cvw::*;
 
-module fpgaTop #(parameter logic RVVI_SYNTH_SUPPORTED = 0)
+module fpgaTop #(parameter logic RVVI_SYNTH_SUPPORTED = 0) // 1 also needs EXTERNAL_STALL_SUPPORTED = 1 in config.vh
   (input logic           default_100mhz_clk,
    input logic           resetn,
    input logic           south_reset,
@@ -77,7 +77,13 @@ module fpgaTop #(parameter logic RVVI_SYNTH_SUPPORTED = 0)
    output logic [0:0]    ddr3_cke,
    output logic [0:0]    ddr3_cs_n,
    output logic [1:0]    ddr3_dm,
-   output logic [0:0]    ddr3_odt
+   output logic [0:0]    ddr3_odt,
+
+   input logic         tck,
+   input logic         tms,
+   input logic         tdi,
+   input logic         trstn,
+   output logic        tdo
    );
 
   // MMCM Signals
@@ -206,6 +212,7 @@ module fpgaTop #(parameter logic RVVI_SYNTH_SUPPORTED = 0)
   logic            mmcm_locked;
   logic [11:0]     device_temp;
   logic            mmcm1_locked;
+  logic            TrstnPor;
 
 (* mark_debug = "true" *)  logic              RVVIStall;
 
@@ -233,7 +240,7 @@ module fpgaTop #(parameter logic RVVI_SYNTH_SUPPORTED = 0)
                      .locked(mmcm1_locked),
                      .clk_in1(default_100mhz_clk));
 
-
+  synchronizerar trstsync(.clk(tck), .reset(~(trstn & mmcm1_locked)), .d(1'b1), .q(TrstnPor));
 
   // reset controller XILINX IP
   sysrst sysrst
@@ -258,7 +265,8 @@ module fpgaTop #(parameter logic RVVI_SYNTH_SUPPORTED = 0)
                     .HADDR, .HWDATA, .HWSTRB, .HWRITE, .HSIZE, .HBURST, .HPROT,
                     .HTRANS, .HMASTLOCK, .HREADY,
                     .GPIOIN, .GPIOOUT, .GPIOEN,
-                    .UARTSin, .UARTSout, .SDCIn, .SDCCmd, .SDCCS(SDCCSin), .SDCCLK, .ExternalStall(RVVIStall));
+                    .UARTSin, .UARTSout, .SDCIn, .SDCCmd, .SDCCS(SDCCSin), .SDCCLK, .ExternalStall(RVVIStall),
+                    .tck, .tms, .tdi, .trstn(TrstnPor), .tdo);
 
 
   // ahb lite to axi bridge

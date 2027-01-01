@@ -245,6 +245,9 @@ typedef struct packed {
   logic         USE_SRAM;
   logic         LATCH_BASED_REGISTERFILE;
 
+  // Tracing
+  logic         EXTERNAL_STALL_SUPPORTED; // an external RVVI tracer can stall the core through ExternalStall
+
   // constants defining different privilege modes
   // defined in Table 1.1 of the privileged spec
   logic [1:0]   M_MODE;
@@ -348,6 +351,16 @@ typedef struct packed {
   int           DIVBLEN;
   // integer division/remainder constants
   int           INTDIVb;
+
+  // Debug Specification Variables
+  logic         DEBUG_SUPPORTED;
+  logic         SDEXT_SUPPORTED;
+  logic [31:0]  JEDEC;
+  logic [5:0]   DTM_ABITS;
+  int           DTM_INSTR_WIDTH;
+
+  // Trigger Module
+  logic         SDTRIG_SUPPORTED;
 } cvw_t;
 
 endpackage
