@@ -3,8 +3,9 @@
 //
 // Purpose: SPI register writes while a frame is in flight, as drivers make them.  FE310-G002 19.1:
 //          "Hardware interlocks ensure that the current transfer completes before mode transitions
-//          and control register updates take effect."  Wally has no interlock for real changes
-//          (PR 1050), so this test only makes writes that a driver makes between transfers:
+//          and control register updates take effect."  csid, csdef, csmode, sckmode and sckdiv are held
+//          until the frame ends; fmt is not, except for dir.  The test makes writes that a driver makes
+//          between transfers:
 //          1. sckdiv rewritten with its current value during frames (spi-sifive writes sckdiv for
 //             every transfer).
 //          2. fmt rewritten with its current value during frames.
@@ -12,6 +13,9 @@
 //             ip.txwm with txmark = 1, which is set while the last frame is still shifting; the next
 //             transfer then writes sckdiv and fmt (dir = Rx) at once.  The frame in flight belongs to
 //             the transmit-only transfer, so it must not appear in the receive FIFO.
+//          4. The spi-sifive sequence for two devices: the last frame for device 0 is still shifting when
+//             the message to device 1 writes csdef, csid, sckmode, csmode, and sckdiv.  Loopback shows the
+//             clock settings; the testbench checks that the chip selects do not change during a frame.
 //
 // A component of the CORE-V-WALLY configurable RISC-V project.
 // https://github.com/openhwfoundation/cvw
@@ -81,6 +85,33 @@ EXPECT_BEGIN
     CHKE SPI_RXDATA, 0xFF
     DELAY 400
     CHKFLAG SPI_RXDATA, 1           // nothing else was received
+
+// ---------------- 4. spi-sifive: a message to device 1 while the last frame for device 0 is sent ----------------
+    DELAY 400
+.irp wait, 1, 20, 45, 70, 95, 120, 400
+    SPIW SPI_SCKMODE, 0
+    SPIW SPI_CSID, 0
+    SPIW SPI_SCKDIV, 7              // a frame takes 128 cycles
+    SPIW SPI_CSMODE, 2
+    SPIW SPI_TXDATA, 0xA5
+    WAIT_IP 1, 1                    // ip.txwm: the frame has left the transmit FIFO
+    DELAY \wait
+    SPIW SPI_CSMODE, 0              // sifive_spi_set_cs
+    SPIW SPI_CSDEF, 0xF             // sifive_spi_prepare_message
+    SPIW SPI_CSID, 1
+    SPIW SPI_SCKMODE, 1
+    SPIW SPI_CSMODE, 2              // sifive_spi_set_cs
+    SPIW SPI_SCKDIV, 1              // sifive_spi_prep_transfer
+    SPIW SPI_TXDATA, 0x3C
+    WAIT_RX 1
+    CHKE SPI_RXDATA, 0xA5
+    CHKE SPI_RXDATA, 0x3C
+    CHKFLAG SPI_RXDATA, 1
+    SPIW SPI_CSMODE, 0
+    DELAY 100
+.endr
+    SPIW SPI_SCKMODE, 0
+    SPIW SPI_CSID, 0
     SPIW SPI_TXMARK, 0
     SPIW SPI_RXMARK, 0
     SPIW SPI_SCKDIV, 3

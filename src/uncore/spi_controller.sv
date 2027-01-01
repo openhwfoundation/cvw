@@ -44,6 +44,8 @@ module spi_controller (
   output logic        EndOfFrame,
   output logic        Transmitting,
   output logic        InactiveState,
+  output logic        FrameBusy,
+  output logic        CSBusy,
   output logic        SPICLK
 );
 
@@ -296,6 +298,9 @@ module spi_controller (
   end
 
   assign Transmitting = CurrState == TRANSMIT;
+  // A frame with its CS delays, and the same with the pause between two frames of a held CS
+  assign FrameBusy = CurrState == CSSCK | CurrState == TRANSMIT | CurrState == SCKCS;
+  assign CSBusy = FrameBusy | CurrState == INTERXFR;
   assign EnterDelay = (NextState != CurrState) & (NextState == CSSCK | NextState == SCKCS | NextState == INTERCS | NextState == INTERXFR);
   assign DelayState = (CurrState == CSSCK | CurrState == SCKCS | CurrState == INTERCS | CurrState == INTERXFR);
   assign InactiveState = CurrState == INACTIVE | CurrState == INTERCS | (CurrState == HOLD & ReleasePending);
