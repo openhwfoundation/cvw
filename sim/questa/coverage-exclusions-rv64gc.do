@@ -33,6 +33,8 @@ set SRC ${WALLY}/src
 
 # a hack to describe coverage exclusions without hardcoding linenumbers:
 do ${WALLY}/sim/questa/GetLineNum.do
+# ExcludeRows and TagLine, which need no line or row numbers
+do ${WALLY}/sim/questa/CoverageExclude.do
 
 #################
 # FPU Exclusions
@@ -687,3 +689,16 @@ set fbline [GetLineNum ${SRC}/ebu/ahbcacheinterface.sv "index == BeatCountDelaye
 for {set i 1} {$i < 8} {incr i} {
     coverage exclude -scope /core/ifu/bus/icache/ahbcacheinterface/fetchbufferbeat[$i] -fecexprrow $fbline 1
 }
+
+######################################################################################################
+# NOEXTSTALL: no external stall (EXTERNAL_STALL_SUPPORTED = 0)
+######################################################################################################
+
+# A trap drops every other stall (hazard.sv), so TrapM, which is also FlushW, is never high while StallW is high.
+ExcludeRows /core/priv/priv/csr/counters e {StallW_1} [TagLine ${SRC}/privileged/csrc.sv csrc-interrupt-event]
+ExcludeRows /core/lsu c {FlushW_1} [TagLine ${SRC}/lsu/lsu.sv lsu-access-done]
+
+# Nothing stalls Memory while the divider is in DONE.  A divide starts only with StallM = 0, so the instruction in
+# Fetch has finished its fetch and page table walk and stays there, and Memory holds the bubble behind the divide.
+set line [TagLine ${SRC}/fpu/fdivsqrt/fdivsqrtfsm.sv fdivsqrt-done-hold]
+coverage exclude -scope /core/fpu/fpu/fdivsqrt/fdivsqrtfsm -linerange $line -item bs 1

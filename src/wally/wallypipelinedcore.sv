@@ -39,6 +39,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
 
   logic                          StallF, StallD, StallE, StallM, StallW;
   logic                          FlushD, FlushE, FlushM, FlushW;
+  logic                          ExtStall;
   logic                          TrapM, RetM;
 
   // signals that must connect through DP
@@ -212,7 +213,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
     .CSRReadM, .CSRWriteM, .PrivilegedM, .CSRWriteFenceM, .InvalidateICacheM);
 
   lsu #(P) lsu(
-    .clk, .reset, .StallM, .FlushM, .StallW, .FlushW, .CommittedF, .ExternalStall, .IntSquashM,
+    .clk, .reset, .StallM, .FlushM, .StallW, .FlushW, .CommittedF, .ExternalStall(ExtStall), .IntSquashM,
     // CPU interface
     .MemRWE, .MemRWM, .Funct3M, .Funct7M(InstrM[31:25]), .AtomicM,
     .CommittedM, .DCacheMiss, .DCacheAccess, .SquashSCW,
@@ -264,12 +265,15 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
             HWSTRB, HWRITE, HSIZE, HBURST, HPROT, HTRANS, HMASTLOCK} = '0;
   end
 
+  // Only an external RVVI tracer stalls the core; use ExtStall, not ExternalStall, everywhere in the core
+  assign ExtStall = P.EXTERNAL_STALL_SUPPORTED & ExternalStall;
+
   // global stall and flush control
   hazard hzu(
     .BPWrongE, .BPRedirectD, .CSRWriteFenceM, .RetM, .TrapM,
     .StructuralStallD,
     .LSUStallM, .IFUStallF,
-    .FPUStallD, .ExternalStall,
+    .FPUStallD, .ExternalStall(ExtStall),
     .DivBusyE, .FDivBusyE,
     .WaitM,
     // Stall & flush outputs
@@ -284,7 +288,7 @@ module wallypipelinedcore import cvw::*; #(parameter cvw_t P) (
       .CSRReadM, .CSRWriteM, .SrcAM, .PCM, .PCSpillM,
       .InstrM, .InstrOrigM, .CSRReadValW, .EPCM, .TrapVectorM,
       .RetM, .TrapM, .sfencevmaM, .sfencevmaAllM, .InvalidateICacheM, .DCacheStallM, .ICacheStallF,
-      .InstrValidM, .CommittedM, .CommittedF, .ExternalStall, .IntSquashM,
+      .InstrValidM, .CommittedM, .CommittedF, .ExternalStall(ExtStall), .IntSquashM,
       .FRegWriteM, .LoadStallD, .StoreStallD,
       .BPDirWrongM, .BTAWrongM, .BPWrongM,
       .RASPredPCWrongM, .IClassWrongM, .DivBusyE, .FDivBusyE,

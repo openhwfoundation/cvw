@@ -57,7 +57,7 @@ module busfsm #(
                   else                          NextState = ATOMIC_READ_DATA_PHASE;
       ATOMIC_PHASE: if (HREADY)                 NextState = MEM3;
                     else                        NextState = ATOMIC_PHASE; // exclusion-tag: busfsm-atomic-end
-      MEM3:       if (Stall)                    NextState = MEM3;
+      MEM3:       if (Stall)                    NextState = MEM3; // exclusion-tag: busfsm-mem3-hold
                   else                          NextState = ADR_PHASE;
       default:                                  NextState = ADR_PHASE;
     endcase

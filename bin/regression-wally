@@ -76,6 +76,14 @@ deriv_coverage_tests = {
     **{f"ram_{r}_rv64gc": ["amoifill"] for r in ["1_0", "1_1", "2_0", "2_1"]},
 }
 
+# Coverage-targeted tests that use the testbench's ExternalStall injector.  The core ignores ExternalStall in the
+# base configurations, so the nightly regression also runs them on extstall_<config>, which enables it.
+extstall_tests = {
+    "rv64gc":  ["divflushstall", "hpmtrapcount", "trapcsrstall", "wfiStallWake"],
+    "rv32gc":  ["divflushstall32", "fpdecode", "hpmstallint"],
+    "rv32imc": ["extstall"],
+}
+
 # The tests below are a list with one element for each configuration
 # The element consists of the configuration name, a list of test suites to run,
 # optionally a string to pass to the simulator, and optionally a nonstandard grep string to check for success
@@ -314,6 +322,7 @@ lockstepwaivers = [
     "wfiTW.elf",
     "wfitimeoutint.elf",
     "wfitimeoutnext.elf",
+    "wfiwalk.elf",
 
     # When the second half of a misaligned store faults, Wally has already written the first half and
     # ImperasDV has not; both are legal.  The test checks only the bytes that the store does not address.
@@ -913,6 +922,8 @@ def selectTests(args, sims, coverStr):
         addActTests(derivconfigtests, defaultsim, coverStr, configs)
         for config, tests in deriv_coverage_tests.items():
             addTestGroup("coverage", coverageDir("rv64gc"), tests, config, defaultsim, coverStr, configs)
+        for config, tests in extstall_tests.items():
+            addTestGroup("coverage", coverageDir(config), tests, f"extstall_{config}", defaultsim, coverStr, configs)
         # addTests(bpredtests, defaultsim) # This is currently broken in regression due to something related to the new wsim script.
     # testfloat tests
     if (args.testfloat or args.nightly): # for nightly, run testfloat along with others
