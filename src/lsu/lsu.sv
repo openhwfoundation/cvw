@@ -20,6 +20,8 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   input  logic                     clk, reset,
   input  logic                     StallM, FlushM, StallW, FlushW,
   input  logic                     CommittedF,                           // IFU fetch in flight: the walker holds a fault until the trap
+  input  logic                     ExternalStall,                        // external stall: the walker holds a fault until it ends
+  input  logic                     IntSquashM,                           // interrupt or exception waiting: squash the access before it starts
   output logic                     LSUStallM,                            // LSU stalls pipeline during a multicycle operation
   // connected to cpu (controls)
   input  logic [1:0]               MemRWE,                               // Read/Write control
@@ -161,7 +163,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
     align #(P) align(.clk, .reset, .StallM, .FlushM, .IEUAdrE, .IEUAdrM, .Funct3M, .FpLoadStoreM,
                      .MemRWM,
                      .DCacheReadDataWordM, .CacheBusHPTWStall, .SelHPTW,
-                     .DataFaultM,
+                     .DataFaultM(DataFaultM | IntSquashM), // a squashed access must not go on to its second half
                      .ByteMaskM, .ByteMaskExtendedM, .LSUWriteDataM, .ByteMaskSpillM, .LSUWriteDataSpillM,
                      .IEUAdrSpillE, .IEUAdrSpillM, .IEUAdrxTvalM, .SelSpillE, .DCacheReadDataWordSpillM, .SpillStallM);
     assign IEUAdrExtM = {2'b00, IEUAdrSpillM};
@@ -189,9 +191,10 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   /////////////////////////////////////////////////////////////////////////////////////////////
 
   if (P.VIRTMEM_SUPPORTED) begin : hptw
-    hptw #(P) hptw(.clk, .reset, .MemRWM, .AtomicM, .ITLBMissOrUpdateAF, .ITLBWriteF,
+    hptw #(P) hptw(.clk, .reset, .MemRWM, .AtomicM, .ITLBWriteF,
+      .ITLBMissOrUpdateAF(ITLBMissOrUpdateAF & ~IntSquashM),    // no walk for the fetch while a trap waits: the trap would flush it
       .DTLBMissOrUpdateDAM, .DTLBWriteM,
-      .FlushW, .CommittedF, .DCacheBusStallM, .MemAccessInFlightM, .MemAccessDoneM, .SATP_REGW, .PCSpillF,
+      .FlushW, .CommittedF, .ExternalStall, .DCacheBusStallM, .MemAccessInFlightM, .MemAccessDoneM, .SATP_REGW, .PCSpillF,
       .STATUS_MXR, .STATUS_SUM, .STATUS_MPRV, .STATUS_MPP, .ENVCFG_ADUE, .ENVCFG_PBMTE, .PrivilegeModeW,
       .ReadDataM(ReadDataM[P.XLEN-1:0]), // ReadDataM is LLEN, but HPTW only needs XLEN
       .WriteDataM(WriteDataZM), .Funct3M, .LSUFunct3M, .Funct7M, .LSUFunct7M,
@@ -272,7 +275,7 @@ module lsu import cvw::*; #(parameter cvw_t P) (
       .WriteAccessM, .ReadAccessM(PreLSURWM[1]),
       .PMPCFG_ARRAY_REGW, .PMPADDR_ARRAY_REGW);
 
-    assign DTLBMissOrUpdateDAM = DTLBMissM | (P.SVADU_SUPPORTED & DataUpdateDAM);
+    assign DTLBMissOrUpdateDAM = (DTLBMissM | (P.SVADU_SUPPORTED & DataUpdateDAM)) & ~IntSquashM;
   end else begin  // No MMU, so no PMA/page faults and no address translation
     assign DTLBMissOrUpdateDAM = '0;
     assign {DTLBMissM, LSULoadAccessFaultM, LSUStoreAmoAccessFaultM, LoadMisalignedFaultM, StoreAmoMisalignedFaultM} = '0;
@@ -296,7 +299,8 @@ module lsu import cvw::*; #(parameter cvw_t P) (
   // IFU fetch (~CommittedF, #412), so FlushW alone would let the faulting access proceed.  The walker's accesses are exempt.
   assign SelfFaultM = ~SelHPTW & (LSULoadPageFaultM | LSUStoreAmoPageFaultM | LSULoadAccessFaultM |
                                  LSUStoreAmoAccessFaultM | LoadMisalignedFaultM | StoreAmoMisalignedFaultM);
-  assign LSUFlushW = HPTWFlushW | FlushW | SelfFaultM;
+  // IntSquashM is 0 once the access or a walk has started (CommittedM), so it never abandons one.
+  assign LSUFlushW = HPTWFlushW | FlushW | SelfFaultM | IntSquashM;
 
   if (P.DTIM_SUPPORTED) begin : dtim
     logic [P.PA_BITS-1:0] DTIMAdr;

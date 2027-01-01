@@ -50,6 +50,7 @@ module hptw import cvw::*; #(parameter cvw_t P) (
   input  logic              DTLBMissOrUpdateDAM,
   input  logic              FlushW,
   input  logic              CommittedF,             // IFU fetch in flight: a potential trap is deferred, so hold a faulting walk until it ends
+  input  logic              ExternalStall,          // no trap is taken during an external stall, so hold a faulting walk until it ends
   input  logic [3:0]        CMOpM,
   output logic [P.XLEN-1:0] PTE,                    // page table entry to TLBs
   output logic [2:0]        PageType,               // page type to TLBs
@@ -129,7 +130,7 @@ module hptw import cvw::*; #(parameter cvw_t P) (
 
   assign HPTWAccessFaultEn = WalkerState != FAULT;
 
-  // The fault registers hold while the walker waits in FAULT for a committed IFU fetch to finish.
+  // The fault registers hold while the walker waits in FAULT for a committed IFU fetch or an ExternalStall to finish.
   flopenr #(6) HPTWAccessFaultReg(clk, reset, HPTWAccessFaultEn, {HPTWLoadAccessFault, HPTWStoreAmoAccessFault, HPTWInstrAccessFault,
                                                HPTWLoadPageFault, HPTWStoreAmoPageFault, HPTWInstrPageFault},
                                   {HPTWLoadAccessFaultDelay, HPTWStoreAmoAccessFaultDelay, HPTWInstrAccessFaultDelay,
@@ -373,7 +374,7 @@ module hptw import cvw::*; #(parameter cvw_t P) (
                   else                                                     NextWalkerState = LEAF;
       //  A potential TrapM waits while the IFU has a committed fetch. Hold the fault rather than returning to
       // IDLE, where the DTLB miss would start the same walk again (issue #845).
-      FAULT:      if (CommittedF)                                          NextWalkerState = FAULT;
+      FAULT:      if (CommittedF | ExternalStall)                          NextWalkerState = FAULT;
                   else                                                     NextWalkerState = IDLE;
       default:                                                             NextWalkerState = IDLE; // Should never be reached
     endcase // case (WalkerState)
