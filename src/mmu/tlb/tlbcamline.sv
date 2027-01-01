@@ -21,8 +21,6 @@ module tlbcamline import cvw::*; #(parameter cvw_t P,
   input  logic                   clk, reset,
   input  logic [P.VPN_BITS-1:0]  VPN,          // The requested page number to compare against the key
   input  logic [P.ASID_BITS-1:0] SATP_ASID,
-  input  logic                   SV39Mode,
-  input  logic                   SV48Mode,
   input  logic                   WriteEnable,  // Write a new entry to this line
   input  logic                   PTE_G,
   input  logic                   PTE_NAPOT,    // entry is in NAPOT mode (N bit set and PPN[3:0] = 1000)
@@ -53,6 +51,7 @@ module tlbcamline import cvw::*; #(parameter cvw_t P,
   // Calculate a match against a segment of the key based on the input vpn and the page type.
   // For example, a petapage in SV57 only cares about VPN[4], so VPN[0], VPN[1], VPN[2], and VPN[3]
   // should automatically match.
+  // Compare all segments in every SATP mode, so a mode change can't make entries of other addresses match.
 
   // segment 0
   assign Key0   = Key[SEGMENT_BITS-1:0];
@@ -78,14 +77,14 @@ module tlbcamline import cvw::*; #(parameter cvw_t P,
     logic [SEGMENT_BITS-1:0] Key3, Query3;
     assign Key3   = Key[4*SEGMENT_BITS-1:3*SEGMENT_BITS];
     assign Query3 = VPN[4*SEGMENT_BITS-1:3*SEGMENT_BITS];
-    assign Match3 = (Query3 == Key3) | (PageType > TERAPAGE) | SV39Mode; // always match in SV39 mode or for petapage
+    assign Match3 = (Query3 == Key3) | (PageType > TERAPAGE); // always match for petapage
   end else assign Match3 = 1'b1;
 
   if (P.SV57_SUPPORTED) begin : segment4
     logic [SEGMENT_BITS-1:0] Key4, Query4;
     assign Key4   = Key[5*SEGMENT_BITS-1:4*SEGMENT_BITS];
     assign Query4 = VPN[5*SEGMENT_BITS-1:4*SEGMENT_BITS];
-    assign Match4 = (Query4 == Key4) | SV39Mode | SV48Mode; // always match in SV39/SV48 mode
+    assign Match4 = (Query4 == Key4);
   end else assign Match4 = 1'b1;
 
   assign Match = Match0 & Match1 & Match2 & Match3 & Match4 & MatchASID & Valid;

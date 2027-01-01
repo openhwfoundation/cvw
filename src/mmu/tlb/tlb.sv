@@ -75,8 +75,6 @@ module tlb import cvw::*; #(parameter cvw_t P,
   logic [2:0]                     HitPageType;
   logic                           CAMHit;
   logic                           TLBHit;
-  logic                           SV39Mode;
-  logic                           SV48Mode;
   logic                           Misaligned;
   logic                           MegapageMisaligned;
   logic                           PTE_N;         // NAPOT page table entry
@@ -105,12 +103,12 @@ module tlb import cvw::*; #(parameter cvw_t P,
     .EffectivePrivilegeModeW, .ReadAccess, .WriteAccess, .CMOpM, .DisableTranslation,
     .PTEAccessBits, .CAMHit, .Misaligned, .NAPOT4,
     .TLBMiss, .TLBHit, .TLBPageFault,
-    .UpdateDA, .SV39Mode, .SV48Mode, .Translate, .PTE_N, .PBMemoryType);
+    .UpdateDA, .Translate, .PTE_N, .PBMemoryType);
 
   assign WritePTE_NAPOT = P.SVNAPOT_SUPPORTED & PTE[P.XLEN-1] & (PTE[13:10] == 4'b1000);
   tlblru #(TLB_ENTRIES) lru(.clk, .reset, .TLBWrite, .Matches, .TLBHit, .WriteEnables);
   tlbcam #(P, TLB_ENTRIES, P.VPN_BITS + P.ASID_BITS, P.VPN_SEGMENT_BITS)
-    tlbcam(.clk, .reset, .VPN, .PageTypeWriteVal, .SV39Mode, .SV48Mode, .TLBFlush, .TLBFlushAll, .WriteEnables, .PTE_Gs, .PTE_NAPOTs,
+    tlbcam(.clk, .reset, .VPN, .PageTypeWriteVal, .TLBFlush, .TLBFlushAll, .WriteEnables, .PTE_Gs, .PTE_NAPOTs,
            .SATP_ASID, .TLBWrite, .WritePTE_G(PTE[5]), .WritePTE_NAPOT, .Matches, .HitPageType, .CAMHit);
   tlbram #(P, TLB_ENTRIES) tlbram(.clk, .reset, .PTE, .Matches, .WriteEnables, .PPN, .PTEAccessBits, .PTE_Gs, .PTE_NAPOTs);
 

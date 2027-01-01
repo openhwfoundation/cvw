@@ -19,12 +19,11 @@
 module vm64check import cvw::*; #(parameter cvw_t P) (
   input  logic [P.SVMODE_BITS-1:0]  SATP_MODE,
   input  logic [P.XLEN-1:0]         VAdr,
-  output logic                      SV39Mode,
-  output logic                      SV48Mode,
   output logic                      UpperBitsUnequal
 );
 
   if (P.XLEN == 64) begin
+    logic SV39Mode, SV48Mode;
     assign SV39Mode = (SATP_MODE == P.SV39);
     assign SV48Mode = (SATP_MODE == P.SV48);
 
@@ -47,8 +46,6 @@ module vm64check import cvw::*; #(parameter cvw_t P) (
       (SV48Mode ? (P.SV48_SUPPORTED & ~((all0_55_47 & all0_63_56) | (all1_55_47 & all1_63_56))) :                              // SV48 Mode
                   (P.SV57_SUPPORTED & ~((all0_63_56 | all1_63_56))));                                                          // SV57 Mode
   end else begin
-    assign SV39Mode = 1'b0;
-    assign SV48Mode = 1'b0;
     assign UpperBitsUnequal = 1'b0;
   end
 endmodule
