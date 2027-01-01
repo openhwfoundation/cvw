@@ -2,4 +2,10 @@
 # usage: imperasfpm <elf>
 # e.g. imperasfpm tests/coverage64gc/ieu.elf
 
-iss.exe -processorvendor riscv.ovpworld.org -processorname riscv -controlfile $WALLY/config/rv64gc/imperasfpm.ic -program $1
+# Same settings as lock step, but the model alone is named iss/cpu0, and its trace goes to the terminal
+ic=$(mktemp) || exit 1
+trap 'rm -f "$ic"' EXIT
+cat "$WALLY/config/shared/imperas-shared.ic" "$WALLY/config/rv64gc/imperas.ic" "$WALLY/config/rv64gc/imperasfpm.ic" |
+  sed -E -e '/^--output/d' -e 's#(refRoot/)?cpu/#iss/cpu0/#' > "$ic"
+
+iss.exe -processorvendor riscv.ovpworld.org -processorname riscv -controlfile "$ic" -program "$1"
