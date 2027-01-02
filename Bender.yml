@@ -1,0 +1,287 @@
+# Copyright 2026 OpenHW Foundation
+# SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
+#
+# Bender manifest for CORE-V Wally. The file list is the one bin/lint-wally
+# compiles: src/cvw.sv (the cvw package, first), then every SystemVerilog file
+# under src/. The cores are wallypipelinedcore and wallypipelinedsoc; both
+# take their configuration as a cvw_t parameter.
+#
+# Each base configuration that bin/lint-wally lints is a target. A target adds
+# config/shared and config/<name> to the include path and testbench/wallywrapper.sv,
+# which builds the cvw_t parameter from that configuration's config.vh:
+#
+#   bender script flist -t rv64gc
+#
+# Without a target, the package lists the RTL only, and the integrator
+# supplies the cvw_t value.
+
+package:
+  name: cvw
+
+sources:
+  - files:
+      - src/cvw.sv
+      - src/cache/cache.sv
+      - src/cache/cacheLRU.sv
+      - src/cache/cachefsm.sv
+      - src/cache/cacheway.sv
+      - src/cache/subcachelineread.sv
+      - src/ebu/ahbcacheinterface.sv
+      - src/ebu/ahbinterface.sv
+      - src/ebu/buscachefsm.sv
+      - src/ebu/busfsm.sv
+      - src/ebu/controllerinput.sv
+      - src/ebu/ebu.sv
+      - src/ebu/ebufsmarb.sv
+      - src/fpu/fclassify.sv
+      - src/fpu/fcmp.sv
+      - src/fpu/fctrl.sv
+      - src/fpu/fcvt.sv
+      - src/fpu/fdivsqrt/fdivsqrt.sv
+      - src/fpu/fdivsqrt/fdivsqrtcycles.sv
+      - src/fpu/fdivsqrt/fdivsqrtexpcalc.sv
+      - src/fpu/fdivsqrt/fdivsqrtfgen2.sv
+      - src/fpu/fdivsqrt/fdivsqrtfgen4.sv
+      - src/fpu/fdivsqrt/fdivsqrtfsm.sv
+      - src/fpu/fdivsqrt/fdivsqrtiter.sv
+      - src/fpu/fdivsqrt/fdivsqrtpostproc.sv
+      - src/fpu/fdivsqrt/fdivsqrtpreproc.sv
+      - src/fpu/fdivsqrt/fdivsqrtstage2.sv
+      - src/fpu/fdivsqrt/fdivsqrtstage4.sv
+      - src/fpu/fdivsqrt/fdivsqrtuotfc2.sv
+      - src/fpu/fdivsqrt/fdivsqrtuotfc4.sv
+      - src/fpu/fdivsqrt/fdivsqrtuslc2.sv
+      - src/fpu/fdivsqrt/fdivsqrtuslc4.sv
+      - src/fpu/fdivsqrt/fdivsqrtuslc4cmp.sv
+      - src/fpu/fhazard.sv
+      - src/fpu/fli.sv
+      - src/fpu/fma/fma.sv
+      - src/fpu/fma/fmaadd.sv
+      - src/fpu/fma/fmaalign.sv
+      - src/fpu/fma/fmaexpadd.sv
+      - src/fpu/fma/fmalza.sv
+      - src/fpu/fma/fmamult.sv
+      - src/fpu/fma/fmasign.sv
+      - src/fpu/fmtparams.sv
+      - src/fpu/fpu.sv
+      - src/fpu/fregfile.sv
+      - src/fpu/fround.sv
+      - src/fpu/fsgninj.sv
+      - src/fpu/packoutput.sv
+      - src/fpu/postproc/cvtshiftcalc.sv
+      - src/fpu/postproc/divshiftcalc.sv
+      - src/fpu/postproc/flags.sv
+      - src/fpu/postproc/fmashiftcalc.sv
+      - src/fpu/postproc/negateintres.sv
+      - src/fpu/postproc/normshift.sv
+      - src/fpu/postproc/postprocess.sv
+      - src/fpu/postproc/resultsign.sv
+      - src/fpu/postproc/round.sv
+      - src/fpu/postproc/roundsign.sv
+      - src/fpu/postproc/shiftcorrection.sv
+      - src/fpu/postproc/specialcase.sv
+      - src/fpu/unpack.sv
+      - src/fpu/unpackinput.sv
+      - src/generic/adder.sv
+      - src/generic/aplusbeq0.sv
+      - src/generic/binencoder.sv
+      - src/generic/clockgate.sv
+      - src/generic/counter.sv
+      - src/generic/csa.sv
+      - src/generic/decoder.sv
+      - src/generic/flop/flop.sv
+      - src/generic/flop/flopen.sv
+      - src/generic/flop/flopenl.sv
+      - src/generic/flop/flopenr.sv
+      - src/generic/flop/flopenrc.sv
+      - src/generic/flop/flopr.sv
+      - src/generic/flop/synchronizer.sv
+      - src/generic/lzc.sv
+      - src/generic/mem/ram1p1rwbe.sv
+      - src/generic/mem/ram1p1rwbe_64x128.sv
+      - src/generic/mem/ram1p1rwbe_64x22.sv
+      - src/generic/mem/ram1p1rwbe_64x44.sv
+      - src/generic/mem/ram1p1rwe.sv
+      - src/generic/mem/ram2p1r1wbe.sv
+      - src/generic/mem/ram2p1r1wbe_1024x36.sv
+      - src/generic/mem/ram2p1r1wbe_1024x68.sv
+      - src/generic/mem/ram2p1r1wbe_128x64.sv
+      - src/generic/mem/ram2p1r1wbe_2048x64.sv
+      - src/generic/mem/ram2p1r1wbe_64x32.sv
+      - src/generic/mem/rom1p1r.sv
+      - src/generic/mem/rom1p1r_128x32.sv
+      - src/generic/mem/rom1p1r_128x64.sv
+      - src/generic/mux.sv
+      - src/generic/neg.sv
+      - src/generic/onehotdecoder.sv
+      - src/generic/or_rows.sv
+      - src/generic/priorityonehot.sv
+      - src/generic/prioritythermometer.sv
+      - src/hazard/hazard.sv
+      - src/ieu/aes/aes32d.sv
+      - src/ieu/aes/aes32e.sv
+      - src/ieu/aes/aes64d.sv
+      - src/ieu/aes/aes64e.sv
+      - src/ieu/aes/aes64ks1i.sv
+      - src/ieu/aes/aes64ks2.sv
+      - src/ieu/aes/aesinvmixcolumns32.sv
+      - src/ieu/aes/aesinvmixcolumns8.sv
+      - src/ieu/aes/aesinvsbox64.sv
+      - src/ieu/aes/aesinvsbox8.sv
+      - src/ieu/aes/aesinvshiftrows64.sv
+      - src/ieu/aes/aesmixcolumns32.sv
+      - src/ieu/aes/aessbox32.sv
+      - src/ieu/aes/aessbox8.sv
+      - src/ieu/aes/aesshiftrows64.sv
+      - src/ieu/aes/galoismultforward8.sv
+      - src/ieu/aes/galoismultinverse8.sv
+      - src/ieu/aes/rconlut32.sv
+      - src/ieu/alu.sv
+      - src/ieu/bmu/bitmanipalu.sv
+      - src/ieu/bmu/bitreverse.sv
+      - src/ieu/bmu/bmuctrl.sv
+      - src/ieu/bmu/byteop.sv
+      - src/ieu/bmu/clmul.sv
+      - src/ieu/bmu/cnt.sv
+      - src/ieu/bmu/ext.sv
+      - src/ieu/bmu/popcnt.sv
+      - src/ieu/bmu/zbb.sv
+      - src/ieu/bmu/zbc.sv
+      - src/ieu/comparator.sv
+      - src/ieu/controller.sv
+      - src/ieu/datapath.sv
+      - src/ieu/extend.sv
+      - src/ieu/ieu.sv
+      - src/ieu/kmu/packer.sv
+      - src/ieu/kmu/zbkb.sv
+      - src/ieu/kmu/zbkx.sv
+      - src/ieu/kmu/zipper.sv
+      - src/ieu/kmu/zknde32.sv
+      - src/ieu/kmu/zknde64.sv
+      - src/ieu/kmu/zknh32.sv
+      - src/ieu/kmu/zknh64.sv
+      - src/ieu/regfile.sv
+      - src/ieu/sha/sha256.sv
+      - src/ieu/sha/sha512_32.sv
+      - src/ieu/sha/sha512_64.sv
+      - src/ieu/shifter.sv
+      - src/ifu/bpred/RASPredictor.sv
+      - src/ifu/bpred/bpred.sv
+      - src/ifu/bpred/btb.sv
+      - src/ifu/bpred/gshare.sv
+      - src/ifu/bpred/gsharebasic.sv
+      - src/ifu/bpred/icpred.sv
+      - src/ifu/bpred/localbpbasic.sv
+      - src/ifu/bpred/satCounter2.sv
+      - src/ifu/bpred/staticbp.sv
+      - src/ifu/bpred/twoBitPredictor.sv
+      - src/ifu/decompress.sv
+      - src/ifu/ifu.sv
+      - src/ifu/irom.sv
+      - src/ifu/spill.sv
+      - src/lsu/align.sv
+      - src/lsu/amoalu.sv
+      - src/lsu/amoread.sv
+      - src/lsu/atomic.sv
+      - src/lsu/dtim.sv
+      - src/lsu/endianswap.sv
+      - src/lsu/lrsc.sv
+      - src/lsu/lsu.sv
+      - src/lsu/subwordread.sv
+      - src/lsu/subwordwrite.sv
+      - src/lsu/swbytemask.sv
+      - src/mdu/div.sv
+      - src/mdu/divstep.sv
+      - src/mdu/mdu.sv
+      - src/mdu/mul.sv
+      - src/mmu/adrdec.sv
+      - src/mmu/adrdecs.sv
+      - src/mmu/hptw.sv
+      - src/mmu/mmu.sv
+      - src/mmu/pmachecker.sv
+      - src/mmu/pmpadrdec.sv
+      - src/mmu/pmpchecker.sv
+      - src/mmu/tlb/tlb.sv
+      - src/mmu/tlb/tlbcam.sv
+      - src/mmu/tlb/tlbcamline.sv
+      - src/mmu/tlb/tlbcontrol.sv
+      - src/mmu/tlb/tlblru.sv
+      - src/mmu/tlb/tlbmixer.sv
+      - src/mmu/tlb/tlbram.sv
+      - src/mmu/tlb/tlbramline.sv
+      - src/mmu/tlb/vm64check.sv
+      - src/privileged/csr.sv
+      - src/privileged/csrc.sv
+      - src/privileged/csri.sv
+      - src/privileged/csrm.sv
+      - src/privileged/csrs.sv
+      - src/privileged/csrsr.sv
+      - src/privileged/csru.sv
+      - src/privileged/privdec.sv
+      - src/privileged/privileged.sv
+      - src/privileged/privmode.sv
+      - src/privileged/privpiperegs.sv
+      - src/privileged/trap.sv
+      - src/rvvi/csrindextoaddr.sv
+      - src/rvvi/packetizer.sv
+      - src/rvvi/priorityaomux.sv
+      - src/rvvi/regchangedetect.sv
+      - src/rvvi/rvvisynth.sv
+      - src/rvvi/triggergen.sv
+      - src/uncore/ahbapbbridge.sv
+      - src/uncore/clint_apb.sv
+      - src/uncore/gpio_apb.sv
+      - src/uncore/plic_apb.sv
+      - src/uncore/pwm_apb.sv
+      - src/uncore/ram_ahb.sv
+      - src/uncore/rom_ahb.sv
+      - src/uncore/spi_apb.sv
+      - src/uncore/spi_controller.sv
+      - src/uncore/spi_fifo.sv
+      - src/uncore/uartPC16550D.sv
+      - src/uncore/uart_apb.sv
+      - src/uncore/uncore.sv
+      - src/wally/wallypipelinedcore.sv
+      - src/wally/wallypipelinedsoc.sv
+  - target: rv32e
+    include_dirs:
+      - config/shared
+      - config/rv32e
+    files:
+      - testbench/wallywrapper.sv
+  - target: rv32i
+    include_dirs:
+      - config/shared
+      - config/rv32i
+    files:
+      - testbench/wallywrapper.sv
+  - target: rv32imc
+    include_dirs:
+      - config/shared
+      - config/rv32imc
+    files:
+      - testbench/wallywrapper.sv
+  - target: rv32imcb
+    include_dirs:
+      - config/shared
+      - config/rv32imcb
+    files:
+      - testbench/wallywrapper.sv
+  - target: rv32gc
+    include_dirs:
+      - config/shared
+      - config/rv32gc
+    files:
+      - testbench/wallywrapper.sv
+  - target: rv64i
+    include_dirs:
+      - config/shared
+      - config/rv64i
+    files:
+      - testbench/wallywrapper.sv
+  - target: rv64gc
+    include_dirs:
+      - config/shared
+      - config/rv64gc
+    files:
+      - testbench/wallywrapper.sv
