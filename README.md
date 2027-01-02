@@ -51,6 +51,8 @@ See also [comparison to other cores](docs/comparison.adoc).
 
 Wally is presently at Technology Readiness Level 4, passing the [RISC-V architectural certification tests](https://github.com/riscv/riscv-arch-test) and custom tests, and booting Linux in simulation and on an FPGA.  The rv32imc, rv32gc, and rv64gc configurations achieve 100% code and functional coverage.  See the [Test Plan](docs/testplans/testplan.md) for details.
 
+Formal proofs that the cores of the rv32e and rv32imc configurations match the official [Sail RISC-V model](https://github.com/riscv/sail-riscv) are in the `cores/cvw-rv32e` and `cores/cvw-rv32imc` directories of [riscv-sail-proofs](https://github.com/davidharrishmc/riscv-sail-proofs).  Each proof is for one exact commit of cvw.  The proofs do not cover the uncore.  An AI wrote them, and no outside expert has reviewed them so far.
+
 # New User Setup
 
 New users may wish to do the following setup to access the server via a GUI and use a text editor.
