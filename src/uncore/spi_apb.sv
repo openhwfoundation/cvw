@@ -65,6 +65,13 @@ module spi_apb import cvw::*; #(parameter cvw_t P) (
   logic [2:0]  TransmitWatermark, ReceiveWatermark;
   logic [1:0]  InterruptEnable, InterruptPending;
 
+  // Settings in use: a write during a frame takes effect after the frame and its CS release (FE310 19.1)
+  logic [11:0] SckDivUsed, SckDivHeld;
+  logic [1:0]  SckModeUsed, SckModeHeld;
+  logic [1:0]  CSIDUsed, CSIDHeld;
+  logic [3:0]  CSDefUsed, CSDefHeld;
+  logic        CSOffUsed, CSOffHeld;               // csmode = OFF
+
   // Bus interface signals
   logic [7:0]  Entry;
   logic        Memwrite;
@@ -75,6 +82,7 @@ module spi_apb import cvw::*; #(parameter cvw_t P) (
   logic        EndOfFrame;
   logic        Transmitting;
   logic        InactiveState;
+  logic        FrameBusy, CSBusy;                  // Hold the clock settings, hold the CS settings
   logic [3:0]  FrameLength;
 
   // Starting Transmission and restarting SCLKenable
@@ -201,7 +209,7 @@ module spi_apb import cvw::*; #(parameter cvw_t P) (
 
   // SPI Controller module -------------------------------------------
   // This module controls state and timing signals that drive the rest of this module
-  assign ResetSCLKenable = Memwrite & (Entry == SPI_SCKDIV);
+  assign ResetSCLKenable = Memwrite & (Entry == SPI_SCKDIV) & ~FrameBusy;
   // In HOLD, CS is deasserted when a different value is written to csmode or csid, or a csdef write
   // changes the default of the selected pin
   assign CSRelease = Memwrite & (((Entry == SPI_CSMODE) & (Din[1:0] != ChipSelectMode)) |
@@ -213,15 +221,22 @@ module spi_apb import cvw::*; #(parameter cvw_t P) (
                             // Transmit Signals
                             TransmitStart, TransmitRegLoaded, ResetSCLKenable, CSRelease,
                             // Register Inputs
-                            SckDiv, SckMode, ChipSelectMode, Delay0, Delay1, FrameLength,
+                            SckDivUsed, SckModeUsed, ChipSelectMode, Delay0, Delay1, FrameLength,
                             // txFIFO stuff
                             TransmitFIFOEmpty,
                             // Timing
                             SCLKenable, ShiftEdge, SampleEdge, EndOfFrame,
                             // State stuff
-                            Transmitting, InactiveState,
+                            Transmitting, InactiveState, FrameBusy, CSBusy,
                             // Outputs
                             SPICLK);
+
+  // The registers apply directly at rest.  Between two frames that follow without a pause, only sckdiv changes
+  assign {SckDivUsed, SckModeUsed}         = FrameBusy ? {SckDivHeld, SckModeHeld}         : {SckDiv, SckMode};
+  assign {CSIDUsed, CSDefUsed, CSOffUsed}  = CSBusy    ? {CSIDHeld, CSDefHeld, CSOffHeld}  : {ChipSelectID, ChipSelectDef, ChipSelectMode[0]};
+  flop #(12) sckdivheldreg(PCLK, (EndOfFrame & SCLKenable) ? SckDiv : SckDivUsed, SckDivHeld);
+  flop #(2)  sckmodeheldreg(PCLK, SckModeUsed, SckModeHeld);
+  flop #(7)  csheldreg(PCLK, {CSIDUsed, CSDefUsed, CSOffUsed}, {CSIDHeld, CSDefHeld, CSOffHeld});
 
   // Transmit FIFO ---------------------------------------------------
 
@@ -342,14 +357,14 @@ module spi_apb import cvw::*; #(parameter cvw_t P) (
   assign SPIIntr = |(InterruptPending & InterruptEnable);
 
   // Chip select logic
-  assign ChipSelectInternal = InactiveState ? ChipSelectDef : ~ChipSelectDef;
+  assign ChipSelectInternal = InactiveState ? CSDefUsed : ~CSDefUsed;
   always_comb
-    case (ChipSelectID[1:0])
-      2'b00: ChipSelectAuto = {ChipSelectDef[3], ChipSelectDef[2], ChipSelectDef[1], ChipSelectInternal[0]};
-      2'b01: ChipSelectAuto = {ChipSelectDef[3], ChipSelectDef[2], ChipSelectInternal[1], ChipSelectDef[0]};
-      2'b10: ChipSelectAuto = {ChipSelectDef[3], ChipSelectInternal[2], ChipSelectDef[1], ChipSelectDef[0]};
-      2'b11: ChipSelectAuto = {ChipSelectInternal[3], ChipSelectDef[2], ChipSelectDef[1], ChipSelectDef[0]};
+    case (CSIDUsed)
+      2'b00: ChipSelectAuto = {CSDefUsed[3], CSDefUsed[2], CSDefUsed[1], ChipSelectInternal[0]};
+      2'b01: ChipSelectAuto = {CSDefUsed[3], CSDefUsed[2], ChipSelectInternal[1], CSDefUsed[0]};
+      2'b10: ChipSelectAuto = {CSDefUsed[3], ChipSelectInternal[2], CSDefUsed[1], CSDefUsed[0]};
+      2'b11: ChipSelectAuto = {ChipSelectInternal[3], CSDefUsed[2], CSDefUsed[1], CSDefUsed[0]};
     endcase
-  assign SPICS = ChipSelectMode[0] ? ChipSelectDef : ChipSelectAuto;
+  assign SPICS = CSOffUsed ? CSDefUsed : ChipSelectAuto;
 
 endmodule

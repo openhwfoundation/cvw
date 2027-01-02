@@ -44,6 +44,8 @@ module spi_controller (
   output logic        EndOfFrame,
   output logic        Transmitting,
   output logic        InactiveState,
+  output logic        FrameBusy,
+  output logic        CSBusy,
   output logic        SPICLK
 );
 
@@ -110,10 +112,12 @@ module spi_controller (
   assign HasINTERXFR = interxfr > 8'b0;
 
   // Have we hit full delay for any of the delays?
-  assign EndOfCSSCK = (DelayCounter == cssck) & (CurrState == CSSCK);
-  assign EndOfSCKCS = (DelayCounter == sckcs) & (CurrState == SCKCS);
-  assign EndOfINTERCS = (DelayCounter == intercs) & (CurrState == INTERCS);
-  assign EndOfINTERXFR = (DelayCounter == interxfr) & (CurrState == INTERXFR);
+  // >= in case a delay is lowered while it is counted
+  assign EndOfCSSCK    = (DelayCounter >= cssck)    & (CurrState == CSSCK);
+  assign EndOfSCKCS    = (DelayCounter >= sckcs)    & (CurrState == SCKCS);
+  // The next frame waits until SPICLK has the inactive level of a new sckmode
+  assign EndOfINTERCS  = (DelayCounter >= intercs)  & (CurrState == INTERCS) & (SPICLK == SckMode[1]);
+  assign EndOfINTERXFR = (DelayCounter >= interxfr) & (CurrState == INTERXFR);
 
   assign EndOfDelay = EndOfCSSCK | EndOfSCKCS | EndOfINTERCS | EndOfINTERXFR;
 
@@ -188,7 +192,7 @@ module spi_controller (
   // Possible pulses for all edge types. Combined with SPICLK to get
   // edges for different phase and polarity modes.
   assign ShiftEdgePulse = EdgePulse & ~LastBit;
-  assign SampleEdgePulse = EdgePulse & (NextState == TRANSMIT);
+  assign SampleEdgePulse = EdgePulse;
   assign EndOfFramePulse = EdgePulse & LastBit;
 
   // Delay ShiftEdge and SampleEdge by a half PCLK period
@@ -296,6 +300,9 @@ module spi_controller (
   end
 
   assign Transmitting = CurrState == TRANSMIT;
+  // A frame with its CS delays, and the same with the pause between two frames of a held CS
+  assign FrameBusy = CurrState == CSSCK | CurrState == TRANSMIT | CurrState == SCKCS;
+  assign CSBusy = FrameBusy | CurrState == INTERXFR;
   assign EnterDelay = (NextState != CurrState) & (NextState == CSSCK | NextState == SCKCS | NextState == INTERCS | NextState == INTERXFR);
   assign DelayState = (CurrState == CSSCK | CurrState == SCKCS | CurrState == INTERCS | CurrState == INTERXFR);
   assign InactiveState = CurrState == INACTIVE | CurrState == INTERCS | (CurrState == HOLD & ReleasePending);
